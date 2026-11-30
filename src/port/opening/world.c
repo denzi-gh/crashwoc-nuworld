@@ -3,6 +3,7 @@
    shown, the passers-by, and the intro's station shot after NEW GAME carrying that sky on. The cards' wide sides
    are SPACER.GSC's own (tools: scenery_data.py). */
 #include "port/opening/internal.h"
+#include "port/opening/logos.h"
 
 NwIntro nw_intro;
 
@@ -32,7 +33,14 @@ void nw_opening_load_station(void)
     if (!scn) {
         return;
     }
-    struct NUGCUTSCENE_s *def = NuGCutSceneLoad(nw_station_cut, &superbuffer_ptr, &superbuffer_end);
+    bool loop = nw_station_loop;
+    char *beside = nw_logos_beside(&loop);
+    struct NUGCUTSCENE_s *def = beside ? nw_logos_beside_definition(beside) : NULL;
+    if (!def) {
+        char *cut = beside && NuFileSize(beside) > 0 ? beside : nw_station_cut;
+        if (NuFileSize(nw_opening_data(cut)) <= 0) return;
+        def = NuGCutSceneLoad(cut, &superbuffer_ptr, &superbuffer_end);
+    }
     if (!def) {
         return;
     }
@@ -47,7 +55,7 @@ void nw_opening_load_station(void)
     cutdebgroups[ix] = 173;
     instNuGCutSceneStart(inst);
     inst->speed = NW_CUT_RATE;
-    if (nw_station_loop) inst->flags |= NUGCUTSCENE_LOOP;
+    if (loop) inst->flags |= NUGCUTSCENE_LOOP;
     nw_op.station = ix;
     nw_op.station_scene = scn;
     /* One world from the first frame: the logos' cuts and the station's play in one scene (the logos' instances are

@@ -99,7 +99,7 @@ static NwLightSnap *nw_light_snap; /* its copy in the arena; NULL after a change
 static NwLights nw_spec, nw_fx;    /* the UV matrices of SetSpecularLight and SetFxMtx */
 static NwLightSnap *nw_spec_snap, *nw_fx_snap;
 static NwJointSnap *nw_joint_snap;
-static const uint32_t *nw_blend;
+static NwMorphWeights nw_blend;
 static struct nuvec_s spec_light_dir = { 0.0f, 0.0f, 1.0f }; /* retail's data */
 static struct nuvec_s spec_view_dir = { 0.0f, 0.0f, -1.0f };
 static float nw_local[16];
@@ -216,7 +216,7 @@ static NwLightSnap *nw_misc_now(int misc)
     return snap ? *snap : NULL;
 }
 
-void nw_rndr_blend(const uint32_t *weights)
+void nw_rndr_blend(NwMorphWeights weights)
 {
     nw_blend = weights;
 }
@@ -297,7 +297,7 @@ NwRecord *nw_rndr_record(NwCmdOp op, struct numtl_s *mtl, const void *mpg, int m
     r->lights = nw_misc_now(misc);
     r->misc = (uint8_t)misc;
     r->joints = op == NW_CMD_SKIN ? nw_joint_snap : NULL;
-    r->blend = op == NW_CMD_SKIN ? nw_blend : NULL;
+    r->blend = op == NW_CMD_SKIN ? nw_blend : (NwMorphWeights){0};
     return r;
 }
 
@@ -489,11 +489,11 @@ static void nw_rndr_emit(struct rndrstream_s *stream)
                 c->first = j->index;
                 c->count = j->n;
             }
-            uint32_t n = r->blend ? r->blend[5] : 0;
+            uint32_t n = r->blend.count;
             float *w = n ? nw_packet_weights(nw_packet_building(), n, &c->weights) : NULL;
             c->nweights = w ? n : 0;
             if (w) {
-                memcpy(w, r->blend + 6, n * sizeof(*w));
+                memcpy(w, r->blend.values, n * sizeof(*w));
             }
         }
     }
@@ -527,7 +527,7 @@ void NuRndrInitStreams(void)
     nw_spec_snap = NULL;
     nw_fx_snap = NULL;
     nw_joint_snap = NULL;
-    nw_blend = NULL;
+    nw_blend = (NwMorphWeights){0};
     nw_mtl_scope = nw_mtl_frame_binding = (NwMtlBinding){0};
     nw_mtl_bindings=NULL; nw_mtl_slots=NULL; nw_mtl_capacity=0;
     nw_packet_reset(nw_packet_building());

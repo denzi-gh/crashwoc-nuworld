@@ -1,6 +1,7 @@
 /* [prototype] The opening's flyers (src/port/opening/internal.h): Oxide and the space levels' ships crossing the
    title's sky one after another, clear of the earth, Oxide with his exhaust. */
 #include "port/opening/internal.h"
+#include "port/opening/logos.h"
 
 struct nudathdr_s;
 void *NuDatOpen(char *name, char **mem, s32 *used);
@@ -109,6 +110,11 @@ static void nw_flyer_frame(const float d[3], float f[3][3])
     f[1][2] = f[2][0] * f[0][1] - f[2][1] * f[0][0];
 }
 
+static void flyer_source_matrix(struct NUGCUTRIGID_s *rigid, float time, struct numtx_s *out)
+{
+    if (!nw_logos_rigid(rigid, time, out)) NuGCutRigidCalcMtx__retail(rigid, time, out);
+}
+
 /* Oxide's turn about its way at u of its pass: the logos rigid's rows over the frame of its own heading. false when
    the logos cut is not there. */
 static bool nw_flyer_oxide_turn(float u, float rel[3][3])
@@ -125,9 +131,9 @@ static bool nw_flyer_oxide_turn(float u, float rel[3][3])
     }
     float t = NW_OX_T0 + (NW_OX_T1 - NW_OX_T0) * u;
     struct numtx_s m, ma, mb;
-    NuGCutRigidCalcMtx__retail(ox, t, &m);
-    NuGCutRigidCalcMtx__retail(ox, fmaxf(t - 2.0f, NW_OX_T0 - 2.0f), &ma);
-    NuGCutRigidCalcMtx__retail(ox, t + 2.0f, &mb);
+    flyer_source_matrix(ox, t, &m);
+    flyer_source_matrix(ox, fmaxf(t - 2.0f, NW_OX_T0 - 2.0f), &ma);
+    flyer_source_matrix(ox, t + 2.0f, &mb);
     float v[3] = { mb._30 - ma._30, mb._31 - ma._31, mb._32 - ma._32 }, f[3][3], r[3][3];
     nw_flyer_frame(v, f);
     for (int i = 0; i < 3; i++) {

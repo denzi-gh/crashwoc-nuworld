@@ -9,6 +9,7 @@
 #include "port/cloudscn.h"
 #include "port/heap.h"
 #include "port/opening.h"
+#include "port/opening/logos.h"
 #include "port/silhouette.h"
 #include "port/xfile.h"
 
@@ -240,6 +241,10 @@ static void nw_cut_triggers(NwCutLoad *ld, struct NUGCUTSCENE_s *def)
 /* base keeps the file's value: nothing reads it once loaded. */
 struct NUGCUTSCENE_s *NuGCutSceneLoad(char *name, union variptr_u *heap, union variptr_u *heapend)
 {
+    struct NUGCUTSCENE_s *native = nw_logos_definition(&name);
+    if (native) return native;
+    native = nw_intro_shot_definition(&name);
+    if (native || !name) return native;
     name = nw_opening_data(name);
     heap->charptr = (char *)(((uintptr_t)heap->charptr + 15) & ~(uintptr_t)15);
     int size = NuFileLoadBuffer(name, heap->voidptr, (int)(heapend->charptr - heap->charptr));

@@ -134,13 +134,16 @@ typedef struct NwOpeningState {
 extern NwOpeningState nw_op;
 
 /* NEW GAME from the title on the station (title.c): no fade to black. Kept apart from nw_op. */
-typedef enum { NW_GO_NONE, NW_GO_LEAVING, NW_GO_HOLDING, NW_GO_REVEALING } NwGoPhase;
+typedef enum { NW_GO_NONE, NW_GO_LEAVING, NW_GO_READY, NW_GO_HOLDING, NW_GO_REVEALING } NwGoPhase;
 typedef struct NwGo {
     NwGoPhase phase;
     int frame;
     uint32_t id;
 } NwGo;
 extern NwGo nw_go;
+void nw_opening_keep_station(void);
+void nw_intro_prepare(void);
+bool nw_intro_ready(void);
 
 /* The intro after the opening's NEW GAME: its station shot carries the title's sky on (world.c's intro frame). */
 typedef struct NwIntro {

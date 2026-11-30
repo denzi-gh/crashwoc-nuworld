@@ -1,0 +1,4 @@
+scene           main    levels\b\intro\volcano.gsc
+render_group    8
+next_cut_scene  levels\b\intro2\mystic
+on_end          next

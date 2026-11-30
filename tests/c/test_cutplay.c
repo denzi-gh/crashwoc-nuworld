@@ -4,6 +4,13 @@
 #include <string.h>
 #include <SDL3/SDL.h>
 #include "port/cutplay.h"
+#include "port/opening/internal.h"
+#include "port/opening/logos.h"
+#include "game/cut.h"
+
+extern volatile unsigned char SOUND_SPUKeyStatus[48];
+void InitCutScenes(void);
+void ParticleReset(void);
 #include "port/game.h"
 #include "nucore/nufile.h"
 #include "nu3d/nuanim.h"
@@ -53,13 +60,179 @@ static bool pose_matches(NwCutPlayback *service, Fixture *f, float seconds, floa
     }
     return nw_cutplay_apply(service,f->model,960,result) && !memcmp(result,expected,f->model->num_joints*sizeof(*result));
 }
-int main(void)
+static int compare_logos_poses(void)
+{
+    const float frames[] = {1, 82.5f, 326.25f, 690, 918, 943.5f, 961};
+    union variptr_u heap = {.charptr=cut_heap}, end = {.charptr=cut_heap+sizeof(cut_heap)};
+    struct NUGCUTSCENE_s *reference = NuGCutSceneLoad("levels\\b\\logos\\logosr.cut", &heap, &end);
+    CHECK(reference && reference != CutScene[0]);
+    float largest = 0;
+    for (unsigned i = 0; i < CutScene[0]->chardef->count; i++) {
+        struct NUGCUTCHAR_s *c = &CutScene[0]->chardef->chars[i];
+        struct NUHGOBJ_s *model = c->character;
+        for (size_t f = 0; f < SDL_arraysize(frames); f++) {
+            struct numtx_s legacy[256], native[256];
+            CHECK(nw_logos_palette(c, frames[f], native));
+            NuHGobjEvalAnim2__retail(model, reference->chardef->chars[i].joint_anim, frames[f], 0, NULL, legacy);
+            for (int j = 0; j < model->num_joints; j++) {
+                float a[16], b[16];
+                memcpy(a, &legacy[j], sizeof(a));
+                memcpy(b, &native[j], sizeof(b));
+                for (int k = 0; k < 16; k++) {
+                    CHECK(isfinite(a[k]) && isfinite(b[k]));
+                    largest = fmaxf(largest, fabsf(a[k] - b[k]));
+                }
+            }
+        }
+    }
+    printf("LOGOSR maximum joint matrix difference: %.6g\n", largest);
+    CHECK(largest < .01f);
+    return 0;
+}
+
+/* Exercise the same title load and the same between-updates handoff as New Game. */
+static int resident_intro(void)
+{
+    const int size = 0x1200000;
+    superbuffer_ptr.charptr = nw_superbuffer_alloc(size, __FILE__, __LINE__);
+    CHECK(superbuffer_ptr.charptr);
+    superbuffer_end.charptr = superbuffer_ptr.charptr + size;
+    NuTrigInit();
+    ParticleReset();
+    InitCutScenes();
+    cutmovie = 0;
+    CHECK(LoadCutMovie(0) && nw_intro_ready());
+    if (NuFileSize("levels\\b\\logos\\logosr.csp") > 0) {
+        CHECK(nw_logos_owns(CutScene[0]));
+        if (NuFileSize("levels\\b\\logos\\logosr.cut") > 0) CHECK(compare_logos_poses() == 0);
+    }
+    struct nugscn_s *station = nw_op.station_scene;
+    CHECK(station && nw_op.station >= 0);
+    struct NUGCUTSCENE_s *title_definition = CutScene[1], *station_definition = CutScene[nw_op.station];
+    if (getenv("NUWORLD_TEST_NATIVE_TITLE_SHOTS")) {
+        CHECK(NuFileSize("levels\\b\\logos\\logos2r.cut") <= 0);
+        CHECK(NuFileSize("levels\\b\\intro2\\stationt.cut") <= 0);
+        CHECK(nw_logos_owns(CutScene[1]) && nw_logos_owns(CutScene[nw_op.station]));
+        CHECK(CutInst[0]->chain == CutInst[1]);
+        CHECK(CutInst[1]->flags & NUGCUTSCENE_LOOP);
+        CHECK(CutInst[nw_op.station]->flags & NUGCUTSCENE_LOOP);
+        struct numtx_s menu_camera, station_camera;
+        CHECK(nw_cutplay_camera_sample(CutInst[1], -1, 1, &menu_camera));
+        CHECK(nw_cutplay_camera_sample(CutInst[nw_op.station], -1, 1, &station_camera));
+        CHECK(menu_camera._30 != station_camera._30);
+    }
+    nw_identity(&nw_op.real);
+    nw_op.real._30 = 7.5f;
+    nw_go.phase = NW_GO_READY;
+    next_cut_movie = 1;
+    char *heap_before = superbuffer_ptr.charptr;
+    SOUND_SPUKeyStatus[4] = 0;
+    SetCutMovieRate();
+    CHECK(cutmovie == 0 && nw_intro_ready() && nw_go.phase == NW_GO_READY);
+    struct nuinstance_s *target[4];
+    struct numtx_s before[4];
+    const char *names[] = {"station1", "lower_ring", "top_ring", "stationEarth"};
+    for (int i = 0; i < 4; i++) {
+        struct nuhspecial_s special;
+        CHECK(NuSpecialFind(station, &special, (char *)names[i]));
+        target[i] = special.special->instance;
+        before[i] = target[i]->mtx;
+    }
+    SOUND_SPUKeyStatus[4] = 1;
+    SetCutMovieRate();
+    if (getenv("NUWORLD_TEST_NATIVE_TITLE_SHOTS"))
+        CHECK(!nw_logos_owns(title_definition) && !nw_logos_owns(station_definition));
+    CHECK(cutmovie == 1 && next_cut_movie == -1 && nw_intro.on && !nw_intro_ready());
+    CHECK(world_scene[0] == station && superbuffer_ptr.charptr == heap_before);
+    CHECK(CutAudio[0] == 173 && CutInst[0]->chain == CutInst[1]);
+    CHECK(!CutScene[0]->rigiddef && !CutScene[0]->camdef); /* all tracks come from CSP */
+    instNuGCutSceneUpdate(CutInst[0], 0);
+    CHECK(fabsf(cutscenecammtx._30 - 7.5f) < 0.0001f);
+    for (int i = 0; i < 4; i++) CHECK(!memcmp(&before[i], &target[i]->mtx, sizeof(before[i])));
+    CutInst[0]->time = 45;
+    instNuGCutSceneUpdate(CutInst[0], 1);
+    CHECK(memcmp(&before[1], &target[1]->mtx, sizeof(before[1])) != 0);
+    CHECK(superbuffer_ptr.charptr == heap_before);
+    if (SDL_getenv("NUWORLD_INTRO_PROGRESSIVE") && !strcmp(SDL_getenv("NUWORLD_INTRO_PROGRESSIVE"), "1")) {
+        CHECK(!CutInst[2]);
+        for (int i = 2; i <= 10; i++) {
+            cutworldix = i - 2;
+            CutInst[cutworldix]->time = 2;
+            SetCutMovieRate();
+            CHECK(CutInst[i] && CutScene[i] && world_scene[i]);
+            CHECK(CutInst[i - 1]->chain == CutInst[i]);
+            CHECK(!CutInst[i + 1]);
+        }
+        CHECK(!CutInst[10]->chain);
+    }
+    if (getenv("NUWORLD_TEST_NATIVE_INTRO_SHOT")) {
+        const int shot = 3; /* slot between INCHAMBR and SUNNY */
+        CHECK(NuFileSize("levels\\b\\intro2\\surf.cut") <= 0);
+        CHECK(nw_logos_owns(CutScene[shot]));
+        CHECK(CutInst[shot - 1]->chain == CutInst[shot] && CutInst[shot]->chain == CutInst[shot + 1]);
+        struct numtx_s camera_a, camera_b, joints_a[256], joints_b[256];
+        CHECK(nw_cutplay_camera_sample(CutInst[shot], -1, 1, &camera_a));
+        CHECK(nw_cutplay_camera_sample(CutInst[shot], -1, 30, &camera_b));
+        CHECK(camera_a._30 != camera_b._30);
+        struct NUGCUTCHAR_s *actor = CutScene[shot]->chardef->chars;
+        NUGCUTPCCHARPOSE_s pose;
+        CHECK(nw_logos_body(actor, 30, &pose) && pose.face_layer_count == 2);
+        NUGCUTPCLOCATORPOSE_s locator;
+        CHECK(actor->nlocators == 1 && actor->first_locator == 1);
+        CHECK(nw_logos_locator(CutScene[shot], actor->first_locator, 30, &locator));
+        CHECK(locator.parent_kind == NUGCUTPC_PARENT_CHARACTER && locator.joint == 0);
+        CHECK(nw_logos_palette(actor, 1, joints_a) && nw_logos_palette(actor, 30, joints_b));
+        CHECK(memcmp(joints_a, joints_b, ((struct NUHGOBJ_s *)actor->character)->num_joints * sizeof(*joints_a)) != 0);
+        cutworldix = shot;
+        CutAudio[shot + 1] = -1;
+        instNuGCutSceneStart(CutInst[shot]);
+        instNuGCutSceneUpdate(CutInst[shot], 0);
+        CutInst[shot]->time = CutScene[shot]->duration;
+        instNuGCutSceneUpdate(CutInst[shot], 0);
+        CHECK(cutworldix == shot + 1);
+        puts("native intro shot: camera, palette, both face layers and transition passed");
+    }
+    if (getenv("NUWORLD_TEST_ALL_CSP_SHOTS")) {
+        extern s32 cut_on;
+        cut_on = 1;
+        for (int i = 4; i <= 10; i++) {
+            CHECK(cutworldix == i && nw_logos_owns(CutScene[i]));
+            if (i < 10) CutAudio[i + 1] = -1;
+            if (i == 10) {
+                struct instNUGCUTSCENE_s *last = CutInst[i];
+                struct NUGCUTLOCATORSYS_s *locators = last->def->locatordef;
+                CHECK(locators && locators->count == 1);
+                fade_rate = 0;
+                instNuGCutLocatorUpdate(last, locators, last->locatorsys->locators, locators->locators, 30, NULL);
+                CHECK(fade_rate > 0);
+                fade_rate = 0;
+                instNuGCutLocatorUpdate(last, locators, last->locatorsys->locators, locators->locators, 31, NULL);
+                CHECK(!fade_rate);
+            }
+            CutInst[i]->time = CutScene[i]->duration;
+            instNuGCutSceneUpdate(CutInst[i], 0);
+        }
+        CHECK(!cut_on);
+        puts("native intro chain: all remaining CSP shots completed and the movie ended");
+    }
+    CloseCutMovie(1);
+    CHECK(!nw_intro.on && !nw_intro_ready());
+    puts("resident intro: shared scene, same heap cursor, continuous camera, audio hold and next shot passed");
+    return 0;
+}
+
+int main(int argc, char **argv)
 {
     const char *root = getenv("NUWORLD_TEST_OPENING_DATA");
     if (!root) { puts("NUWORLD_TEST_OPENING_DATA is not set: skipped"); return 77; }
     nw_game_host_enter();
     NwVfs vfs; CHECK(nw_vfs_init(&vfs,root)); nw_shim_file_init(&vfs);
     NuFileInitEx(1,1); NuTexInit(); NuMtlInit();
+    if (argc == 2 && !strcmp(argv[1], "--resident-intro")) {
+        if (NuFileSize("levels\\b\\intro2\\stationr.csp") <= 0) return 77;
+        SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "NUWORLD_OPENING", "", false);
+        return resident_intro();
+    }
     union variptr_u heap = {.charptr=cut_heap}, end = {.charptr=cut_heap+sizeof(cut_heap)};
     Fixture f = {0}; f.scene.def = NuGCutSceneLoad("levels\\b\\logos\\logosr.cut",&heap,&end); CHECK(f.scene.def);
     heap.charptr = model_heap; f.model = NuGHGRead(&heap,"levels\\b\\logos\\title.ghg"); CHECK(f.model);

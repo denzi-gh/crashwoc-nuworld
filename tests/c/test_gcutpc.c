@@ -183,6 +183,134 @@ static NUGCUTPCSCENE_s *load_scene(void)
 
 /* Values. */
 
+/* Minimal, older records exercise absent optional fields as well as attachment to a model joint
+   which has no animation track of its own. */
+static void put_cast(CspBuilder *b, uint32_t parent)
+{
+    put_scene(b, NUGCUTPC_CAMERA);
+    CSP_TYPE(b, "character", { "matrix", CSP_F32, 16 }, { "joint_count", CSP_U32, 1 }, { "animrate", CSP_F32, 1 });
+    CSP_TYPE(b, "joint", { "name", CSP_STR, 1 });
+    CSP_TYPE(b, "locator", { "matrix", CSP_F32, 16 }, { "flags", CSP_U8, 1 }, { "pivot", CSP_F32, 3 },
+             { "parent_kind", CSP_U8, 1 }, { "parent", CSP_REF, 1 }, { "joint", CSP_REF, 1 });
+    CspTable *cast = csp_table(b, "CHRS", "character", 1);
+    CspTable *joints = csp_table(b, "CHRS", "joint", 1);
+    csp_set_str(b, joints, 0, "name", "shoulder");
+    csp_set(b, cast, 0, "joint_count", 0, 1);
+    csp_set(b, cast, 0, "animrate", 0, .5);
+    csp_set_matrix(b, cast, 0, IDENTITY);
+    csp_set(b, cast, 0, "matrix", 12, 5);
+    CspTable *loc = csp_table(b, "LOCS", "locator", 1);
+    csp_set(b, loc, 0, "parent_kind", 0, NUGCUTPC_PARENT_CHARACTER);
+    csp_set(b, loc, 0, "parent", 0, parent);
+    csp_set(b, loc, 0, "joint", 0, 2);
+    csp_set_matrix(b, loc, 0, IDENTITY);
+    csp_set(b, loc, 0, "matrix", 13, 10);
+    csp_set(b, loc, 0, "flags", 0, 12);
+    csp_set(b, loc, 0, "pivot", 0, 2);
+}
+
+static void test_cast(void)
+{
+    CspBuilder b = {0};
+    put_cast(&b, 0);
+    NUGCUTPCERROR_s error;
+    NUGCUTPCSCENE_s *scene = load(&b, &error);
+    CHECK(scene != NULL);
+    if (!scene) return;
+    NUGCUTPCCHARPOSE_s body;
+    NUGCUTPCJOINTPOSE_s joint;
+    NUGCUTPCLOCATORPOSE_s locator;
+    CHECK(NuGCutPCCharacterCount(scene) == 1 && NuGCutPCLocatorCount(scene) == 1);
+    CHECK(NuGCutPCCharacterSample(scene, 0, 5, &body) && !body.visible && body.animrate == .5f);
+    CHECK(body.joint_count == 1 && body.weight_count == 0);
+    CHECK(NuGCutPCJointSample(scene, 0, 0, 5, &joint) && !joint.animated && strcmp(joint.name, "shoulder") == 0);
+    CHECK(NuGCutPCLocatorSample(scene, 0, 5, &locator) && locator.visible && locator.type_name == NULL);
+    NUGCUTPCMTX_s out, palette[3] = {0};
+    /* A quarter turn about Z: the local Y offset becomes negative X, the pivot's X becomes Y. */
+    memcpy(palette[2].m, IDENTITY, sizeof(IDENTITY));
+    palette[2].m[0] = palette[2].m[5] = 0;
+    palette[2].m[1] = 1;
+    palette[2].m[4] = -1;
+    CHECK(!NuGCutPCLocatorMatrix(scene, 0, 5, NULL, 0, true, &out));
+    CHECK(NuGCutPCLocatorMatrix(scene, 0, 5, palette, 3, true, &out) && out.m[12] == -5 && out.m[13] == 2);
+    CHECK(NuGCutPCLocatorMatrix(scene, 0, 5, palette, 3, false, &out) && out.m[13] == 0);
+    NuGCutPCSceneFree(scene);
+    CspBuilder bad = {0};
+    put_cast(&bad, 2);
+    scene = load(&bad, &error);
+    CHECK(!scene && strstr(error.text, "parent"));
+    NuGCutPCSceneFree(scene);
+}
+
+static NUGCUTPCSCENE_s *load_palette(uint32_t layer, uint32_t count, NUGCUTPCERROR_s *error)
+{
+    CspBuilder b = {0};
+    csp_spec_types(&b);
+    put_meta(&b, 11);
+    put_curves(&b, scene_curves, C_COUNT);
+    CSP_TYPE(&b, "character", { "joint_count", CSP_U32, 1 }, { "face", CSP_REF, 1 },
+             { "extra_face_count", CSP_U32, 1 });
+    CSP_TYPE(&b, "face_layer", { "transform", CSP_REF, 1 });
+    CSP_TYPE(&b, "joint", { "transform", CSP_REF, 1 });
+    CspTable *cast = csp_table(&b, "CHRS", "character", 1);
+    csp_set(&b, cast, 0, "joint_count", 0, 2);
+    csp_set(&b, cast, 0, "face", 0, 2);
+    csp_set(&b, cast, 0, "extra_face_count", 0, count);
+    CspTable *layers = csp_table(&b, "CHRS", "face_layer", 1);
+    csp_set(&b, layers, 0, "transform", 0, layer);
+    CspTable *joints = csp_table(&b, "CHRS", "joint", 2);
+    csp_set(&b, joints, 1, "transform", 0, 1);
+    CspTable *transforms = csp_table(&b, "XFRM", "transform", 4);
+    CspTable *channels = csp_table(&b, "XFRM", "channel", 10);
+    const uint32_t root[] = { C_TX, C_ZERO, C_ZERO, C_ZERO, C_ZERO, C_ZERO, C_TWO };
+    const uint32_t child[] = { C_TWO }, weights[] = { C_TX };
+    put_transform(&b, transforms, channels, 0, NUGCUTPC_JOINT, NUGCUTPC_SCALES | NUGCUTPC_JOINT_ORIENT,
+                  11, root, 7, 0);
+    put_transform(&b, transforms, channels, 1, NUGCUTPC_JOINT, 0x10, 11, child, 1, 7);
+    put_transform(&b, transforms, channels, 2, NUGCUTPC_FACE, 0, 3, weights, 1, 8);
+    const uint32_t second[] = { C_JUMP };
+    put_transform(&b, transforms, channels, 3, NUGCUTPC_FACE, 0, 11, second, 1, 9);
+    return load(&b, error);
+}
+
+static void test_animated_palette(void)
+{
+    NUGCUTPCERROR_s error;
+    NUGCUTPCSCENE_s *scene = load_palette(3, 1, &error);
+    CHECK(scene != NULL);
+    if (!scene) return;
+    NUGCUTPCBONE_s bones[3] = {0};
+    bones[0].parent = NUGCUTPC_NO_JOINT;
+    bones[0].has_pivot = true;
+    bones[0].pivot[0] = 1;
+    bones[0].orientation.m[1] = 1;
+    bones[0].orientation.m[4] = -1;
+    bones[0].orientation.m[10] = 1;
+    bones[2].parent = 1;
+    memcpy(bones[2].bind_local.m, IDENTITY, sizeof(IDENTITY));
+    bones[2].bind_local.m[14] = 3;
+    NUGCUTPCMTX_s palette[3];
+    float scale[3][3], weight;
+    CHECK(NuGCutPCCharacterPalette(scene, 0, 3, bones, 3, palette, scale));
+    CHECK(near(palette[0].m[12], 1) && near(palette[0].m[13], 2) && near(scale[0][0], 2));
+    CHECK(near(palette[1].m[1], 1) && near(palette[1].m[13], 6) && near(scale[1][0], 1));
+    CHECK(near(palette[2].m[14], 3) && near(palette[2].m[13], 6));
+    CHECK(NuGCutPCFaceWeight(scene, 0, 0, 9, &weight) && near(weight, 2));
+    CHECK(!NuGCutPCFaceWeight(scene, 0, 1, 9, &weight));
+    NUGCUTPCCHARPOSE_s pose;
+    CHECK(NuGCutPCCharacterSample(scene, 0, 3, &pose) && pose.face_layer_count == 2);
+    CHECK(NuGCutPCFaceWeightCount(scene, 0, 1) == 1);
+    CHECK(NuGCutPCFaceLayerWeight(scene, 0, 0, 0, 2.5f, &weight) && near(weight, 1.5f));
+    CHECK(NuGCutPCFaceLayerWeight(scene, 0, 1, 0, 2.5f, &weight) && near(weight, 0));
+    CHECK(NuGCutPCFaceLayerWeight(scene, 0, 1, 0, 5, &weight) && near(weight, 3));
+    CHECK(!NuGCutPCFaceLayerWeight(scene, 0, 2, 0, 1, &weight));
+    bones[2].parent = 2;
+    CHECK(!NuGCutPCCharacterPalette(scene, 0, 3, bones, 3, palette, scale));
+    NuGCutPCSceneFree(scene);
+    CHECK(!load_palette(1, 1, &error)); /* joint transform used as a face */
+    CHECK(!load_palette(3, 2, &error)); /* range extends past the face table */
+}
+
 static void test_curves(void)
 {
     NUGCUTPCSCENE_s *scene = load_scene();
@@ -422,7 +550,7 @@ static void compare_matrix(Compare *c, const NUGCUTPCMTX_s *have, const float wa
     double worst = 0;
     for (int i = 0; i < 16; i++) {
         double error = fabs((double)have->m[i] - want[i]) / fmax(1.0, fabs(want[i]));
-        worst = fmax(worst, error);
+        worst = isfinite(error) ? fmax(worst, error) : INFINITY;
     }
     c->samples++;
     c->worst = fmax(c->worst, worst);
@@ -450,7 +578,11 @@ static void compare_line(const NUGCUTPCSCENE_s *scene, Compare *c, const char *l
     int shown, visible, used;
     float t, want[16];
     NUGCUTPCMTX_s have;
-    if (sscanf(line, "camera %f %d", &t, &shown) == 2) {
+    unsigned characters, locators;
+    if (sscanf(line, "counts %u %u", &characters, &locators) == 2) {
+        c->samples++;
+        c->wrong += characters != NuGCutPCCharacterCount(scene) || locators != NuGCutPCLocatorCount(scene);
+    } else if (sscanf(line, "camera %f %d", &t, &shown) == 2) {
         c->samples++;
         if (NuGCutPCCameraShown(scene, t) != shown && c->wrong++ < 5) {
             fprintf(stderr, "  camera %d expected: %.80s\n", NuGCutPCCameraShown(scene, t), line);
@@ -463,6 +595,45 @@ static void compare_line(const NUGCUTPCSCENE_s *scene, Compare *c, const char *l
         compare_matrix(c, &have, want, line);
         if (NuGCutPCRigidVisible(scene, index, t) != (visible != 0) && c->wrong++ < 5) {
             fprintf(stderr, "  visibility: %.80s\n", line);
+        }
+    } else {
+        unsigned part, count, weights;
+        float a, b, d;
+        NUGCUTPCCHARPOSE_s ch;
+        NUGCUTPCJOINTPOSE_s j;
+        NUGCUTPCLOCATORPOSE_s l;
+        if (sscanf(line, "body %u %f %d %f %f %f %u %u%n", &index, &t, &visible, &a, &b, &d,
+                   &count, &weights, &used) == 8 && read_matrix(line + used, want)) {
+            if (!NuGCutPCCharacterSample(scene, index, t, &ch)) { c->wrong++; return; }
+            compare_matrix(c, &ch.matrix, want, line);
+            c->wrong += ch.visible != (visible != 0) || !near(ch.animix, a) || !near(ch.animrate, b) ||
+                        !near(ch.blendframes, d) || ch.joint_count != count || ch.weight_count != weights;
+        } else if (sscanf(line, "joint %u %u %f %d%n", &index, &part, &t, &visible, &used) == 4) {
+            c->samples++;
+            if (!NuGCutPCJointSample(scene, index, part, t, &j) || j.animated != (visible >= 0)) {
+                c->wrong++;
+            } else if (j.animated) {
+                if (!read_matrix(line + used, want)) {
+                    c->wrong++;
+                    return;
+                }
+                c->wrong += j.flags != visible;
+                compare_matrix(c, &j.local, want, line);
+            }
+        } else if (sscanf(line, "face_layer %u %u %u %f %f", &index, &part, &weights, &t, &a) == 5) {
+            c->samples++;
+            c->wrong += !NuGCutPCFaceLayerWeight(scene, index, part, weights, t, &b) || !near(a, b);
+        } else if (sscanf(line, "weight %u %u %f %f", &index, &part, &t, &a) == 4) {
+            c->samples++;
+            c->wrong += !NuGCutPCFaceWeight(scene, index, part, t, &b) || !near(a, b);
+        } else if (sscanf(line, "locator %u %f %d %f%n", &index, &t, &visible, &a, &used) == 4 &&
+                   read_matrix(line + used, want)) {
+            if (!NuGCutPCLocatorSample(scene, index, t, &l)) { c->wrong++; return; }
+            compare_matrix(c, &l.local, want, line);
+            c->wrong += l.visible != (visible != 0) || !near(l.value, a);
+        } else if (strncmp(line, "csp-samples 1", 13) != 0) {
+            fprintf(stderr, "unknown or incomplete sample: %.80s\n", line);
+            c->wrong++;
         }
     }
 }
@@ -508,6 +679,8 @@ int main(int argc, char **argv)
         return wrong != 0;
     }
     test_curves();
+    test_cast();
+    test_animated_palette();
     test_rigids();
     test_cameras();
     test_instance();

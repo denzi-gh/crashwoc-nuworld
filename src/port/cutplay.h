@@ -49,6 +49,7 @@ void nw_cutplay_clear(NwCutPlayback *player);
 /* The host's time now: clips follow it, the camera samples its pose. */
 bool nw_cutplay_update(NwCutPlayback *player, float seconds);
 bool nw_cutplay_camera(const NwCutPlayback *player, struct numtx_s *out);
+void nw_cutplay_overlay(struct NUHGOBJ_s *model, float frame, struct numtx_s *pose);
 bool nw_cutplay_apply(NwCutPlayback *player, struct NUHGOBJ_s *model, float source_frame, struct numtx_s *pose);
 bool nw_cutplay_camera_sample(struct instNUGCUTSCENE_s *scene, int index, float frame, struct numtx_s *out);
 #endif

@@ -66,6 +66,17 @@ typedef struct NwViewSnap NwViewSnap;
 typedef struct NwLightSnap NwLightSnap;
 typedef struct NwJointSnap NwJointSnap;
 
+typedef struct NwMorphWeights {
+    const float *values;
+    uint32_t count;
+} NwMorphWeights;
+
+struct NUHGOBJ_s;
+struct numtx_s;
+/* faces is indexed by model layer. Its values must live until the stream flushes. */
+int nw_rndr_hgobj(struct NUHGOBJ_s *model, struct numtx_s *world, int count, short *layers,
+                  struct numtx_s *palette, const NwMorphWeights *faces);
+
 /* Held by a stream or OT bin until a flush copies it to the frame packet. */
 typedef struct NwRecord {
     NwCmd cmd;
@@ -73,7 +84,7 @@ typedef struct NwRecord {
     const NwLightSnap *lights; /* the stream's block at VU 0x0C (lights, specular or fx), NULL for none */
     const uint32_t *idx;       /* DRAW_OT: cmd.count vertex indices */
     const NwJointSnap *joints;
-    const uint32_t *blend;     /* SKIN: retail's deformer weights packet, the count at [5] and the weights after it */
+    NwMorphWeights blend;
     const NwVuSpriteVertex *verts; /* VERTS: cmd.count vertices */
     const NwPtlList *ptllist;
     const NwPtl *ptls;             /* PARTICLES: cmd.count particles */
@@ -121,7 +132,7 @@ struct numtx_s;
 /* SKIN records from now on share the n matrices; a flush copies them to the packet once. */
 struct numtx_s *nw_rndr_joints(uint32_t n);
 /* The deformer weights of the SKIN records from now on (NULL: none). */
-void nw_rndr_blend(const uint32_t *weights);
+void nw_rndr_blend(NwMorphWeights weights);
 void nw_rndr_splice(struct rndrstream_s *dst, struct rndrstream_s *src);
 /* NuRndrOTInsertItem; NuRndrOTFlush empties the bins into the ot_sort stream. */
 void nw_rndr_ot_insert(NwRecord *item, float depth);

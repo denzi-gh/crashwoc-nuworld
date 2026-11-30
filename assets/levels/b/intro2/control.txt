@@ -1,0 +1,3 @@
+scene           main    levels\b\intro\control.gsc
+render_group    11
+on_end          end_movie

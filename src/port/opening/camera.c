@@ -3,6 +3,7 @@
    draws them: the film earth's turn on the real one, the Universal text's ring round it, the title's logo held where
    its cut's camera showed it. */
 #include "port/opening/internal.h"
+#include "port/opening/logos.h"
 
 /* The logo's model (the logos cut's "title" character), kept when the cut places it. */
 struct NUHGOBJ_s *nw_title_hobj;
@@ -44,7 +45,7 @@ static void nw_flatten(struct numtx_s *m)
 
 void NuGCutRigidCalcMtx(struct NUGCUTRIGID_s *rigid, float time, struct numtx_s *mtx)
 {
-    NuGCutRigidCalcMtx__retail(rigid, time, mtx);
+    if (!nw_logos_rigid(rigid, time, mtx)) NuGCutRigidCalcMtx__retail(rigid, time, mtx);
     if (!(nw_op.on > 0 && nw_assets_only) && rigid->name && SDL_strncmp(rigid->name, "fadePlane", 9) == 0 && cutmovie == 0) {
         /* the cards' fade steps (black, each its own opacity) as wide as the picture */
         float sc = nw_opening_wide() * 1.1f;
@@ -144,11 +145,19 @@ void NuGCutRigidCalcMtx(struct NUGCUTRIGID_s *rigid, float time, struct numtx_s 
 void NuGCutCharAnimProcess(struct NUGCUTCHAR_s *desc, float time, struct numtx_s *mtx, int *is_visible,
                            unsigned int *animix, float *animrate, float *blendframes)
 {
-    NuGCutCharAnimProcess__retail(desc, time, mtx, is_visible, animix, animrate, blendframes);
+    NUGCUTPCCHARPOSE_s pose;
+    bool native = nw_logos_body(desc, time, &pose);
+    if (native) {
+        SDL_memcpy(mtx, &pose.matrix, sizeof(*mtx));
+        if (is_visible) *is_visible = pose.visible;
+        if (animix) *animix = pose.animix >= 0 && pose.animix <= 255 ? (unsigned)pose.animix : 255;
+        if (animrate) *animrate = pose.animrate;
+        if (blendframes) *blendframes = pose.blendframes;
+    } else NuGCutCharAnimProcess__retail(desc, time, mtx, is_visible, animix, animrate, blendframes);
     if (!nw_opening_active() || !is_visible || !*is_visible) {
         return;
     }
-    if (cutworldix == 0 && desc->char_anim) {
+    if (cutworldix == 0 && (native || desc->char_anim)) {
         /* a root anim has no scale: the file matrix's kept (the TT block's character, made larger) */
         for (int i = 0; i < 3; i++) {
             float l = nw_len3(&desc->mtx._00 + 4 * i);

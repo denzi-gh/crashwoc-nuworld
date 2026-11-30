@@ -1,0 +1,4 @@
+scene           main    levels\b\intro2\blackbox.gsc
+render_group    7
+next_cut_scene  levels\b\intro2\washedup
+on_end          next

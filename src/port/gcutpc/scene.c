@@ -46,6 +46,8 @@ static const SectionLoader loaders[] = {
     NuGCutPCTransformSysLoad,
     NuGCutPCCamSysLoad,
     NuGCutPCRigidSysLoad,
+    NuGCutPCCharacterSysLoad,
+    NuGCutPCLocatorSysLoad,
 };
 
 NUGCUTPCSCENE_s *NuGCutPCSceneLoad(const void *data, size_t size, NUGCUTPCERROR_s *error)

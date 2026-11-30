@@ -211,6 +211,12 @@ struct NUGCUTPCSCENE_s {
     uint32_t transform_count;
     NUGCUTPCCAMSYS_s cameras;
     NUGCUTPCRIGIDSYS_s rigids;
+    struct CharacterRecord *characters;
+    struct JointRecord *joints;
+    struct FaceLayer *extra_faces;
+    struct LocatorRecord *locators;
+    struct LocatorTypeRecord *locator_types;
+    uint32_t character_count, locator_count;
 };
 
 /* Section loaders, called by scene.c in the order of the file's dependencies. */
@@ -218,6 +224,8 @@ bool NuGCutPCCurveSysLoad(NUGCUTPCFILE_s *file, NUGCUTPCSCENE_s *scene);
 bool NuGCutPCTransformSysLoad(NUGCUTPCFILE_s *file, NUGCUTPCSCENE_s *scene);
 bool NuGCutPCCamSysLoad(NUGCUTPCFILE_s *file, NUGCUTPCSCENE_s *scene);
 bool NuGCutPCRigidSysLoad(NUGCUTPCFILE_s *file, NUGCUTPCSCENE_s *scene);
+bool NuGCutPCCharacterSysLoad(NUGCUTPCFILE_s *file, NUGCUTPCSCENE_s *scene);
+bool NuGCutPCLocatorSysLoad(NUGCUTPCFILE_s *file, NUGCUTPCSCENE_s *scene);
 
 /* References between sections: NUGCUTPC_NONE gives NULL when optional, an index past the table is an error. */
 bool NuGCutPCCurveRef(NUGCUTPCFILE_s *file, const NUGCUTPCSCENE_s *scene, uint32_t ref, bool optional,
@@ -227,7 +235,9 @@ bool NuGCutPCTransformRef(NUGCUTPCFILE_s *file, const NUGCUTPCSCENE_s *scene, ui
 
 /* Evaluation. */
 float NuGCutPCCurveEval(const NUGCUTPCCURVE_s *curve, float time);
+float NuGCutPCChannelValue(const NUGCUTPCTRANSFORM_s *t, uint32_t channel, float time, float fallback);
 void NuGCutPCTransformMatrix(const NUGCUTPCTRANSFORM_s *transform, float time, NUGCUTPCMTX_s *out);
+NUGCUTPCMTX_s NuGCutPCCompose(const NUGCUTPCMTX_s *local, const NUGCUTPCMTX_s *parent);
 
 /* The instance: each system's state, updated by scene.c in a fixed order. */
 typedef struct instNUGCUTPCCAMSYS_s {

@@ -114,6 +114,14 @@ static float channel(const NUGCUTPCTRANSFORM_s *t, NuGCutPCChannel c, float time
     return (uint32_t)c < t->channel_count ? NuGCutPCCurveEval(t->channels[c], time) : fallback;
 }
 
+float NuGCutPCChannelValue(const NUGCUTPCTRANSFORM_s *t, uint32_t index, float time, float fallback)
+{
+    if (!t || index >= t->channel_count) {
+        return fallback;
+    }
+    return NuGCutPCCurveEval(t->channels[index], fminf(time, t->length));
+}
+
 /* The rows of the rotation for rx ry rz (radians), as docs/csp-spec.md writes them. */
 static void rotation(float rx, float ry, float rz, float r[3][3])
 {
@@ -134,7 +142,7 @@ void NuGCutPCTransformMatrix(const NUGCUTPCTRANSFORM_s *t, float time, NUGCUTPCM
                  r);
     }
     float scale[3] = { 1, 1, 1 };
-    if (t->flags & NUGCUTPC_SCALES) {
+    if ((t->flags & NUGCUTPC_SCALES) && t->kind != NUGCUTPC_CHARACTER && t->kind != NUGCUTPC_LOCATOR) {
         for (int i = 0; i < 3; i++) {
             scale[i] = channel(t, (NuGCutPCChannel)(NUGCUTPC_SX + i), time, 1);
         }
@@ -150,4 +158,17 @@ void NuGCutPCTransformMatrix(const NUGCUTPCTRANSFORM_s *t, float time, NUGCUTPCM
     m[13] = channel(t, NUGCUTPC_TY, time, 0);
     m[14] = channel(t, NUGCUTPC_TZ, time, 0);
     m[15] = 1;
+}
+
+NUGCUTPCMTX_s NuGCutPCCompose(const NUGCUTPCMTX_s *local, const NUGCUTPCMTX_s *parent)
+{
+    NUGCUTPCMTX_s result = {0};
+    for (int row = 0; row < 4; row++) {
+        for (int col = 0; col < 4; col++) {
+            for (int k = 0; k < 4; k++) {
+                result.m[row * 4 + col] += local->m[row * 4 + k] * parent->m[k * 4 + col];
+            }
+        }
+    }
+    return result;
 }

@@ -683,6 +683,24 @@ static void test_hgobj(void)
     m[2]->special_id = 0;
     NuRndrSwapStreamBuffers();
 
+    /* A native clip supplies one independent channel array per GHG layer. */
+    struct nugeom_s second_geom = {.mtl = m[2], .skindma = (void *)(uintptr_t)0x56};
+    struct nugobj_s second_skin = {.geom = &second_geom};
+    struct NULAYERDATA_s layers[] = {layer, {.skin_gobj = &second_skin}};
+    short order[] = {1, 0};
+    const float first[] = {0.25f, 0.75f}, second[] = {0.5f};
+    NwMorphWeights faces[] = {{first, 2}, {second, 1}};
+    h.num_layers = 2;
+    h.layers = layers;
+    CHECK(nw_rndr_hgobj(&h, &wm, 2, order, pose, faces));
+    NuRndrEndScene();
+    p = nw_rndr_packet();
+    s0 = drawn(p, NW_CMD_SKIN, (void *)0x55, m[0]);
+    s1 = drawn(p, NW_CMD_SKIN, (void *)0x56, m[2]);
+    CHECK(s0 && s0->nweights == 2 && !memcmp(p->weights + s0->weights, first, sizeof(first)));
+    CHECK(s1 && s1->nweights == 1 && p->weights[s1->weights] == second[0]);
+    NuRndrSwapStreamBuffers();
+
     u32 *weights = NuRndrCreateBlendShapeDeformerWeightsArray(5);
     CHECK(weights[4] == 0x60060063 && weights[5] == 5);
     char *ptrs = NuRndrStreamAlloc(1);

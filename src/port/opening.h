@@ -16,6 +16,10 @@ bool nw_opening_background_only(void);
 bool nw_opening_skip_hint(void);
 /* NEW GAME from the title runs on into the intro's first shot as a film's: no notices over it (port/menu.c). */
 bool nw_opening_quiet(void);
+void nw_opening_commit_intro(void);
+void nw_intro_apply_rate(void);
+struct instNUGCUTSCENE_s;
+void nw_opening_sample_intro(struct instNUGCUTSCENE_s *scene);
 /* A cut's port locator functions (PtlFrame:<effect>, the opening's particle frames) taken from the game's, before it
    looks its locator types up: the game neither finds nor runs them, the opening reads them (gameplay/gcutscn.c). */
 struct NUGCUTSCENE_s;

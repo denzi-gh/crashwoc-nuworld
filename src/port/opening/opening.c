@@ -1,6 +1,7 @@
 /* Frontend loader hooks, the opening's direction and camera update. opening.txt (config.c) selects authored playback
    or the enhanced choreography that runs from the logos through the station title into New Game. */
 #include "port/opening/internal.h"
+#include "port/opening/logos.h"
 #include "port/cutplay.h"
 #include "port/nutexanm.h"
 #include "port/signals.h"
@@ -144,7 +145,7 @@ NwOpeningPart nw_opening_part(const char *name)
 }
 
 /* The title's station as it stands (its rings where its loop has them), kept for the intro to go on from. */
-static void nw_opening_keep_station(void)
+void nw_opening_keep_station(void)
 {
     struct NUGCUTRIGIDSYS_s *rd = nw_op.station >= 0 && CutScene[nw_op.station] ? CutScene[nw_op.station]->rigiddef : NULL;
     if (!rd) {
@@ -181,6 +182,7 @@ s32 LoadCutMovie(s32 movie)
     struct numtx_s title_cam = nw_op.station_cam;
     bool had_cam = nw_op.have_station_cam;
     nw_opening_keep_station();
+    nw_logos_close();
     s32 rv = LoadCutMovie__retail(movie);
     nw_intro.on = false;
     nw_op.station = -1;
@@ -202,6 +204,7 @@ s32 LoadCutMovie(s32 movie)
         nw_opening_load_film_map();
         nw_opening_load_flyers();
         nw_op.flyers_loaded = true;
+        if (nw_new_game_dissolve && nw_op.station >= 0) nw_intro_prepare();
     }
     if (movie == 1 && rv && nw_opening_on() && nw_go.phase != NW_GO_NONE && had_cam && world_scene[0]) {
         nw_op.station_scene = world_scene[0];
@@ -222,7 +225,7 @@ s32 LoadCutMovie(s32 movie)
    the rest follows it: the sky, the particles, the skip, the switch to the station, the title's ways out. */
 void instNuGCutCamSysUpdate(struct instNUGCUTSCENE_s *scene, float time)
 {
-    instNuGCutCamSysUpdate__retail(scene, time);
+    if (!nw_logos_update_camera(scene, time)) instNuGCutCamSysUpdate__retail(scene, time);
     nw_texanim_scene_cut(scene); /* the scene effects on its time (universal.ats), before its objects are placed */
     if (nw_go.phase >= NW_GO_HOLDING && cutmovie == 1 && scene == CutInst[cutworldix]) {
         nw_opening_reveal();
@@ -253,6 +256,10 @@ void instNuGCutCamSysUpdate(struct instNUGCUTSCENE_s *scene, float time)
     nw_op.time = time;
     if (cutworldix == 0) {
         nw_opening_skip(scene);
+        if (scene->time != time && nw_logos_update_camera(scene, scene->time)) {
+            nw_op.time = scene->time;
+            nw_texanim_scene_cut(scene);
+        }
     }
     if (!nw_op.swapped && cutworldix == 0 && nw_op.station >= 0 && nw_op.have_station_cam &&
         nw_signal_happened(nw_op.signals.earth_start)) { /* earth.ats */

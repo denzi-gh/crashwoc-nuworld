@@ -171,10 +171,12 @@ endif()
 add_library(nuworld_gcutpc STATIC
   src/port/gcutpc/arena.c
   src/port/gcutpc/camera.c
+  src/port/gcutpc/character.c
   src/port/gcutpc/config.c
   src/port/gcutpc/curve.c
   src/port/gcutpc/error.c
   src/port/gcutpc/file.c
+  src/port/gcutpc/locator.c
   src/port/gcutpc/movies.c
   src/port/gcutpc/rigid.c
   src/port/gcutpc/scene.c

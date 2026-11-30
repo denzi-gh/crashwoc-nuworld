@@ -1,0 +1,6 @@
+scene           main    levels\b\intro\volcano.gsc
+render_group    4
+sfx             174     per_language
+holdaudio
+next_cut_scene  levels\b\intro2\sunny
+on_end          next

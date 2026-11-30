@@ -5,6 +5,8 @@
 #include "gameplay/titlemenu.h"
 #include "port/cutstart.h"
 #include "port/level.h"
+#include "port/opening.h"
+#include "port/opening/logos.h"
 #include "port/silhouette.h"
 
 extern u16 new_lev_flags;
@@ -34,14 +36,17 @@ void GetSpaceCut(s32 last, s32 next)
 
 void SetCutMovieRate(void)
 {
+    nw_opening_commit_intro();
     SetCutMovieRate__retail();
+    nw_intro_apply_rate();
     nw_title_menu_rate();
 }
 
 void AppCutSceneCharacterRender(struct instNUGCUTSCENE_s *icutscene, struct NUGCUTSCENE_s *cutscene,
                                 struct instNUGCUTCHAR_s *icutchar, struct NUGCUTCHAR_s *cutchar, f32 current_frame)
 {
-    if (!nw_title_menu_render(icutscene, cutscene, icutchar, cutchar, current_frame) &&
+    if (!nw_logos_render(icutscene, cutchar, current_frame) &&
+        !nw_title_menu_render(icutscene, cutscene, icutchar, cutchar, current_frame) &&
         !nw_silhouette_render(icutscene, cutscene, icutchar, cutchar, current_frame)) {
         AppCutSceneCharacterRender__retail(icutscene, cutscene, icutchar, cutchar, current_frame);
     }

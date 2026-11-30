@@ -12,7 +12,8 @@ set(nw_tools ${CMAKE_CURRENT_SOURCE_DIR}/tools)
 set(nw_gen ${CMAKE_CURRENT_BINARY_DIR}/gen)
 
 # The host compiles the patched tree (tools/patches.py), made at configure time and refreshed on changes.
-set(nw_decomp_src ${CMAKE_CURRENT_SOURCE_DIR}/decomp)
+set(NUWORLD_DECOMP_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/decomp" CACHE PATH "Pristine decomp checkout or source export")
+set(nw_decomp_src "${NUWORLD_DECOMP_SOURCE_DIR}")
 set(nw_decomp ${CMAKE_CURRENT_BINARY_DIR}/decomp)
 file(GLOB_RECURSE nw_decomp_pristine CONFIGURE_DEPENDS ${nw_decomp_src}/src/*.c ${nw_decomp_src}/include/*.h
   ${nw_decomp_src}/config/pal103/*)
@@ -154,7 +155,7 @@ set(nw_game_sources ${nw_dataimage} src/gfx/dma.c src/gfx/fx2.c src/gfx/nulight.
   src/port/capture.c src/port/disc.c src/port/dump.c src/port/ps2video.c src/port/saves.c src/port/scene.c src/port/shadcom.c
   src/port/silhouette.c src/port/signals.c
   src/port/autosave.c src/port/cloudfx.c src/port/cloudscn.c src/port/crate.c src/port/cutstart.c src/port/cutplay.c src/port/lookfile.c
-  src/port/opening/opening.c src/port/opening/camera.c src/port/opening/world.c src/port/opening/flyers.c
+  src/port/opening/opening.c src/port/opening/camera.c src/port/opening/world.c src/port/opening/flyers.c src/port/opening/intro.c src/port/opening/logos.c
   src/port/opening/particles.c src/port/opening/title.c src/port/opening/config.c src/port/opening/looks.c src/port/font3d.c src/port/menu.c src/port/nameentry.c src/port/names.c src/port/savemenu.c src/port/nubridge.c src/port/terrain.c
   src/port/text.c src/port/trace.c src/port/wide.c
   src/gameplay/ai.c src/gameplay/air.c src/gameplay/airindicator.c src/gameplay/atlasphere.c src/gameplay/bosscut.c src/gameplay/bosshealth.c
@@ -196,7 +197,7 @@ target_compile_options(nuworld_script PRIVATE -ffp-contract=off -ffp-exception-b
 target_link_libraries(nuworld_script PRIVATE nuworld_port)
 # LINK_ONLY: nuworld_data's decomp flags must not reach the executable's own (C++) sources.
 target_link_libraries(nuworld_game PUBLIC $<LINK_ONLY:nuworld_data> nuworld_audio nuworld_gfx nuworld_port nuworld_save
-  nuworld_vfs nuworld_script)
+  nuworld_vfs nuworld_script nuworld_gcutpc)
 target_link_libraries(crashwoc-nuworld PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
 # The renderer draws the game thread's frame packets, so it comes with the decomp.
 target_sources(crashwoc-nuworld PRIVATE src/frontend/cheatpanel.c src/frontend/controlpanel.c src/frontend/profiles.c src/frontend/saveexport.c src/frontend/saveimport.c src/frontend/video.c src/gfx/backend.c src/gfx/view.c src/platform/input.c)
@@ -459,7 +460,11 @@ if(NUWORLD_TESTS)
   target_compile_options(nuworld_test_cutplay PRIVATE ${nw_decomp_flags} -Wall -Wextra)
   target_link_libraries(nuworld_test_cutplay PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
   add_test(NAME cutplay-assets COMMAND nuworld_test_cutplay)
-  set_tests_properties(cutplay-assets PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
+  add_test(NAME cutplay-resident-intro COMMAND nuworld_test_cutplay --resident-intro)
+  add_test(NAME cutplay-progressive-intro COMMAND nuworld_test_cutplay --resident-intro)
+  set_tests_properties(cutplay-resident-intro PROPERTIES ENVIRONMENT "NUWORLD_INTRO_PROGRESSIVE=0")
+  set_tests_properties(cutplay-progressive-intro PROPERTIES ENVIRONMENT "NUWORLD_INTRO_PROGRESSIVE=1")
+  set_tests_properties(cutplay-assets cutplay-resident-intro cutplay-progressive-intro PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
   set_tests_properties(texanim-retail PROPERTIES SKIP_RETURN_CODE 77)
 
   add_executable(nuworld_test_font3d tests/c/test_font3d.c)

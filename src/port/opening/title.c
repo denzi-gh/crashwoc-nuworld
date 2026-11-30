@@ -82,6 +82,7 @@ void nw_opening_skip(struct instNUGCUTSCENE_s *scene)
     }
     nw_op.skip_until = 0;
     scene->time = fminf(nw_opening.skip_to, CutScene[0]->duration - 4.0f); /* under black, the logo's arrival fading in */
+    SDL_Log("opening: skipped logos to frame %.1f", scene->time);
     fadeval = 255;
     fade_rate = -16;
     NuSoundStopStream(4);
@@ -160,6 +161,11 @@ void nw_opening_go(void)
     if (nw_go.frame <= wait + out) {
         float u = (float)(nw_go.frame - wait - 1) / (float)(out > 0 ? out : 1);
         nw_packet_xfade(nw_go.id, 1 - u * u * (3 - 2 * u));
+        return;
+    }
+    if (nw_intro_ready()) {
+        nw_packet_xfade(nw_go.id, 0);
+        nw_go.phase = NW_GO_READY;
         return;
     }
     /* Held: this frame keeps the one before (the station alone) over itself and what follows, and the title ends at

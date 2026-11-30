@@ -4,7 +4,7 @@
    legacy code, and nothing of the PS2 engine's behaviour is carried over. Pure C: no files, no SDL, no game state.
    A definition is loaded from the bytes of a .CSP; an instance plays it.
 
-   Phase 2 of docs/csp-format.md: curves, transforms, cameras and rigids. */
+   Definitions can be sampled at any fractional frame, including an instance's current time. */
 #ifndef NUGCUTPC_H
 #define NUGCUTPC_H
 
@@ -44,6 +44,69 @@ uint32_t NuGCutPCRigidCount(const NUGCUTPCSCENE_s *scene);
 const char *NuGCutPCRigidName(const NUGCUTPCSCENE_s *scene, uint32_t rigid);
 bool NuGCutPCRigidVisible(const NUGCUTPCSCENE_s *scene, uint32_t rigid, float time);
 void NuGCutPCRigidMatrix(const NUGCUTPCSCENE_s *scene, uint32_t rigid, float time, NUGCUTPCMTX_s *out);
+
+typedef struct NUGCUTPCCHARPOSE_s {
+    NUGCUTPCMTX_s matrix;
+    const char *name;
+    uint32_t joint_count, weight_count; /* weight_count is the first facial layer's width */
+    uint8_t type;
+    bool visible;
+    float animix, blendframes, animrate; /* authored channels before the game's clip selection */
+    uint32_t face_layer_count;
+} NUGCUTPCCHARPOSE_s;
+
+typedef struct NUGCUTPCJOINTPOSE_s {
+    const char *name;
+    bool animated;
+    uint8_t flags; /* XFRM joint flags, including orientation and inherited scale controls */
+    NUGCUTPCMTX_s local; /* animation-space transform; animated=false selects the model's bind pose */
+} NUGCUTPCJOINTPOSE_s;
+
+typedef enum NuGCutPCParentKind {
+    NUGCUTPC_PARENT_NONE, NUGCUTPC_PARENT_RIGID, NUGCUTPC_PARENT_CHARACTER
+} NuGCutPCParentKind;
+#define NUGCUTPC_NO_JOINT UINT32_MAX
+
+typedef struct NUGCUTPCLOCATORPOSE_s {
+    NUGCUTPCMTX_s local; /* before applying the effect pivot or attaching to a parent */
+    const char *type_name;
+    NuGCutPCParentKind parent_kind;
+    uint32_t parent, joint; /* joint is meaningful only on a character */
+    uint8_t flags, type_flags;
+    int32_t direction;
+    float value, param1, param2, pivot[3];
+    bool visible;
+} NUGCUTPCLOCATORPOSE_s;
+
+uint32_t NuGCutPCCharacterCount(const NUGCUTPCSCENE_s *scene);
+/* Bind matrix before the body animation. Returns whether the character has a body track. */
+bool NuGCutPCCharacterBase(const NUGCUTPCSCENE_s *scene, uint32_t character, NUGCUTPCMTX_s *out);
+bool NuGCutPCCharacterSample(const NUGCUTPCSCENE_s *scene, uint32_t character, float time, NUGCUTPCCHARPOSE_s *out);
+bool NuGCutPCJointSample(const NUGCUTPCSCENE_s *scene, uint32_t character, uint32_t joint, float time,
+                         NUGCUTPCJOINTPOSE_s *out);
+bool NuGCutPCFaceWeight(const NUGCUTPCSCENE_s *scene, uint32_t character, uint32_t weight, float time, float *out);
+uint32_t NuGCutPCFaceWeightCount(const NUGCUTPCSCENE_s *scene, uint32_t character, uint32_t layer);
+bool NuGCutPCFaceLayerWeight(const NUGCUTPCSCENE_s *scene, uint32_t character, uint32_t layer, uint32_t weight,
+                             float time, float *out);
+
+/* Model data in game space; parents precede children. Only the orientation's 3x3 is used. */
+typedef struct NUGCUTPCBONE_s {
+    uint32_t parent; /* NUGCUTPC_NO_JOINT for a root */
+    NUGCUTPCMTX_s bind_local, orientation;
+    bool has_pivot;
+    float pivot[3];
+} NUGCUTPCBONE_s;
+/* Caller-owned arrays of count entries. palette is model space and can be passed to NuGCutPCLocatorMatrix.
+   scale_scratch holds inherited scale during this evaluation. */
+bool NuGCutPCCharacterPalette(const NUGCUTPCSCENE_s *scene, uint32_t character, float time,
+                              const NUGCUTPCBONE_s *bones, uint32_t count, NUGCUTPCMTX_s *palette,
+                              float (*scale_scratch)[3]);
+uint32_t NuGCutPCLocatorCount(const NUGCUTPCSCENE_s *scene);
+bool NuGCutPCLocatorSample(const NUGCUTPCSCENE_s *scene, uint32_t locator, float time, NUGCUTPCLOCATORPOSE_s *out);
+/* In scene space. For a joint attachment supply the parent's evaluated model-space joint palette at time.
+   apply_pivot selects the effect origin; false selects the locator's frame. */
+bool NuGCutPCLocatorMatrix(const NUGCUTPCSCENE_s *scene, uint32_t locator, float time, const NUGCUTPCMTX_s *joints,
+                           uint32_t joint_count, bool apply_pivot, NUGCUTPCMTX_s *out);
 
 /* Instances. */
 

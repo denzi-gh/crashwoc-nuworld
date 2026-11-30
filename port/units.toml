@@ -117,7 +117,7 @@ schema = 1
 # The *FixPtrs (an int base) are done by the port's NuGCutSceneLoad
 "gamelib/gcutscn" = { treatment = "compile", override = ["NuGCutSceneLoad", "NuGCut*SysFixPtrs",
                       "StateAnimFixPtrs"], wrap = ["NuGCutSceneFixUp", "NuGCutRigidCalcMtx", "NuGCutCharAnimProcess",
-                      "instNuGCutCamSysUpdate", "instNuGCutSceneUpdate"] }
+                      "instNuGCutCamSysUpdate", "instNuGCutSceneUpdate", "instNuGCutDebrisLocatorUpdate"] }
 # dead: NuTriggerSysLoad, called only by sceneman's NuSceneDataLoad; the disc has no .trg
 "gamelib/trigger" = { treatment = "compile", override = ["NuTriggerSysLoad"] }
 # called: from the trigger systems, which only sceneman creates
@@ -179,8 +179,9 @@ schema = 1
 "game/loadsave" = { treatment = "replace", drop = ["UpdateSaveSlots", "loadsaveCallEachFrame", "LoadGameSlots", "SaveGameSlots"] }
 "game/bgload" = { treatment = "compile" }
 "game/cut" = { treatment = "compile", expose = ["cutworldix", "CutInst", "CutScene", "CutAudio", "cutdebgroups",
-               "ghg_insts", "ghg_inst_count"], wrap = ["StartCutMovie", "SetCutMovieRate", "AppCutSceneCharacterRender",
-               "GetSpaceCut", "LoadCutMovie"] }
+               "ghg_insts", "ghg_inst_count", "scene_insts", "scene_inst_count"],
+               wrap = ["StartCutMovie", "CloseCutMovie", "SetCutMovieRate", "AppCutSceneCharacterRender",
+               "GetSpaceCut", "LoadCutComponents", "LoadCutMovie", "locatorfn_fadeout"] }
 "game/bug" = { treatment = "compile" }
 "game/game_deb" = { treatment = "compile" }
 "game/credits" = { treatment = "compile", wrap = ["InitCredits"] }

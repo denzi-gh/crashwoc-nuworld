@@ -3,6 +3,7 @@
    exhaust, the logo's and the title's exhaust ("logosmoke"); Oxide's in the title is INTROR.PTL's "exhaustOX", let off
    by flyers.c. */
 #include "port/opening/internal.h"
+#include "port/opening/logos.h"
 
 /* The particle frames: where an effect's particles are drawn, as the cut says with its locators of the port's function
    "PtlFrame:<effect>" (tools: logos_cut.py, title_anchor_cut.py), shown from frame to frame as any locator (its
@@ -38,6 +39,7 @@ void nw_opening_cut_fixup(struct NUGCUTSCENE_s *def)
 
 static bool nw_cut_camera(struct NUGCUTSCENE_s *cut, unsigned int cam, float time, struct numtx_s *m)
 {
+    if (nw_logos_camera(cut, cam, time, m)) return true;
     struct NUGCUTCAMSYS_s *def = cut ? cut->camdef : NULL;
     if (!def || cam >= def->ncutcams || !(def->cutcams[cam].flags & 1) || !def->camanim ||
         def->cutcams[cam].anim_ix >= def->camanim->nnodes) {
@@ -72,20 +74,24 @@ void nw_opening_hold_particles(void)
         if (!type || type->flags != NW_LOCATOR_PORT || !nw_ptl_frame_type(type)) {
             continue;
         }
-        struct nuanimtime_s atime = { 0 };
-        if (loc->anim) {
-            NuAnimData2CalcTime(loc->anim, nw_op.time, &atime);
+        NUGCUTPCLOCATORPOSE_s pose;
+        float param1 = loc->param1, param2 = loc->param2;
+        if (nw_logos_locator(cut, i, nw_op.time, &pose)) {
+            if (!pose.visible) continue;
+            param1 = pose.param1;
+            param2 = pose.param2;
+        } else {
+            struct nuanimtime_s atime = {0};
+            if (loc->anim) NuAnimData2CalcTime(loc->anim, nw_op.time, &atime);
+            if (!NuGCutLocatorIsVisble(loc, nw_op.time, &atime, NULL)) continue;
         }
-        int camera = (int)loc->param1;
-        if (!NuGCutLocatorIsVisble(loc, nw_op.time, &atime, NULL)) {
-            continue;
-        }
+        int camera = (int)param1;
         int ix = LookupDebrisEffect(type->name + sizeof NW_PTL_FRAME - 1);
         struct numtx_s cam, inv;
         if (ix <= 0 || ix >= 128 || !debtab[ix] || !debtab[ix]->DmaDebTypePointer) {
             continue;
         }
-        if (loc->param2 == 1.0f && !nw_opening_logo_shown()) {
+        if (param2 == 1.0f && !nw_opening_logo_shown()) {
             nw_rndr_particle_own[n] = debtab[ix]->DmaDebTypePointer;
             nw_rndr_particle_own_hidden[n++] = true;
             continue;

@@ -1,5 +1,6 @@
 /* Native CUT/ANI-E sampling services: a CUT camera or skeletal clip replayed on the host's clock. */
 #include "cutplay.h"
+#include "port/opening/logos.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -83,6 +84,10 @@ bool nw_cutplay_camera_sample(struct instNUGCUTSCENE_s *scene, int index, float 
     if (!scene || !scene->def || !out || !isfinite(frame) || frame < 1 || frame > scene->def->duration)
         return SDL_SetError("invalid CUT camera sample");
     struct NUGCUTCAMSYS_s *def = scene->def->camdef;
+    if (scene->camsys && !scene->camsys->count && nw_logos_camera(scene->def, index, frame, out)) {
+        if (scene->flags & NUGCUTSCENE_MATRIXSET) NuMtxMul(out,out,&scene->mtx);
+        return true;
+    }
     if (index == -1 && scene->camsys) index = scene->camsys->current;
     if (!def || !def->cutcams || index < 0 || (unsigned)index >= def->ncutcams) return SDL_SetError("missing CUT camera");
     /* Target aiming is stateful in the legacy player; never silently discard it. */
@@ -135,8 +140,10 @@ bool nw_cutplay_apply(NwCutPlayback *p, struct NUHGOBJ_s *model, float source_fr
         for (unsigned j = 0; j < chars->count; j++) if (chars->chars[j].name && !strcmp(chars->chars[j].name,m->character)) { character = &chars->chars[j]; break; }
         if (!character) return fail(p,"missing CUT character for clip");
         if (character->character != model) continue;
-        if (!character->joint_anim) return fail(p,"missing skeletal clip animation");
-        if (character->joint_anim->nnodes < model->num_joints || m->last > character->joint_anim->time)
+        bool native = nw_logos_owns(scene->def);
+        if (!native && !character->joint_anim) return fail(p,"missing skeletal clip animation");
+        if (native ? m->last > scene->def->duration :
+            character->joint_anim->nnodes < model->num_joints || m->last > character->joint_anim->time)
             return fail(p,"clip range/skeleton exceeds the source animation");
         float enabled, frame;
         if (!input(p,m->enabled,1,&enabled) || !frame_at(p,run,&frame)) return false;
@@ -150,7 +157,10 @@ bool nw_cutplay_apply(NwCutPlayback *p, struct NUHGOBJ_s *model, float source_fr
             if (!more) return fail(p,"cannot allocate clip pose");
             p->pose = more; p->pose_capacity = count;
         }
-        NuHGobjEvalAnim2__retail(model,character->joint_anim,frame,0,NULL,p->pose);
+        if (native) {
+            if (!nw_logos_palette(character,frame,p->pose)) return fail(p,"invalid CSP skeletal clip");
+        } else
+            NuHGobjEvalAnim2__retail(model,character->joint_anim,frame,0,NULL,p->pose);
         struct numtx_s carry, inv;
         if (m->preserve_root) {
             if (!p->host.multiply || !p->host.inverse) return fail(p,"preserve_root requires host matrix operations");
@@ -167,6 +177,11 @@ void NuHGobjEvalAnim2(struct NUHGOBJ_s *model, struct nuanimdata2_s *animation, 
                     struct NUJOINTANIM_s *joints, struct numtx_s *pose)
 {
     NuHGobjEvalAnim2__retail(model,animation,frame,count,joints,pose);
+    nw_cutplay_overlay(model,frame,pose);
+}
+
+void nw_cutplay_overlay(struct NUHGOBJ_s *model, float frame, struct numtx_s *pose)
+{
     NwCutPlayback *p = installed;
     if (!p || (p->host.active && !p->host.active(p->host.context))) return;
     if (p->host.prepare) p->host.prepare(p->host.context);

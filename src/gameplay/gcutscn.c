@@ -19,6 +19,7 @@ void instNuGCutSceneUpdate(struct instNUGCUTSCENE_s *scene, int paused)
 {
     struct instNUGCUTSCENE_s *chain = scene->chain;
     instNuGCutSceneUpdate__retail(scene, paused);
+    nw_opening_sample_intro(scene);
     if (chain && !scene->chain && (chain->flags & NUGCUTSCENE_STARTED)) {
         instNuGCutSceneUpdate__retail(chain, 1);
     }

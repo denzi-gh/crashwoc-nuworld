@@ -744,12 +744,13 @@ int NuRndrGobj(struct nugobj_s *gobj, struct numtx_s *wm)
     return clip;
 }
 
-/* Like retail it skips next_gobj and ignores njoints and joints; skinskipix is -1 in retail and nothing sets it. */
-int NuRndrGobjSkin(struct nugobj_s *gobj, struct numtx_s *wm, int njoints, struct numtx_s *joints, u32 *weights,
-                   int vis)
+static NwMorphWeights retail_weights(const u32 *packet)
 {
-    (void)njoints;
-    (void)joints;
+    return packet ? (NwMorphWeights){(const float *)(packet + 6), packet[5]} : (NwMorphWeights){0};
+}
+
+static int render_skin(struct nugobj_s *gobj, struct numtx_s *wm, NwMorphWeights weights, int vis)
+{
     if (!vis) {
         return vis;
     }
@@ -772,9 +773,15 @@ int NuRndrGobjSkin(struct nugobj_s *gobj, struct numtx_s *wm, int njoints, struc
     return vis;
 }
 
-/* Skin palette is INV_WT x mtx_array, dwa[ix] the layer's weights; hgobj_enabled is 1 in retail, nothing clears it. */
-int NuHGobjRndrMtxDwa(struct NUHGOBJ_s *hobj, struct numtx_s *wm, int nlayers, short *layer, struct numtx_s *mtx_array,
-                      float **dwa)
+int NuRndrGobjSkin(struct nugobj_s *gobj, struct numtx_s *wm, int njoints, struct numtx_s *joints, u32 *weights, int vis)
+{
+    (void)njoints;
+    (void)joints;
+    return render_skin(gobj, wm, retail_weights(weights), vis);
+}
+
+static int render_hgobj(struct NUHGOBJ_s *hobj, struct numtx_s *wm, int nlayers, short *layer,
+                        struct numtx_s *mtx_array, float **dwa, const NwMorphWeights *faces)
 {
     struct numtx_s mtx;
     int rv = 0;
@@ -813,7 +820,7 @@ int NuHGobjRndrMtxDwa(struct NUHGOBJ_s *hobj, struct numtx_s *wm, int nlayers, s
         if (ix < 0 || ix >= hobj->num_layers) {
             continue;
         }
-        float *weights = dwa ? dwa[ix] : 0;
+        NwMorphWeights weights = faces ? faces[ix] : retail_weights(dwa ? (const u32 *)dwa[ix] : NULL);
         struct NULAYERDATA_s *l = &hobj->layers[ix];
         for (int set = 0; set < 2; set++) {
             struct nugobj_s **gobjs = set ? l->blend_gobjs : l->gobjs;
@@ -831,17 +838,29 @@ int NuHGobjRndrMtxDwa(struct NUHGOBJ_s *hobj, struct numtx_s *wm, int nlayers, s
             NuMtxMulArrayVU0(nw_rndr_joints(hobj->num_joints), hobj->INV_WT, mtx_array, hobj->num_joints);
             if (l->skin_gobj) {
                 nw_interp_at((uint32_t)ix, 2, 0);
-                rv |= NuRndrGobjSkin(l->skin_gobj, wm, hobj->num_joints, mtx_array, (u32 *)weights, vis);
+                rv |= render_skin(l->skin_gobj, wm, weights, vis);
             }
             if (l->blend_skin_gobj) {
                 nw_interp_at((uint32_t)ix, 3, 0);
-                rv |= NuRndrGobjSkin(l->blend_skin_gobj, wm, hobj->num_joints, mtx_array, (u32 *)weights, vis);
+                rv |= render_skin(l->blend_skin_gobj, wm, weights, vis);
             }
         }
     }
     nw_rndr_model_end();
     nw_interp_end(scope);
     return rv;
+}
+
+int NuHGobjRndrMtxDwa(struct NUHGOBJ_s *hobj, struct numtx_s *wm, int nlayers, short *layer,
+                      struct numtx_s *palette, float **dwa)
+{
+    return render_hgobj(hobj, wm, nlayers, layer, palette, dwa, NULL);
+}
+
+int nw_rndr_hgobj(struct NUHGOBJ_s *model, struct numtx_s *world, int count, short *layers,
+                  struct numtx_s *palette, const NwMorphWeights *faces)
+{
+    return render_hgobj(model, world, count, layers, palette, NULL, faces);
 }
 
 void NuHGobjRndr(void *hobj, struct numtx_s *mtx, int nlayers, short *layer)
