@@ -136,7 +136,7 @@ schema = 1
 "nusound/nusound" = { treatment = "compile" }
 
 "game/main" = { treatment = "compile", rename = { main = "nw_game_main" }, wrap = ["MiniGameReset", "MiniGame",
-    "MiniGameRender", "MiniGameRenderScore", "DoInput", "BGLoadCutMovie"] }
+    "MiniGameRender", "MiniGameRenderScore", "DoInput", "DrawFade", "BGLoadCutMovie"] }
 "game/particle" = { treatment = "compile" }
 "game/listman" = { treatment = "compile" }
 "game/creature" = { treatment = "compile", wrap = ["CloseCreatures", "DrawCreatures", "LoadCharacterModels",
@@ -144,14 +144,14 @@ schema = 1
 "game/inst" = { treatment = "compile" }
 "game/camera" = { treatment = "compile", wrap = ["MoveGameCamera"] }
 "game/game" = { treatment = "compile", wrap = ["CheckFinish", "DefaultTimeTrialNames", "DrawMenu", "DrawTransporters",
-    "GetMenuInfo", "HitWumpa", "InitObjectTable", "NewGame", "NewLevelTime", "ProcMenu", "SeekRot",
+    "GetMenuInfo", "HitWumpa", "HubDrawItems", "InitObjectTable", "NewGame", "NewLevelTime", "ProcMenu", "SeekRot",
     "StartTimeTrial", "UpdateWumpa"], expose = ["dme_sx"] }
 "game/crate" = { treatment = "compile", override = ["AddQuad3DrotXYZ"] }
 "game/game_obj" = { treatment = "compile", wrap = ["MoveLoopXZ", "PlayerCreatureCollisions", "ObjectRotation",
-    "UpdateProjectiles", "AddProjectile", "WumpaCollisions", "PickupItem"] }
+    "UpdateProjectiles", "AddProjectile", "WumpaCollisions", "PickupItem", "CrateCollisions"] }
 "game/visi" = { treatment = "compile" }
 "game/vehicle" = { treatment = "compile", wrap = ["BossBar", "ProcessMovementAtlas", "ControlGlider", "DrawGlider",
-    "ProcessGliderMovement", "GliderFire", "DrawTorpedoTarget", "CollideGliderBullets", "MoveGlider", "ProcessSatellite",
+    "ProcessGliderMovement", "ProcessGliderMovementWB", "GliderFire", "DrawTorpedoTarget", "CollideGliderBullets", "MoveGlider", "ProcessSatellite",
     "ProcessSpaceStation"] }
 "game/vehsupp" = { treatment = "compile" }
 "game/vehterr" = { treatment = "compile" }
@@ -163,7 +163,7 @@ schema = 1
 "game/font3d" = { treatment = "compile", override = ["Text3D"] }
 "game/glass" = { treatment = "compile" }
 "game/panel" = { treatment = "compile", wrap = ["DrawGameMessage", "DrawPanelDebris", "DrawPanel3DTempCharacter",
-    "ResetPanelDebris"] }
+    "ResetPanelDebris", "DrawPanel"] }
 "game/text" = { treatment = "compile", override = ["NewLanguage"] }
 "game/edlight" = { treatment = "editor" }
 "game/lights" = { treatment = "compile" }
