@@ -17,6 +17,7 @@
 #include "platform/log.h"
 #include "platform/paths.h"
 #include "platform/platform.h"
+#include "platform/previewsync.h"
 #include "platform/prompts.h"
 #include "platform/update.h"
 #include "vfs/extract.h"
@@ -32,6 +33,7 @@
 #include "frontend/video.h"
 #include "gameplay/gameplay.h"
 #include "gameplay/minigame.h"
+#include "gameplay/previews.h"
 #include "gfx/backend.h"
 #include "gfx/gsc.h"
 #include "gfx/view.h"
@@ -583,6 +585,7 @@ static int nw_boot_prepare(const char *data_dir, NwClockMode mode, bool hardware
     char *saves = root ? nw_paths_dir(root, NW_PATHS_SAVES, false) : NULL;
     nw_saves_init(saves);
     nw_savemenu_platform(nw_prompts_on_deck());
+    nw_previews_init(root);
     SDL_free(saves);
     SDL_free(root);
     if (!elf) {
@@ -857,6 +860,8 @@ static void nw_boot_audio(void *user)
         nw_options_set_volume(false, sfx);
     }
     nw_debug_slider_int("Voice", &s->voice_volume, 0, 100);
+    nw_debug_checkbox("Subtitles", &s->subtitles);
+    nw_debug_checkbox("Subtitles on title screen", &s->title_subtitles);
 }
 
 static const char *const nw_movement_profiles[] = { "Retail", "N. Hanced", "Custom" };
@@ -880,6 +885,14 @@ static void nw_boot_value(const char *label, const char *help, int *value, int l
 {
     nw_debug_indent(true);
     nw_debug_slider_int(label, value, lo, hi);
+    nw_debug_tooltip(help);
+    nw_debug_indent(false);
+}
+
+static void nw_boot_percent(const char *label, const char *help, int *value, int lo, int hi)
+{
+    nw_debug_indent(true);
+    nw_debug_slider_percent(label, value, lo, hi);
     nw_debug_tooltip(help);
     nw_debug_indent(false);
 }
@@ -910,6 +923,7 @@ static void nw_boot_profile(NwSettings *s, unsigned parts)
 #define NW_BOOT_SWITCH_ITEM(f, label, on_, help) on = nw_boot_switch(label, help, &c->f);
 #define NW_BOOT_FLAG_ITEM(f, label, def, help)     if (on) {         nw_boot_flag(label, help, &c->f);     }
 #define NW_BOOT_VALUE_ITEM(f, label, def, lo, hi, help)     if (on) {         nw_boot_value(label, help, &c->f, lo, hi);     }
+#define NW_BOOT_PERCENT_ITEM(f, label, def, lo, hi, help) if (on) { nw_boot_percent(label, help, &c->f, lo, hi); }
 
 static void nw_boot_movement(void *user)
 {
@@ -1026,6 +1040,19 @@ static void nw_boot_spacefighter(void *user)
     }
 }
 
+static void nw_boot_jetpack(void *user)
+{
+    NwSettings *s = user;
+    NwJetpackMovement *c = &s->movement.jetpack;
+    bool on = true;
+
+    nw_boot_profile(s, 1u << NW_PART_JETPACK);
+    NW_JETPACK_MOVEMENT(NW_BOOT_SWITCH_ITEM, NW_BOOT_FLAG_ITEM, NW_BOOT_PERCENT_ITEM)
+    if (nw_run_retail()) {
+        nw_debug_text("this run plays retail: changes take effect at the next start");
+    }
+}
+
 static void nw_boot_time_trial(void *user)
 {
     NwSettings *s = user;
@@ -1043,9 +1070,10 @@ static void nw_boot_time_trial(void *user)
 #undef NW_BOOT_SWITCH_ITEM
 #undef NW_BOOT_FLAG_ITEM
 #undef NW_BOOT_VALUE_ITEM
+#undef NW_BOOT_PERCENT_ITEM
 
 /* Applied by the game thread at its next swap. */
-static void nw_boot_request(const NwSettings *s, bool hitboxes, bool boss_pics)
+static void nw_boot_request(const NwSettings *s, bool hitboxes, bool boss_pics, bool level_previews)
 {
     nw_profile_request(&(NwProfile){ .movement = s->movement,
                                      .air_indicator = s->air_indicator,
@@ -1058,9 +1086,12 @@ static void nw_boot_request(const NwSettings *s, bool hitboxes, bool boss_pics)
                                      .hub_gem = s->hub_gem,
                                      .first_boss_cut = s->first_boss_cut,
                                      .vehicle_hints = s->vehicle_hints,
+                                     .subtitles = s->subtitles,
+                                     .title_subtitles = s->title_subtitles,
                                      .bug_fixes = s->bug_fixes,
                                      .hitboxes = hitboxes,
-                                     .boss_pics = boss_pics });
+                                     .boss_pics = boss_pics,
+                                     .level_previews = level_previews });
 }
 
 static void nw_boot_camera(void *user)
@@ -1232,8 +1263,11 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
                                        .hub_gem = settings.hub_gem,
                                        .first_boss_cut = settings.first_boss_cut,
                                        .vehicle_hints = settings.vehicle_hints,
+                                       .subtitles = settings.subtitles,
+                                       .title_subtitles = settings.title_subtitles,
                                        .bug_fixes = settings.bug_fixes,
-                                       .boss_pics = true });
+                                       .boss_pics = true,
+                                       .level_previews = true });
     }
     nw_wide_set(nw_video_start(&platform, &settings), settings.hud);
     nw_debug_panel("Settings", "Audio", nw_boot_audio, &settings, false);
@@ -1271,6 +1305,7 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     nw_debug_panel_key("N. Hanced Movement", "Firefly", SDL_SCANCODE_F9, nw_boot_firefly, &settings);
     nw_debug_panel_key("N. Hanced Movement", "Plane", SDL_SCANCODE_F8, nw_boot_plane, &settings);
     nw_debug_panel_key("N. Hanced Movement", "Space Fighter", SDL_SCANCODE_F7, nw_boot_spacefighter, &settings);
+    nw_debug_panel("N. Hanced Movement", "Jetpack", nw_boot_jetpack, &settings, false);
     nw_debug_panel("N. Hanced Movement", "Time Trial", nw_boot_time_trial, &settings, false);
     {
         char *root = nw_data_root(data_dir);
@@ -1280,6 +1315,7 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     nw_debug_panel("Debug", "Load Level", nw_boot_levels, NULL, false);
     nw_debug_panel("Debug", "Play Cutscene", nw_boot_cutscenes, NULL, false);
     bool hitboxes = false, hitboxes_shown = false, boss_pics = true, boss_pics_shown = true;
+    bool level_previews = true, level_previews_shown = true;
     if (!nw_run_retail()) {
         nw_debug_action("Debug", "Start Minigame", SDL_SCANCODE_UNKNOWN, nw_boot_minigame, NULL);
     }
@@ -1287,6 +1323,7 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     if (!nw_run_retail()) {
         nw_debug_toggle("Debug", "Hitboxes", &hitboxes);
         nw_debug_toggle("Debug", "Boss pictures in the hub", &boss_pics);
+        nw_debug_toggle("Debug", "New level previews in the hub", &level_previews);
     }
     nw_backend_debug_menu();
     {
@@ -1314,6 +1351,13 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     }
     nw_discord_enable(settings.discord);
     nw_update_enable(presence && settings.updates, nw_build_version);
+    if (presence && !nw_run_retail()) {
+        char *root = nw_data_root(data_dir);
+        if (root) {
+            nw_preview_sync_start(root);
+        }
+        SDL_free(root);
+    }
     char title[96];
     SDL_snprintf(title, sizeof(title), NW_APP_NAME " v%s", nw_build_name);
     SDL_SetWindowTitle(platform.window, title);
@@ -1364,20 +1408,24 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
                  settings.hub_gem != applied.hub_gem ||
                  settings.first_boss_cut != applied.first_boss_cut ||
                  settings.vehicle_hints != applied.vehicle_hints ||
+                 settings.subtitles != applied.subtitles ||
+                 settings.title_subtitles != applied.title_subtitles ||
                  settings.bug_fixes != applied.bug_fixes)) {
-                nw_boot_request(&settings, hitboxes, boss_pics);
+                nw_boot_request(&settings, hitboxes, boss_pics, level_previews);
                 hitboxes_shown = hitboxes;
                 boss_pics_shown = boss_pics;
+                level_previews_shown = level_previews;
             }
             nw_video_apply(&settings, &applied);
             applied = settings;
             unsaved = true;
             changed = SDL_GetTicks();
         }
-        if (hitboxes != hitboxes_shown || boss_pics != boss_pics_shown) {
-            nw_boot_request(&settings, hitboxes, boss_pics);
+        if (hitboxes != hitboxes_shown || boss_pics != boss_pics_shown || level_previews != level_previews_shown) {
+            nw_boot_request(&settings, hitboxes, boss_pics, level_previews);
             hitboxes_shown = hitboxes;
             boss_pics_shown = boss_pics;
+            level_previews_shown = level_previews;
         }
         if (unsaved && SDL_GetTicks() - changed >= NW_SETTINGS_SAVE_MS) {
             nw_boot_store(data_dir, &settings, fog_kept);

@@ -25,6 +25,7 @@ void MoveCOCO(struct creature_s *plr, struct nupad_s *pad)
     nw_air_before(plr, pad);
     nw_fix_ground_slam(plr);
     MoveCOCO__retail(plr, pad);
+    nw_air_coco(plr, pad);
     nw_air_move(plr, pad);
 }
 

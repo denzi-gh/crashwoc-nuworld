@@ -5,6 +5,7 @@
 
 #include "game/creature.h"
 #include "gameplay/gameplay.h"
+#include "gameplay/tweak.h"
 #include "nu_port.h"
 
 #define NW_HNGABOUT 0x20 /* hanging still */
@@ -13,7 +14,7 @@
 extern struct MoveInfo CrashMoveInfo;
 extern struct MoveInfo CocoMoveInfo;
 
-static int nw_monkey_bars_speed = 100;
+static NwTweak nw_monkey_bars_crash, nw_monkey_bars_coco;
 static float nw_monkey_bars_rate = 1.0f; /* what hngwalk's speed holds */
 
 /* Retail's DANGLESPEED at this rate, at speed percent. */
@@ -35,15 +36,9 @@ static int nw_monkey_bars_target(void)
 /* DANGLESPEED is MovePlayer's speed on the bars. */
 void nw_monkey_bars_apply(void)
 {
-    int speed = nw_monkey_bars_target();
-    float was = nw_monkey_bars_value(nw_monkey_bars_speed), now = nw_monkey_bars_value(speed);
-    struct MoveInfo *infos[] = { &CrashMoveInfo, &CocoMoveInfo };
-    for (int i = 0; i < 2; i++) {
-        if (infos[i]->DANGLESPEED == was) {
-            infos[i]->DANGLESPEED = now;
-        }
-    }
-    nw_monkey_bars_speed = speed;
+    float retail = nw_monkey_bars_value(100), now = nw_monkey_bars_value(nw_monkey_bars_target());
+    NW_TWEAK(nw_monkey_bars_crash, CrashMoveInfo.DANGLESPEED, retail, now);
+    NW_TWEAK(nw_monkey_bars_coco, CocoMoveInfo.DANGLESPEED, retail, now);
 }
 
 /* The arms' rate grows as the speed to this power: 1 keeps the hands on the bar, 0 is retail's rate. */

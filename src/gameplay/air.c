@@ -14,11 +14,15 @@ extern struct MoveInfo CrashMoveInfo;
 extern struct MoveInfo CocoMoveInfo;
 extern struct gtimer_s GameTimer;
 extern struct game_s Game;
+extern struct cursor_s Cursor;
+extern s32 fadeval;
 extern s32 ExtraMoves;
 extern s32 plr_rebound;
 extern f32 in_speed;
 extern f32 in_f_friction;
 extern f32 in_s_friction;
+void AddGameDebris(s32 i, struct nuvec_s *pos);
+void GameSfx(s32 sfx, struct nuvec_s *pos);
 
 /* The jump arc at 100 %, in units and seconds. */
 #define NW_AIR_RISE 22.0f
@@ -235,6 +239,42 @@ void nw_air_before(struct creature_s *plr, const struct nupad_s *pad)
         Game.powerbits |= 2;
         nw_air_faked_power = true;
     }
+}
+
+void nw_air_coco(struct creature_s *plr, const struct nupad_s *pad)
+{
+    if (!nw_profile.movement.coco.double_jump || !nw_coco_on_foot(plr) || plr->obj.transporting) {
+        return;
+    }
+    const struct MoveInfo *info = &CocoMoveInfo;
+    bool held = ((pad->paddata & 0x40) && Cursor.menu != 0x1F && Cursor.menu != 0x21 &&
+                 GameTimer.frame >= (u32)NW_HZ(0x32, 0x3C) && fadeval <= 0) ||
+                plr->obj.boing;
+    if (plr->jump == 4) {
+        NW_DEVIATION(movement.coco.double_jump);
+        if (held && plr->jump_frames < info->JUMPFRAMES2) {
+            plr->jump_frames++;
+        } else {
+            plr->jump = 5;
+        }
+        return;
+    }
+    if (plr->jump != 3 || !held || !(ExtraMoves != 0 || (Game.powerbits & 2) != 0) ||
+        plr->obj.mom.y <= NW_HZ(-0.099999994f, -0.083333336f) ||
+        (plr->spin != 0 && plr->spin_frame < plr->spin_frames - plr->minfo->SPINRESETFRAMES)) {
+        return;
+    }
+    NW_DEVIATION(movement.coco.double_jump);
+    plr->jump_type = plr->obj.pad_speed == 0.0f ? 2 : 1;
+    plr->jump_frames = info->JUMPFRAMES0;
+    plr->jump_frame = 0;
+    plr->somersault = 0;
+    plr->jump = 4;
+    plr->obj.anim.anim_time = 1.0f;
+    plr->obj.mom.x = plr->obj.mom.z = 0.0f;
+    AddGameDebris(0x10, &plr->obj.pos);
+    AddGameDebris(0x11, &plr->obj.pos);
+    GameSfx(0x2F, &plr->obj.pos);
 }
 
 void nw_air_move(struct creature_s *plr, const struct nupad_s *pad)

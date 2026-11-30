@@ -9,6 +9,7 @@
 #include "gameplay/gems.h"
 #include "gameplay/hubgem.h"
 #include "gameplay/jeep.h"
+#include "gameplay/previews.h"
 #include "gameplay/submarine.h"
 #include "gameplay/timetrial.h"
 #include "nups2/ps2ctl.h"
@@ -46,6 +47,14 @@ void InitObjectTable(void)
     nw_gems_objects();
     nw_hubgem_level();
     nw_boss_pics_level();
+    nw_previews_level();
+}
+
+void HubDrawItems(void)
+{
+    nw_previews_draw(true);
+    HubDrawItems__retail();
+    nw_previews_draw(false);
 }
 
 void DrawTransporters(void)

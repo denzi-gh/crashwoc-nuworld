@@ -1,8 +1,10 @@
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "nu_port.h"
 #include "game/gametypes.h"
+#include "gamelib/gcutscn.h"
 #include "nu3d/nuvport.h"
 #include "numath/numtx.h"
 #include "port/wide.h"
@@ -135,6 +137,26 @@ int main(void)
     CHECK(nw_wide_ai_range2() == 40000.0f);
     nw_wide_draw_distance(100);
     nw_wide_poll();
+
+    struct instNUGCUTSCENE_s chamber = { 0 }, other = { 0 };
+    memcpy(chamber.name, "tro\\inchambr.cut", sizeof(chamber.name));
+    memcpy(other.name, "ro2\\corridor.cut", sizeof(other.name));
+    char tiny_name[] = "CS_Tiny_group", dingo_name[] = "CS_Dingo_group", cortex_name[] = "CS_Cortex_group";
+    struct NUGCUTCHAR_s tiny = { .name = tiny_name }, dingo = { .name = dingo_name }, cortex = { .name = cortex_name };
+    nw_wide_set(4.0f / 3.0f, 16.0f / 9.0f);
+    CHECK(nw_wide_cut_frame(&chamber, &tiny, 800.0f) == 800.0f);
+    CHECK(nw_wide_cut_frame(&chamber, &tiny, 2000.0f) == 2000.0f);
+    nw_wide_set(16.0f / 9.0f, 16.0f / 9.0f);
+    CHECK(nw_wide_cut_frame(&chamber, &tiny, 783.5f) == 783.5f && nw_wide_cut_frame(&chamber, &tiny, 784.0f) == 783.0f);
+    CHECK(nw_wide_cut_frame(&chamber, &tiny, 871.5f) == 783.0f && nw_wide_cut_frame(&chamber, &tiny, 872.0f) == 872.0f);
+    CHECK(nw_wide_cut_frame(&chamber, &tiny, 1934.0f) == 1933.0f);
+    CHECK(nw_wide_cut_frame(&chamber, &tiny, 2246.5f) == 1933.0f);
+    CHECK(nw_wide_cut_frame(&chamber, &tiny, 2247.0f) == 2247.0f);
+    CHECK(nw_wide_cut_frame(&chamber, &dingo, 1950.0f) == 1933.0f);
+    CHECK(nw_wide_cut_frame(&chamber, &dingo, 1975.0f) == 1975.0f);
+    CHECK(nw_wide_cut_frame(&chamber, &cortex, 1950.0f) == 1950.0f);
+    CHECK(nw_wide_cut_frame(&other, &tiny, 800.0f) == 800.0f);
+    nw_wide_set(4.0f / 3.0f, 16.0f / 9.0f);
 
     if (failures) {
         fprintf(stderr, "wide: %d checks failed\n", failures);

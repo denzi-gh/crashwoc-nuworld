@@ -56,8 +56,15 @@ void ControlGlider(struct GLIDERSTRUCT *glider, struct nupad_s *pad)
 
 void ProcessGliderMovement(struct GLIDERSTRUCT *glider, f32 dt)
 {
-    if (!nw_space_movement(glider, dt)) {
+    if (!nw_space_movement(glider, dt) && !nw_plane_move(glider, dt)) {
         ProcessGliderMovement__retail(glider, dt);
+    }
+}
+
+void ProcessGliderMovementWB(struct GLIDERSTRUCT *glider)
+{
+    if (!nw_plane_move_boss(glider)) {
+        ProcessGliderMovementWB__retail(glider);
     }
 }
 

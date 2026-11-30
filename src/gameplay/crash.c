@@ -31,7 +31,7 @@ const NwCrashMovement *nw_foot(const struct creature_s *c)
         return &none;
     }
 #define NW_FOOT_COPY(f, ...) coco.f = nw_profile.movement.coco.f;
-    NW_COCO_MOVEMENT(NW_FOOT_COPY, NW_FOOT_COPY, NW_FOOT_COPY)
+    NW_COCO_SHARED(NW_FOOT_COPY, NW_FOOT_COPY, NW_FOOT_COPY)
 #undef NW_FOOT_COPY
     return &coco;
 }

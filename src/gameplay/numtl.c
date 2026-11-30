@@ -5,6 +5,7 @@
 #include "gameplay/bosspics.h"
 #include "gameplay/firefly.h"
 #include "gameplay/hitboxes.h"
+#include "gameplay/previews.h"
 #include "port/font3d.h"
 
 void NuMtlRelease(void)
@@ -15,5 +16,6 @@ void NuMtlRelease(void)
     nw_boss_pics_release();
     nw_firefly_release();
     nw_hitboxes_release();
+    nw_previews_release();
     nw_font3d_release();
 }

@@ -5,6 +5,9 @@
 #include <string.h>
 
 #include <SDL3/SDL.h>
+#if defined(__x86_64__) || defined(_M_X64)
+#include <xmmintrin.h>
+#endif
 
 #include "game/creature.h"
 #include "game/gametypes.h"
@@ -24,6 +27,7 @@
 #include "gameplay/ground.h"
 #include "gameplay/hazards.h"
 #include "gameplay/hubgem.h"
+#include "gameplay/jetpack.h"
 #include "gameplay/line2d.h"
 #include "gameplay/mech.h"
 #include "gameplay/monkeybars.h"
@@ -32,6 +36,7 @@
 #include "gameplay/steadycam.h"
 #include "gameplay/submarine.h"
 #include "gameplay/timetrial.h"
+#include "gameplay/tweak.h"
 #include "gameplay/vehiclehints.h"
 #include "gfx/portrait.h"
 #include "nu3d/nugscn.h"
@@ -101,6 +106,15 @@ static int failures;
             failures++; \
         } \
     } while (0)
+
+static void close_creature_models(void)
+{
+    CRemap[0] = 0;
+    CRemap[0xA7] = 1;
+    CloseCreatures();
+    CHECK(CRemap[0] == -1);
+    CHECK(CRemap[0xA7] == -1);
+}
 
 static bool dangle(float speed)
 {
@@ -376,6 +390,7 @@ static NwProfile neutral_arc(NwProfile p)
 #define PLANE_ONLY(f) only(offsetof(NwMovement, plane.f))
 #define SPACE_ONLY(f) only(offsetof(NwMovement, spacefighter.f))
 #define TT_ONLY(f) only(offsetof(NwMovement, time_trial.f))
+#define JET_ONLY(f) only(offsetof(NwMovement, jetpack.f))
 
 static void crash_at(int hz, const NwProfile *p)
 {
@@ -1329,6 +1344,67 @@ static void coco_jump(void)
     c->jump = 3;
     c->sprint = 0;
     CHECK(near(dash_frame(0.088f), 0.089999996f, 1e-5f));
+}
+
+void MoveCOCO(struct creature_s *plr, struct nupad_s *pad);
+
+static struct creature_s *coco_air(int hz, const NwProfile *p, float rise)
+{
+    coco_at(hz, p);
+    struct creature_s *c = &Character[0];
+    c->minfo = &CocoMoveInfo;
+    c->jump = 3;
+    c->jump_type = 1;
+    c->jump_frames = c->jump_frame = CocoMoveInfo.JUMPFRAMES0;
+    c->ok_slam = 1;
+    c->obj.mom = (struct nuvec_s){ 0.01f, rise, 0.02f };
+    c->obj.pos = (struct nuvec_s){ 0.0f, 5.0f, 0.0f };
+    GameTimer.frame = 1000;
+    Cursor.menu = 0;
+    fadeval = 0;
+    pad.paddata = pad.paddata_db = 0x40;
+    MoveCOCO(c, &pad);
+    return c;
+}
+
+static void coco_double_jump(void)
+{
+    NwProfile retail = { 0 }, on = COCO_ONLY(double_jump), crash = { .movement = NW_MOVEMENT_RETAIL };
+    crash.movement.crash.air_jump = crash.movement.crash.air_jump_free = true;
+    u8 powers = Game.powerbits;
+    for (int hz = 50; hz <= 60; hz += 10) {
+        Game.powerbits = (u8)(powers | 2);
+        struct creature_s *c = coco_air(hz, &on, 0.0f);
+        CHECK(c->jump == 4 && c->jump_frame == 0 && c->jump_frames == CocoMoveInfo.JUMPFRAMES0);
+        CHECK(c->obj.mom.x == 0.0f && c->obj.mom.z == 0.0f && c->jump_type == 2);
+        int frames = 0;
+        while (c->jump == 4 && frames < 100) {
+            MoveCOCO(c, &pad);
+            frames++;
+        }
+        CHECK(c->jump == 5 && c->jump_frames == CocoMoveInfo.JUMPFRAMES2 &&
+              frames == CocoMoveInfo.JUMPFRAMES2 - CocoMoveInfo.JUMPFRAMES0 + 1);
+        c = coco_air(hz, &on, 0.0f);
+        pad.paddata = 0;
+        MoveCOCO(c, &pad);
+        CHECK(c->jump == 5 && c->jump_frames == CocoMoveInfo.JUMPFRAMES0 && c->obj.mom.y > 0.0f);
+        CHECK(coco_air(hz, &retail, 0.0f)->jump == 3);
+        CHECK(coco_air(hz, &crash, 0.0f)->jump == 3);
+        CHECK(coco_air(hz, &on, NW_HZ(-0.1f, -0.085f))->jump == 3);
+        CHECK(coco_air(hz, &on, NW_HZ(-0.09f, -0.075f))->jump == 4);
+        c = coco_air(hz, &on, 0.0f);
+        c->jump = 3;
+        Cursor.menu = 0x1F;
+        MoveCOCO(c, &pad);
+        CHECK(c->jump == 3);
+        Cursor.menu = 0;
+        Game.powerbits = (u8)(powers & ~2);
+        CHECK(coco_air(hz, &on, 0.0f)->jump == 3);
+        CHECK(Game.powerbits == (u8)(powers & ~2));
+    }
+    Game.powerbits = powers;
+    pad.paddata = pad.paddata_db = 0;
+    nw_profile_apply(&retail);
 }
 
 static void coco_run(void)
@@ -2721,9 +2797,11 @@ static void plane_steering(void)
     tuned.movement.plane.deadzone = 10;
     tuned.movement.plane.pitch_response = 250;
     tuned.movement.plane.bank_response = 150;
+    tuned.movement.plane.push_dive = true;
     own.movement.plane = tuned.movement.plane;
     steer.movement.plane.deadzone = 25;
     steer.movement.plane.pitch_response = steer.movement.plane.bank_response = 100;
+    steer.movement.plane.push_dive = true;
     struct GLIDERSTRUCT states[5] = { 0 };
     for (int i = 0; i < 5; i++) {
         states[i].Position = (struct nuvec_s){ 5.0f, 40.0f, -20.0f };
@@ -2875,6 +2953,117 @@ static void plane_aim(void)
     nw_profile_apply(&retail);
     memset(&PlayerGlider, 0, sizeof(PlayerGlider));
     UsedGliderBulletNum = 0;
+    Level = 0;
+}
+
+static int plane_burst(const NwProfile *p, int level, int frames, int gap)
+{
+    nw_profile_apply(p);
+    Level = level;
+    FlyingLevelExtro = WBIntroOn = 0;
+    FlyingLevelCompleteTimer = 1.5f;
+    player = &Character[0];
+    memset(&PlayerGlider, 0, sizeof(PlayerGlider));
+    PlayerGlider.Cre = &Character[0];
+    memset(&glide_pad, 0, sizeof(glide_pad));
+    int shots = 0;
+    for (int f = 0; f < frames; f++) {
+        for (int i = 0; i < 64; i++) {
+            FreeGliderBulletList[i] = &GliderBullet[i];
+        }
+        FreeGliderBulletNum = 64;
+        UsedGliderBulletNum = 0;
+        glide_pad.paddata = f >= gap && f < gap + 20 ? 0 : 0x40;
+        GliderFire(&PlayerGlider, &glide_pad);
+        shots += UsedGliderBulletNum;
+    }
+    return shots;
+}
+
+static void plane_fire_rate(void)
+{
+    NwProfile retail = { 0 }, fire = PLANE_ONLY(fire);
+    for (int hz = 50; hz <= 60; hz += 10) {
+        nw_hz_set(hz);
+        CHECK(plane_burst(&retail, 0xD, 2 * hz, 1000) == (2 * hz - 1) / (hz == 50 ? 6 : 7) + 1);
+        CHECK(plane_burst(&retail, 0x18, 2 * hz, 1000) == (2 * hz - 1) / (hz == 50 ? 6 : 7) + 1);
+        for (int rate = 5; rate <= 30; rate++) {
+            fire.movement.plane.fire_rate = rate;
+            CHECK(plane_burst(&fire, 0xD, 2 * hz, 1000) == 2 * rate);
+            CHECK(plane_burst(&fire, 0x18, 2 * hz, 1000) == 2 * rate);
+        }
+        fire.movement.plane.fire_rate = 7;
+        CHECK(plane_burst(&fire, 0xD, hz + 20 + hz, hz) == 2 * 7);
+        CHECK(plane_burst(&fire, 0x1A, 2 * hz, 1000) == plane_burst(&retail, 0x1A, 2 * hz, 1000));
+        CHECK(!nw_plane_fire(&PlayerGlider, &glide_pad));
+        Level = 0x24;
+        CHECK(!nw_plane_fire(&PlayerGlider, &glide_pad));
+    }
+    nw_profile_apply(&retail);
+    memset(&PlayerGlider, 0, sizeof(PlayerGlider));
+    UsedGliderBulletNum = 0;
+    Level = 0;
+}
+
+extern f32 Level_GliderSpeed;
+extern f32 WBTILTXSCALE;
+extern f32 WBTILTZSCALE;
+void ProcessGliderMovement(struct GLIDERSTRUCT *glider, f32 dt);
+void ProcessGliderMovementWB(struct GLIDERSTRUCT *glider);
+
+static struct GLIDERSTRUCT plane_fly(const NwProfile *p, int level, float speed)
+{
+    nw_profile_apply(p);
+    Level = level;
+    FlyingLevelExtro = WBIntroOn = 0;
+    Level_GliderFloor = 16.0f;
+    Level_GliderCeiling = Level_GliderCurrentCeiling = 66.0f;
+    Level_GliderRadius = 177.5f;
+    Level_GliderCentreX = Level_GliderCentreZ = 0.0f;
+    Level_GliderSpeed = speed;
+    memset(&PlayerGlider, 0, sizeof(PlayerGlider));
+    PlayerGlider.Cre = &Character[0];
+    PlayerGlider.Position = (struct nuvec_s){ 5.0f, 40.0f, -20.0f };
+    PlayerGlider.Speed = -13.0f;
+    PlayerGlider.TiltX = 10.0f;
+    PlayerGlider.TiltZ = 30.0f;
+    for (int i = 0; i < nw_hz; i++) {
+        if (level == 0x18) {
+            ProcessGliderMovementWB(&PlayerGlider);
+        } else {
+            ProcessGliderMovement(&PlayerGlider, NW_HZ(0.02f, 0.016666668f));
+        }
+    }
+    return PlayerGlider;
+}
+
+static void plane_speed(void)
+{
+    static const int levels[] = { 0xD, 0x24 };
+    NwProfile retail = { 0 }, fast = PLANE_ONLY(speed);
+    fast.movement.plane.flight_speed = 150;
+    for (int hz = 50; hz <= 60; hz += 10) {
+        nw_hz_set(hz);
+        struct GLIDERSTRUCT r, n;
+        for (int l = 0; l < 2; l++) {
+            r = plane_fly(&retail, levels[l], 19.5f);
+            n = plane_fly(&fast, levels[l], 13.0f);
+            CHECK(memcmp(&r, &n, sizeof(r)) == 0 && Level_GliderSpeed == 13.0f);
+            r = plane_fly(&retail, levels[l], 13.0f);
+            CHECK(n.Speed < r.Speed - 2.0f);
+        }
+        r = plane_fly(&retail, 0x18, 0.0f);
+        n = plane_fly(&fast, 0x18, 0.0f);
+        CHECK(near(r.Velocity.x, -3.0f, 1e-4f) && near(r.Velocity.y, 2.0f, 1e-4f));
+        CHECK(near(n.Velocity.x, -4.5f, 1e-4f) && near(n.Velocity.y, 3.0f, 1e-4f));
+        CHECK(WBTILTXSCALE == 0.2f && WBTILTZSCALE == -0.1f);
+        r = plane_fly(&retail, 0x12, 8.0f);
+        n = plane_fly(&fast, 0x12, 8.0f);
+        CHECK(memcmp(&r, &n, sizeof(r)) == 0);
+    }
+    nw_profile_apply(&retail);
+    memset(&PlayerGlider, 0, sizeof(PlayerGlider));
+    Level_GliderSpeed = 0.0f;
     Level = 0;
 }
 
@@ -3203,6 +3392,470 @@ static void space_assist(void)
     }
     nw_profile_apply(&retail);
     Level = level;
+}
+
+extern struct MoveInfo GyroMoveInfo;
+extern u16 best_railangle;
+extern f32 NuTrigTable[];
+extern struct crategroup_s CrateGroup[];
+extern struct cratecube_s Crate[];
+extern s32 CRATEGROUPCOUNT;
+extern f32 CRATEHOPSPEED;
+extern s32 level_part_2;
+
+static RailPosition jet_rail;
+static struct nupad_s jet_pad;
+static struct nuvec_s jet_retail; /* MovePlayer's own step in the last frame */
+
+static void jet_at(int hz, const NwProfile *p)
+{
+    nw_hz_set(hz);
+    nw_profile_apply(p);
+    GyroMoveInfo.WALKSPEED = NW_HZ(0.06f, 0.050000004f);
+    GyroMoveInfo.RUNSPEED = NW_HZ(0.089999996f, 0.075f);
+    memset(&Character[0], 0, sizeof(Character[0]));
+    VEHICLECONTROL = 1;
+    Character[0].obj.vehicle = 0x3B;
+    best_cRPos = &jet_rail;
+    best_railangle = 0x3000;
+    Character[0].obj.hdg = Character[0].obj.thdg = best_railangle;
+    Level = 15;
+    GameTimer.frame = 1000;
+}
+
+/* A frame of MovePlayer's flight on the rail (game/creature.c) around the hooks; dx and dz are the stick. */
+static void jet_frame(u32 buttons, float dx, float dz)
+{
+    struct creature_s *c = &Character[0];
+    const struct MoveInfo *mi = &GyroMoveInfo;
+    u16 a = best_railangle;
+    jet_pad.paddata = buttons;
+    c->obj.pad_dx = dx;
+    c->obj.pad_dz = dz;
+    c->obj.pad_speed = dx != 0.0f || dz != 0.0f ? mi->RUNSPEED : 0.0f;
+    nw_jetpack_before(c, &jet_pad);
+    struct nuvec_s b = { 0.0f, 0.0f, 0.0f };
+    float t = 0.333f;
+    if (c->obj.pad_speed > 0.0f && c->tap == 0) {
+        b.x = dx * mi->WALKSPEED;
+        b.y = -dz * mi->WALKSPEED;
+        NuVecRotateY(&b, &b, a);
+        t = 1.0f;
+    }
+    u32 held = buttons & 0x60;
+    if (c->tap == 0 && (held == 0x40 || held == 0x20)) {
+        int dir = held == 0x40 ? 0 : 1;
+        if (c->obj.direction != dir) {
+            c->obj.direction = (signed char)dir;
+            c->tap = NW_HZ(0x19, 0x1E);
+        } else {
+            float s = dir ? -mi->RUNSPEED : mi->RUNSPEED;
+            b.x += NuTrigTable[a] * s;
+            b.z += NuTrigTable[(u16)(a + 0x4000)] * s;
+            t = 1.0f;
+        }
+    }
+    float f = t * NW_HZ(0.02f, 0.016666668f);
+    c->obj.thdg = (u16)(a + (c->obj.direction == 1 ? 0x8000 : 0));
+    c->obj.mom.x += (b.x - c->obj.mom.x) * f;
+    c->obj.mom.y += (b.y - c->obj.mom.y) * f;
+    c->obj.mom.z += (b.z - c->obj.mom.z) * f;
+    int turn = (s16)(u16)(c->obj.thdg - c->obj.hdg);
+    if (c->tap != 0 && turn < 0) {
+        turn += 0x10000;
+    }
+    c->obj.hdg += (short)(turn >> 4);
+    jet_retail = c->obj.mom;
+    nw_jetpack_accel(&c->obj.mom);
+    if (c->tap != 0) {
+        c->tap--;
+    }
+    nw_jetpack_after(c);
+    GameTimer.frame++;
+}
+
+static float jet_xz(void)
+{
+    const struct nuvec_s *m = &Character[0].obj.mom;
+    return sqrtf(m->x * m->x + m->z * m->z);
+}
+
+static bool jet_unchanged(void)
+{
+    return memcmp(&Character[0].obj.mom, &jet_retail, sizeof(jet_retail)) == 0;
+}
+
+/* Frames from a standstill to 90 % of the stick's speed, or from it to half with nothing held. */
+static int jet_frames(bool stop)
+{
+    float full = GyroMoveInfo.WALKSPEED;
+    struct nuvec_s v = { stop ? full : 0.0f, 0.0f, 0.0f };
+    NuVecRotateY(&Character[0].obj.mom, &v, best_railangle);
+    int frames = 0;
+    while ((stop ? jet_xz() > full * 0.5f : jet_xz() < full * 0.9f) && frames < 2000) {
+        jet_frame(0, stop ? 0.0f : 1.0f, 0.0f);
+        frames++;
+    }
+    return frames;
+}
+
+static void jet_flight(void)
+{
+    NwProfile retail = { .movement = NW_MOVEMENT_RETAIL }, neutral = retail, quick = JET_ONLY(control);
+    NwProfile fast = JET_ONLY(speed), all = { .movement = NW_MOVEMENT_NHANCED };
+    NwJetpackMovement *n = &neutral.movement.jetpack;
+    n->control = n->speed = true;
+    n->accel = n->stop = n->side_speed = n->climb_speed = n->forward_speed = 100;
+    quick.movement.jetpack.accel = 300;
+    quick.movement.jetpack.stop = 600;
+    fast.movement.jetpack.side_speed = 150;
+    fast.movement.jetpack.climb_speed = fast.movement.jetpack.forward_speed = 200;
+    static const struct {
+        u32 buttons;
+        float dx, dz;
+        int frames;
+    } script[] = {
+        { 0x40, 0.0f, 0.0f, 40 }, { 0x40, 0.7f, -0.5f, 30 }, { 0, 0.0f, 0.0f, 20 }, { 0x20, 0.0f, 0.0f, 40 },
+        { 0x20, -0.3f, 0.9f, 30 }, { 0x60, 1.0f, 0.0f, 10 }, { 0, 0.0f, 0.0f, 30 },
+    };
+    static struct {
+        struct nuvec_s mom;
+        u16 hdg;
+        u8 tap;
+    } trace[2][200];
+    float secs[2][2];
+    int level = Level;
+    for (int hz = 50; hz <= 60; hz += 10) {
+        /* Every value at 100 % flies retail's flight; the game's own float helpers round a hair differently. */
+        memset(trace, 0, sizeof(trace));
+        for (int k = 0; k < 2; k++) {
+            jet_at(hz, k ? &neutral : &retail);
+            int f = 0;
+            for (size_t s = 0; s < sizeof(script) / sizeof(script[0]); s++) {
+                for (int i = 0; i < script[s].frames && f < 200; i++, f++) {
+                    jet_frame(script[s].buttons, script[s].dx, script[s].dz);
+                    trace[k][f].mom = Character[0].obj.mom;
+                    trace[k][f].hdg = Character[0].obj.hdg;
+                    trace[k][f].tap = Character[0].tap;
+                }
+            }
+            CHECK(f == 200);
+        }
+        bool same = true;
+        for (int i = 0; i < 200; i++) {
+            const struct nuvec_s *a = &trace[0][i].mom, *b = &trace[1][i].mom;
+            same = same && fabsf(a->x - b->x) <= 1e-7f && fabsf(a->y - b->y) <= 1e-7f &&
+                   fabsf(a->z - b->z) <= 1e-7f && trace[0][i].hdg == trace[1][i].hdg &&
+                   trace[0][i].tap == trace[1][i].tap;
+        }
+        CHECK(same);
+
+        /* 300 % reaches the stick's speed in a third of the frames, 600 % stops in a sixth. */
+        jet_at(hz, &retail);
+        int rise = jet_frames(false), fall = jet_frames(true);
+        jet_at(hz, &quick);
+        int quick_rise = jet_frames(false), quick_fall = jet_frames(true);
+        CHECK(abs(quick_rise * 3 - rise) <= 3 && abs(quick_fall * 6 - fall) <= 6);
+        secs[hz == 60][0] = rise / (float)hz;
+        secs[hz == 60][1] = quick_fall / (float)hz;
+
+        jet_at(hz, &fast);
+        for (int i = 0; i < 1500; i++) {
+            jet_frame(0, 1.0f, -1.0f);
+        }
+        CHECK(near(jet_xz(), GyroMoveInfo.WALKSPEED * 1.5f, 1e-3f) &&
+              near(Character[0].obj.mom.y, GyroMoveInfo.WALKSPEED * 2.0f, 1e-3f));
+        jet_at(hz, &fast);
+        for (int i = 0; i < 1500; i++) {
+            jet_frame(0x40, 0.0f, 0.0f);
+        }
+        CHECK(near(jet_xz(), GyroMoveInfo.RUNSPEED * 2.0f, 1e-3f) && Character[0].obj.mom.y == 0.0f);
+
+        /* Retail's step: the PS2 profile, Ice Station's start, off the rail, dead, another vehicle. */
+        jet_at(hz, &all);
+        jet_frame(0, 1.0f, 0.0f);
+        CHECK(!jet_unchanged());
+        jet_at(hz, &retail);
+        jet_frame(0, 1.0f, 0.0f);
+        CHECK(jet_unchanged());
+        jet_at(hz, &all);
+        Level = 0x1D;
+        GameTimer.frame = 10;
+        jet_frame(0, 1.0f, 0.0f);
+        CHECK(jet_unchanged());
+        jet_at(hz, &all);
+        best_cRPos = NULL;
+        jet_frame(0, 1.0f, 0.0f);
+        CHECK(jet_unchanged());
+        jet_at(hz, &all);
+        Character[0].obj.dead = 1;
+        jet_frame(0, 1.0f, 0.0f);
+        CHECK(jet_unchanged());
+        jet_at(hz, &all);
+        Character[0].obj.vehicle = 0x20;
+        jet_frame(0, 1.0f, 0.0f);
+        CHECK(jet_unchanged());
+
+        /* A speed that is not retail's step this frame, and another object's, stay as they are. */
+        jet_at(hz, &all);
+        nw_jetpack_before(&Character[0], &jet_pad);
+        struct nuvec_s other = { 0.1f, 0.2f, 0.3f };
+        nw_jetpack_accel(&other);
+        Character[0].obj.mom = (struct nuvec_s){ 0.5f, 0.0f, 0.0f };
+        nw_jetpack_accel(&Character[0].obj.mom);
+        CHECK(other.x == 0.1f && other.y == 0.2f && other.z == 0.3f && Character[0].obj.mom.x == 0.5f);
+        nw_jetpack_after(&Character[0]);
+    }
+    CHECK(fabsf(secs[0][0] - secs[1][0]) <= 1.0f / 50.0f && fabsf(secs[0][1] - secs[1][1]) <= 1.0f / 50.0f);
+    best_cRPos = NULL;
+    Level = level;
+    nw_profile_apply(&retail);
+}
+
+/* Frames from turning round until the stick answers again, and the share of the turn still to go. */
+static int jet_turned(float *left)
+{
+    jet_frame(0x20, 0.0f, 0.0f);
+    int frames = 1;
+    while (Character[0].tap != 0 && frames < 100) {
+        jet_frame(0, 0.0f, 0.0f);
+        frames++;
+    }
+    *left = abs((s16)(u16)(Character[0].obj.thdg - Character[0].obj.hdg)) / 32768.0f;
+    return frames;
+}
+
+static void jet_turn(void)
+{
+    NwProfile retail = { .movement = NW_MOVEMENT_RETAIL }, quick = JET_ONLY(turn), slow = JET_ONLY(turn);
+    slow.movement.jetpack.turn_lock = 100;
+    int level = Level;
+    for (int hz = 50; hz <= 60; hz += 10) {
+        float left, quick_left;
+        jet_at(hz, &retail);
+        CHECK(jet_turned(&left) == NW_HZ(0x19, 0x1E) && Character[0].obj.direction == 1 && left > 0.1f);
+        jet_at(hz, &quick);
+        int frames = jet_turned(&quick_left);
+        CHECK(frames == (int)lroundf(0.3f * NW_HZ(0x19, 0x1E)) && quick_left <= left * 1.05f + 0.01f);
+
+        /* 100 % is retail's turn, heading and all. */
+        u16 hdg[40];
+        u8 tap[40];
+        jet_at(hz, &retail);
+        for (int i = 0; i < 40; i++) {
+            jet_frame(i == 0 ? 0x20 : 0, 0.0f, 0.0f);
+            hdg[i] = Character[0].obj.hdg;
+            tap[i] = Character[0].tap;
+        }
+        jet_at(hz, &slow);
+        bool same = true;
+        for (int i = 0; i < 40; i++) {
+            jet_frame(i == 0 ? 0x20 : 0, 0.0f, 0.0f);
+            same = same && hdg[i] == Character[0].obj.hdg && tap[i] == Character[0].tap;
+        }
+        CHECK(same);
+    }
+    best_cRPos = NULL;
+    Level = level;
+    nw_profile_apply(&retail);
+}
+
+static void jet_crate(int i, float y, int type)
+{
+    struct cratecube_s *c = &Crate[i];
+    memset(c, 0, sizeof(*c));
+    c->on = 1;
+    c->pos.y = c->oldy = y;
+    c->type1 = c->type2 = (signed char)type;
+    c->newtype = c->subtype = -1;
+    c->flags = 0x400; /* no fruit */
+}
+
+/* Crash's hitbox from 0 to 1 at x beside the crate's corner; true when the rotor broke the crate at y. */
+static bool jet_rotor_at(const NwProfile *p, float x, float y, int type, int crates)
+{
+    jet_at(50, p);
+    struct obj_s *jet = &Character[0].obj;
+    jet->pos = (struct nuvec_s){ x, 0.0f, 0.25f };
+    jet->top = jet->SCALE = 1.0f;
+    jet->RADIUS = 0.2f;
+    CRATEGROUPCOUNT = 1;
+    CrateGroup[0] = (struct crategroup_s){ .nCrates = (short)crates, .minclip = { -1.0f, -1.0f, -1.0f },
+                                           .maxclip = { 1.0f, 3.0f, 1.0f } };
+    jet_crate(0, y, type);
+    jet_crate(1, y + 0.5f, 1);
+    nw_jetpack_rotor(jet);
+    return !Crate[0].on;
+}
+
+static void jet_rotor(void)
+{
+    NwProfile retail = { .movement = NW_MOVEMENT_RETAIL }, on = JET_ONLY(rotor), reach = on;
+    reach.movement.jetpack.rotor_reach = 20;
+    struct creature_s *was = player;
+    struct crategroup_s group = CrateGroup[0];
+    struct cratecube_s crates[2] = { Crate[0], Crate[1] };
+    s32 count = CRATEGROUPCOUNT, part = level_part_2, tt = TimeTrial;
+    int level = Level;
+    player = &Character[0];
+    level_part_2 = TimeTrial = 0;
+
+    /* Above his middle and up to his top: broken, the crate on it hops. */
+    CHECK(jet_rotor_at(&on, 0.25f, 0.8f, 1, 2) && Crate[1].on && Crate[1].mom == CRATEHOPSPEED);
+    CHECK(jet_rotor_at(&on, 0.25f, 0.51f, 1, 1) && jet_rotor_at(&on, 0.25f, 1.0f, 1, 1));
+    CHECK(!jet_rotor_at(&on, 0.25f, 0.5f, 1, 1) && !jet_rotor_at(&on, 0.25f, -0.6f, 1, 1));
+    CHECK(!jet_rotor_at(&on, 0.25f, 1.1f, 1, 1) && jet_rotor_at(&reach, 0.25f, 1.1f, 1, 1) &&
+          !jet_rotor_at(&reach, 0.25f, 1.3f, 1, 1));
+    /* The crate spans 0 to 0.5 across, his radius 0.2. */
+    CHECK(jet_rotor_at(&on, 0.69f, 0.8f, 1, 1) && !jet_rotor_at(&on, 0.71f, 0.8f, 1, 1));
+    /* TNT, Nitro, iron and belly-flop-only crates stay. */
+    CHECK(!jet_rotor_at(&on, 0.25f, 0.8f, 9, 1) && !jet_rotor_at(&on, 0.25f, 0.8f, 0x10, 1));
+    CHECK(!jet_rotor_at(&on, 0.25f, 0.8f, 0xF, 1) && !jet_rotor_at(&on, 0.25f, 0.8f, 0x13, 1));
+    CHECK(!jet_rotor_at(&retail, 0.25f, 0.8f, 1, 1));
+
+    jet_rotor_at(&on, 0.25f, 2.0f, 1, 1);
+    Crate[0].pos.y = 0.8f;
+    Character[0].obj.vehicle = -1;
+    nw_jetpack_rotor(&Character[0].obj);
+    CHECK(Crate[0].on);
+    Character[0].obj.vehicle = 0x3B;
+    level_part_2 = 1;
+    nw_jetpack_rotor(&Character[0].obj);
+    CHECK(Crate[0].on);
+    level_part_2 = 0;
+    Crate[0].appeared = 1;
+    nw_jetpack_rotor(&Character[0].obj);
+    CHECK(Crate[0].on);
+    Crate[0].appeared = 0;
+    nw_jetpack_rotor(&Character[0].obj);
+    CHECK(!Crate[0].on);
+
+    player = was;
+    CrateGroup[0] = group;
+    Crate[0] = crates[0];
+    Crate[1] = crates[1];
+    CRATEGROUPCOUNT = count;
+    level_part_2 = part;
+    TimeTrial = tt;
+    best_cRPos = NULL;
+    Level = level;
+    nw_profile_apply(&retail);
+}
+
+/* The boot applies on the main thread, which rounds to nearest; the game thread rounds toward zero (port/game.c). */
+static void tweak_fpu(bool game)
+{
+#if defined(__x86_64__) || defined(_M_X64)
+    static unsigned boot;
+    static bool saved;
+    if (!saved) {
+        boot = _mm_getcsr();
+        saved = true;
+    }
+    _mm_setcsr(game ? boot | 0xE040 : boot);
+#else
+    (void)game;
+#endif
+}
+
+#define TWEAK_SW(f, ...) p->f = true;
+#define TWEAK_VAL(f, label, def, lo, hi, ...) p->f = pct < (lo) ? (lo) : pct > (hi) ? (hi) : pct;
+#define TWEAK_PART(part, LIST) \
+    do { \
+        __typeof__(m->part) *p = &m->part; \
+        LIST(TWEAK_SW, TWEAK_SW, TWEAK_VAL) \
+    } while (0)
+
+/* Every switch on and every value at pct, clamped to its range. */
+static NwProfile tweak_profile(int pct)
+{
+    NwProfile prof = { .movement = NW_MOVEMENT_NHANCED };
+    NwMovement *m = &prof.movement;
+    m->monkey_bar_speed = pct < 100 ? 100 : pct > 500 ? 500 : pct;
+    TWEAK_PART(crash, NW_CRASH_MOVEMENT);
+    TWEAK_PART(coco, NW_COCO_MOVEMENT);
+    TWEAK_PART(mech, NW_MECH_MOVEMENT);
+    TWEAK_PART(submarine, NW_SUB_MOVEMENT);
+    TWEAK_PART(jeep, NW_JEEP_MOVEMENT);
+    TWEAK_PART(atlasphere, NW_ATLAS_MOVEMENT);
+    TWEAK_PART(firefly, NW_FIREFLY_MOVEMENT);
+    TWEAK_PART(plane, NW_PLANE_MOVEMENT);
+    TWEAK_PART(spacefighter, NW_SPACE_MOVEMENT);
+    TWEAK_PART(time_trial, NW_TT_MOVEMENT);
+    TWEAK_PART(jetpack, NW_JETPACK_MOVEMENT);
+    return prof;
+}
+
+/* Every tweak follows changes made in game after any boot profile, and Retail puts it back. */
+static void tweaks(void)
+{
+    const NwProfile retail = { 0 };
+    static const int pcts[] = { 101, 103, 106, 107, 111, 117, 123, 133, 141, 150, 163, 177, 199, 233, 287, 333, 401, 499 };
+    const int n = (int)(sizeof(pcts) / sizeof(pcts[0]));
+    int count = 0;
+    bool moved[64] = { false };
+    for (int hz = 50; hz <= 60; hz += 10) {
+        for (int i = 0; i < n; i++) {
+            nw_hz_set(hz);
+            tweak_fpu(false);
+            nw_profile_apply(&retail);
+            for (const NwTweak *t = nw_tweaks(); t; t = t->next) {
+                *t->field = t->retail;
+            }
+            nw_profile_apply(&retail);
+            NwProfile boot = tweak_profile(pcts[i]), later = tweak_profile(pcts[(i + 1) % n]);
+            nw_profile_apply(&boot);
+            tweak_fpu(true);
+            nw_profile_request(&later);
+            nw_gameplay_swap();
+            count = 0;
+            for (const NwTweak *t = nw_tweaks(); t; t = t->next, count++) {
+                if (*t->field != t->written) {
+                    fprintf(stderr, "%d Hz, %d %% then %d %%: %s holds %.9g, not %.9g\n", hz, pcts[i],
+                            pcts[(i + 1) % n], t->name, *t->field, t->written);
+                }
+                CHECK(*t->field == t->written);
+                if (count < 64 && *t->field != t->retail) {
+                    moved[count] = true;
+                }
+            }
+            nw_profile_request(&retail);
+            nw_gameplay_swap();
+            for (const NwTweak *t = nw_tweaks(); t; t = t->next) {
+                if (*t->field != t->retail) {
+                    fprintf(stderr, "%d Hz, %d %%: Retail left %s at %.9g, retail %.9g\n", hz, pcts[i], t->name,
+                            *t->field, t->retail);
+                }
+                CHECK(*t->field == t->retail);
+            }
+            tweak_fpu(false);
+        }
+    }
+    /* Every tweak took a value of its own at least once. */
+    bool all = count >= 16 && count <= 64;
+    for (int k = 0; k < count && k < 64; k++) {
+        all = all && moved[k];
+    }
+    CHECK(all);
+
+    /* A value retail changed itself stays until it holds what was written last again. */
+    for (const NwTweak *t = nw_tweaks(); t; t = t->next) {
+        *t->field = t->retail + 1.0f;
+    }
+    NwProfile on = tweak_profile(150);
+    nw_profile_apply(&on);
+    bool kept = true;
+    for (const NwTweak *t = nw_tweaks(); t; t = t->next) {
+        kept = kept && *t->field == t->retail + 1.0f;
+        *t->field = t->written;
+    }
+    CHECK(kept);
+    nw_profile_apply(&retail);
+    bool back = true;
+    for (const NwTweak *t = nw_tweaks(); t; t = t->next) {
+        back = back && *t->field == t->retail;
+    }
+    CHECK(back);
 }
 
 static void presence_snapshot(void)
@@ -3611,6 +4264,7 @@ static void tropy_credits(void)
 int main(void)
 {
     NuTrigInit();
+    close_creature_models();
     monkey_bars(50, 0.015599999f);
     monkey_bars(60, 0.013f);
     monkey_bar_anim();
@@ -3642,6 +4296,7 @@ int main(void)
     space_stations();
     space_clock();
     coco_jump();
+    coco_double_jump();
     coco_run();
     mech_stand_jump();
     mech_shot();
@@ -3662,11 +4317,17 @@ int main(void)
     firefly_lock_on();
     plane_steering();
     plane_aim();
+    plane_fire_rate();
+    plane_speed();
     space_steering();
     space_roll();
     space_aim();
     space_sweep();
     space_assist();
+    jet_flight();
+    jet_turn();
+    jet_rotor();
+    tweaks();
     presence_snapshot();
     hub_gem();
     cheats();
@@ -3745,7 +4406,17 @@ int main(void)
     m.plane.aim = true;
     CHECK(nw_movement_profile(&m) == NW_MOVEMENT_PROFILE_CUSTOM);
     m = (NwMovement)NW_MOVEMENT_NHANCED;
-    m.plane.push_dive = false;
+    m.plane.push_dive = true;
+    CHECK(nw_movement_profile(&m) == NW_MOVEMENT_PROFILE_CUSTOM);
+    m = (NwMovement)NW_MOVEMENT_NHANCED;
+    m.plane.fire_rate = 30;
+    m.plane.flight_speed = 200;
+    CHECK(nw_movement_profile(&m) == NW_MOVEMENT_PROFILE_CUSTOM);
+    m = (NwMovement)NW_MOVEMENT_RETAIL;
+    m.plane.fire = true;
+    CHECK(nw_movement_profile(&m) == NW_MOVEMENT_PROFILE_CUSTOM);
+    m.plane.fire = false;
+    m.plane.speed = true;
     CHECK(nw_movement_profile(&m) == NW_MOVEMENT_PROFILE_CUSTOM);
     m = (NwMovement)NW_MOVEMENT_RETAIL;
     m.spacefighter.aim_range = 88;
@@ -3759,6 +4430,14 @@ int main(void)
     m.spacefighter.aim_sweep = false;
     CHECK(nw_movement_profile(&m) == NW_MOVEMENT_PROFILE_CUSTOM);
     CHECK(nw_movement_profile(&(NwMovement){ .spacefighter = { .aim = true } }) == NW_MOVEMENT_PROFILE_CUSTOM);
+    m = (NwMovement)NW_MOVEMENT_RETAIL;
+    m.jetpack.accel = 800;
+    CHECK(nw_movement_profile(&m) == NW_MOVEMENT_PROFILE_RETAIL);
+    m.jetpack.rotor = true;
+    CHECK(nw_movement_profile(&m) == NW_MOVEMENT_PROFILE_CUSTOM);
+    m = (NwMovement)NW_MOVEMENT_NHANCED;
+    m.jetpack.turn_lock = 100;
+    CHECK(nw_movement_profile(&m) == NW_MOVEMENT_PROFILE_CUSTOM);
 
     if (failures) {
         fprintf(stderr, "%d check(s) failed\n", failures);

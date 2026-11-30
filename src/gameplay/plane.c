@@ -26,6 +26,9 @@ extern f32 TORNSeekTiltXTimeZero;
 extern f32 TORNSeekTiltXTimeNonZero;
 extern f32 SeekTiltZZero;
 extern f32 SeekTiltZNonZero;
+extern f32 Level_GliderSpeed;
+extern f32 WBTILTXSCALE;
+extern f32 WBTILTZSCALE;
 extern s32 FlyingLevelExtro;
 extern s32 WBIntroOn;
 extern s32 Level;
@@ -207,16 +210,62 @@ static void nw_plane_aim(struct gliderbullet_s *b)
     }
 }
 
+static float nw_plane_frames;
+
 bool nw_plane_fire(struct GLIDERSTRUCT *g, struct nupad_s *pad)
 {
-    if (!nw_profile.movement.plane.aim || Level != NW_PLANE_TORNADO) {
+    const NwPlaneMovement *m = &nw_profile.movement.plane;
+    bool aim = m->aim && Level == NW_PLANE_TORNADO;
+    bool fire = m->fire && (Level == NW_PLANE_TORNADO || Level == NW_PLANE_BOSS);
+    if (!aim && !fire) {
         return false;
     }
     s32 shots = UsedGliderBulletNum;
+    float left = g->FireTimer;
     GliderFire__retail(g, pad);
-    if (UsedGliderBulletNum == shots + 1) {
+    if (UsedGliderBulletNum != shots + 1) {
+        return true;
+    }
+    if (aim) {
         NW_DEVIATION(movement.plane.aim);
         nw_plane_aim(UsedGliderBulletList[shots]);
     }
+    if (fire) {
+        NW_DEVIATION(movement.plane.fire);
+        nw_plane_frames = (left > 0.0f ? nw_plane_frames : 0.0f) + NW_HZ(50.0f, 60.0f) / m->fire_rate;
+        float frames = floorf(nw_plane_frames + 0.001f);
+        nw_plane_frames -= frames;
+        g->FireTimer = (frames - 0.5f) * NW_HZ(0.02f, 0.016666668f);
+    }
+    return true;
+}
+
+bool nw_plane_move(struct GLIDERSTRUCT *g, float dt)
+{
+    const NwPlaneMovement *m = &nw_profile.movement.plane;
+    if (!m->speed || (Level != NW_PLANE_TORNADO && Level != NW_PLANE_AIRSHIP)) {
+        return false;
+    }
+    NW_DEVIATION(movement.plane.speed);
+    f32 speed = Level_GliderSpeed;
+    Level_GliderSpeed = speed * m->flight_speed / 100.0f;
+    ProcessGliderMovement__retail(g, dt);
+    Level_GliderSpeed = speed;
+    return true;
+}
+
+bool nw_plane_move_boss(struct GLIDERSTRUCT *g)
+{
+    const NwPlaneMovement *m = &nw_profile.movement.plane;
+    if (!m->speed) {
+        return false;
+    }
+    NW_DEVIATION(movement.plane.speed);
+    f32 x = WBTILTXSCALE, z = WBTILTZSCALE;
+    WBTILTXSCALE = x * m->flight_speed / 100.0f;
+    WBTILTZSCALE = z * m->flight_speed / 100.0f;
+    ProcessGliderMovementWB__retail(g);
+    WBTILTXSCALE = x;
+    WBTILTZSCALE = z;
     return true;
 }

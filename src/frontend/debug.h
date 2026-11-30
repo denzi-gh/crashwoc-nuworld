@@ -51,6 +51,8 @@ void nw_debug_indent(bool in);
 void nw_debug_same_line(float column);
 bool nw_debug_slider(const char *label, float *value, float lo, float hi, bool log);
 bool nw_debug_slider_int(const char *label, int *value, int lo, int hi);
+/* nw_debug_slider_int with a % after the value. */
+bool nw_debug_slider_percent(const char *label, int *value, int lo, int hi);
 bool nw_debug_combo(const char *label, int *index, const char *const *items, int count);
 bool nw_debug_filter(const char *hint, char *buf, size_t size);
 bool nw_debug_input(const char *label, char *buf, size_t size);

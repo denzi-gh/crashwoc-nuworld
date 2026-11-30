@@ -6,6 +6,7 @@
 #include "game/creature.h"
 #include "game/gametypes.h"
 #include "gameplay/gameplay.h"
+#include "gameplay/tweak.h"
 #include "nu_port.h"
 #include "numath/nuvec.h"
 
@@ -22,8 +23,8 @@ extern s32 vtog_blend;
 #define NW_SUB_TORPEDO_FRAMES NW_HZ(0x19, 0x1E)
 #define NW_SUB_BOMB_FRAMES NW_HZ(0x32, 0x3C)
 
-static float nw_sub_top = 1.0f;  /* what WALKSPEED and RUNSPEED hold */
-static float nw_sub_sink = 1.0f; /* what SPRINTSPEED, the bombs' sink speed (terminal_fall_speed), holds */
+static NwTweak nw_sub_walk, nw_sub_run;
+static NwTweak nw_sub_sink; /* SPRINTSPEED is the bombs' sink speed (terminal_fall_speed) */
 static u16 nw_sub_hdg, nw_sub_target, nw_sub_xrot;
 static u32 nw_sub_frame;
 static bool nw_sub_firing, nw_sub_shooting;
@@ -54,22 +55,14 @@ void nw_sub_apply(void)
         NW_DEVIATION(movement.submarine.speed);
         top = s->speed_top / 100.0f;
     }
-    if (SubmarineMoveInfo.WALKSPEED == walk * nw_sub_top) {
-        SubmarineMoveInfo.WALKSPEED = walk * top;
-    }
-    if (SubmarineMoveInfo.RUNSPEED == run * nw_sub_top) {
-        SubmarineMoveInfo.RUNSPEED = run * top;
-    }
-    nw_sub_top = top;
+    NW_TWEAK(nw_sub_walk, SubmarineMoveInfo.WALKSPEED, walk, walk * top);
+    NW_TWEAK(nw_sub_run, SubmarineMoveInfo.RUNSPEED, run, run * top);
     float sink = 1.0f, fall = NW_HZ(0.08f, 0.06666667f);
     if (s->weapons) {
         NW_DEVIATION(movement.submarine.weapons);
         sink = s->bomb_speed / 100.0f;
     }
-    if (SubmarineMoveInfo.SPRINTSPEED == fall * nw_sub_sink) {
-        SubmarineMoveInfo.SPRINTSPEED = fall * sink;
-    }
-    nw_sub_sink = sink;
+    NW_TWEAK(nw_sub_sink, SubmarineMoveInfo.SPRINTSPEED, fall, fall * sink);
 }
 
 void nw_sub_move(const struct creature_s *c)

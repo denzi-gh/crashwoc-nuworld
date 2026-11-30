@@ -6,6 +6,7 @@
 #include "game/creature.h"
 #include "game/gametypes.h"
 #include "gameplay/gameplay.h"
+#include "gameplay/tweak.h"
 #include "nu_port.h"
 
 /* Declared by no header. */
@@ -22,11 +23,7 @@ extern struct MoveInfo OffRoaderMoveInfo;
 #define NW_JEEP_OFFROADER 0x99
 #define NW_JEEP_SMOKEY 3
 
-/* The scales last written. */
-static float nw_jeep_accel = 1.0f;
-static float nw_jeep_time = 1.0f;
-static float nw_jeep_top = 1.0f;
-static float nw_jeep_grip = 1.0f;
+static NwTweak nw_jeep_smokey, nw_jeep_boost, nw_jeep_time, nw_jeep_run, nw_jeep_sprint, nw_jeep_seek;
 
 void nw_jeep_apply(void)
 {
@@ -43,30 +40,14 @@ void nw_jeep_apply(void)
     }
     /* Smokey's run-up */
     float time = top / accel, base_run = NW_HZ(0.12f, 0.10000001f), base_sprint = NW_HZ(0.17999999f, 0.15f);
-    if (SMOKEYSPEED == 8.0f * nw_jeep_accel) {
-        SMOKEYSPEED = 8.0f * accel;
-    }
-    if (SMOKEYBOOSTSPEED == 12.0f * nw_jeep_accel) {
-        SMOKEYBOOSTSPEED = 12.0f * accel;
-    }
-    if (OFFROADERSPEEDTIME == 2.0f * nw_jeep_time) {
-        OFFROADERSPEEDTIME = 2.0f * time;
-    }
+    NW_TWEAK(nw_jeep_smokey, SMOKEYSPEED, 8.0f, 8.0f * accel);
+    NW_TWEAK(nw_jeep_boost, SMOKEYBOOSTSPEED, 12.0f, 12.0f * accel);
+    NW_TWEAK(nw_jeep_time, OFFROADERSPEEDTIME, 2.0f, 2.0f * time);
     /* Jungle Rumble */
-    if (OffRoaderMoveInfo.RUNSPEED == base_run * nw_jeep_top) {
-        OffRoaderMoveInfo.RUNSPEED = base_run * top;
-    }
-    if (OffRoaderMoveInfo.SPRINTSPEED == base_sprint * nw_jeep_top) {
-        OffRoaderMoveInfo.SPRINTSPEED = base_sprint * top;
-    }
+    NW_TWEAK(nw_jeep_run, OffRoaderMoveInfo.RUNSPEED, base_run, base_run * top);
+    NW_TWEAK(nw_jeep_sprint, OffRoaderMoveInfo.SPRINTSPEED, base_sprint, base_sprint * top);
     /* Smokey's grip at speed */
-    if (OFFROADERSEEK == 0.02f * nw_jeep_grip) {
-        OFFROADERSEEK = 0.02f * grip;
-    }
-    nw_jeep_accel = accel;
-    nw_jeep_time = time;
-    nw_jeep_top = top;
-    nw_jeep_grip = grip;
+    NW_TWEAK(nw_jeep_seek, OFFROADERSEEK, 0.02f, 0.02f * grip);
 }
 
 /* MovePlayer's hdg = SeekRot(hdg, thdg, 5 in Smokey or 3). */

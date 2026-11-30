@@ -12,5 +12,7 @@ void nw_font3d_prompt_style(NwPromptStyle style);
 NwPromptStyle nw_font3d_prompt_style_of(void);
 /* NuMtlRelease: the icons' materials and textures went with the level's. */
 void nw_font3d_release(void);
+/* Game thread: restore the returned punctuation state after drawing subtitles. */
+bool nw_font3d_subtitle_punctuation(bool enabled);
 
 #endif

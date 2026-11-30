@@ -6,6 +6,7 @@
 #include "gameplay/ground.h"
 #include "gameplay/hazards.h"
 #include "gameplay/hubgem.h"
+#include "gameplay/jetpack.h"
 #include "gameplay/line2d.h"
 #include "gameplay/mech.h"
 #include "gameplay/slidespin.h"
@@ -48,6 +49,12 @@ void MoveLoopXZ(struct obj_s *obj, u16 *hdg)
     if (crash) {
         nw_line2d_hold(&Character[0]);
     }
+}
+
+void CrateCollisions(struct obj_s *obj)
+{
+    nw_jetpack_rotor(obj);
+    CrateCollisions__retail(obj);
 }
 
 void PlayerCreatureCollisions(struct obj_s *obj)

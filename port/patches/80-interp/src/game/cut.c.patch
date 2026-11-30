@@ -1,6 +1,6 @@
 --- a/src/game/cut.c
 +++ b/src/game/cut.c
-@@ -375,7 +375,9 @@ void AppCutSceneCharacterRender(struct instNUGCUTSCENE_s *icutscene, struct NUGC
+@@ -376,7 +376,9 @@ void AppCutSceneCharacterRender(struct instNUGCUTSCENE_s *icutscene, struct NUGC
      } else {
          dwa = 0;
      }

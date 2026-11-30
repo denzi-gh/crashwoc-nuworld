@@ -8,6 +8,7 @@
 
 #include "nu_port.h"
 #include "game/gametypes.h"
+#include "gamelib/gcutscn.h"
 #include "gamelib/terrain.h"
 #include "gfx/rndr.h"
 #include "nu3d/nucamera.h"
@@ -128,6 +129,32 @@ float nw_wide_ai_range2(void)
     float clip = LDATA->farclip;
     float d = Level == 0x25 || (LDATA->flags & 0x202) || clip < AIVISRANGE ? clip : AIVISRANGE;
     return d * d;
+}
+
+static const struct {
+    const char *cut, *who;
+    float from, to, hold;
+} nw_wide_cuts[] = {
+    { "inchambr.cut", "CS_Tiny_group", 784.0f, 872.0f, 783.0f },
+    { "inchambr.cut", "CS_Tiny_group", 1934.0f, 2247.0f, 1933.0f },
+    { "inchambr.cut", "CS_Dingo_group", 1934.0f, 1975.0f, 1933.0f },
+};
+
+float nw_wide_cut_frame(struct instNUGCUTSCENE_s *scene, struct NUGCUTCHAR_s *who, float frame)
+{
+    if (nw_wide.k <= 1.0f || !who->name) {
+        return frame;
+    }
+    size_t n = SDL_strnlen(scene->name, sizeof(scene->name));
+    for (size_t i = 0; i < SDL_arraysize(nw_wide_cuts); i++) {
+        size_t len = SDL_strlen(nw_wide_cuts[i].cut);
+        if (frame >= nw_wide_cuts[i].from && frame < nw_wide_cuts[i].to && n >= len &&
+            SDL_strncasecmp(scene->name + n - len, nw_wide_cuts[i].cut, len) == 0 &&
+            SDL_strcasecmp(who->name, nw_wide_cuts[i].who) == 0) {
+            return nw_wide_cuts[i].hold;
+        }
+    }
+    return frame;
 }
 
 /* Recomputes what the game derived from the old width: SWIDTH, MAXVPSIZEX, aspect, MaxVP, targets, VU words. */

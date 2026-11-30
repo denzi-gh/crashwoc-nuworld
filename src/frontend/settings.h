@@ -25,6 +25,7 @@ typedef enum NwMovementPart {
     NW_PART_FIREFLY,
     NW_PART_PLANE,
     NW_PART_SPACEFIGHTER,
+    NW_PART_JETPACK,
     NW_PART_TIME_TRIAL,
     NW_MOVEMENT_PARTS,
 } NwMovementPart;
@@ -32,6 +33,7 @@ typedef enum NwMovementPart {
 #define NW_PARTS_ALL ((1u << NW_MOVEMENT_PARTS) - 1)
 
 typedef struct NwSettings {
+    bool subtitles, title_subtitles;
     bool hardware_speed;
     bool retail_menu;
     NwMovement movement;

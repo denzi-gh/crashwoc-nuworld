@@ -147,6 +147,8 @@ float nw_ee_fdiv(float a, float b);
 #ifdef NW_HOST
 struct nuinstance_s;
 struct numtx_s;
+struct instNUGCUTSCENE_s;
+struct NUGCUTCHAR_s;
 struct nw_wide_s {
     float k;       /* view width over retail's 4:3 width */
     float aspect;  /* h/w */
@@ -165,6 +167,7 @@ void nw_wide_vp(int paused);
 int nw_wide_vp_x(void); /* 1/16 pixels */
 void nw_wide_hud(struct numtx_s *m);
 float nw_wide_ai_range2(void); /* ManageCreatures spawn radius squared at retails draw distance */
+float nw_wide_cut_frame(struct instNUGCUTSCENE_s *scene, struct NUGCUTCHAR_s *who, float frame);
 #define NW_WIDE(ps2, host) (host)
 #define NW_WIDE_SCALE(x, f) ((x) * (f))
 #define NW_WIDE_ONLY(stmt) stmt

@@ -6,6 +6,7 @@
 #include "game/gametypes.h"
 #include "gameplay/crash.h"
 #include "gameplay/gameplay.h"
+#include "gameplay/tweak.h"
 #include "nu_port.h"
 #include "numath/nutrig.h"
 #include "numath/nuvec.h"
@@ -33,16 +34,15 @@ static const NwGroundRun nw_ground_runs[] = {
 /* CocoAnim's run and sprint. */
 static const NwGroundRun nw_ground_coco_runs[] = { { 0x3A, 1.2f, false }, { 0x48, 1.2f, true } };
 
-static float nw_ground_run = 1.0f;
 static float nw_ground_anims[sizeof(nw_ground_runs) / sizeof(nw_ground_runs[0])] = { 1.0f, 1.0f, 1.0f, 1.0f };
 static float nw_ground_coco_anims[sizeof(nw_ground_coco_runs) / sizeof(nw_ground_coco_runs[0])] = { 1.0f, 1.0f };
-static int nw_ground_coco_top; /* the run_top Coco runs at, 0 her own */
 static short nw_ground_spin;
-static float nw_ground_slide_speed = 1.0f;
 static short nw_ground_slide = 25;
 static short nw_ground_slide_retail = 25; /* LoadCharacterModels' */
 static bool nw_ground_was_sliding;
 static struct nuvec_s nw_ground_mom;
+static NwTweak nw_ground_run_tweak, nw_ground_dash_tweak, nw_ground_slide_tweak;
+static NwTweak nw_ground_coco_run_tweak, nw_ground_coco_dash_tweak;
 
 static short nw_ground_frames(int ms)
 {
@@ -79,21 +79,13 @@ void nw_ground_apply(void)
 {
     const NwCrashMovement *c = &nw_profile.movement.crash;
     float run = nw_ground_scale(), base_run = NW_HZ(0.072f, 0.060000002f), base_dash = NW_HZ(0.096f, 0.080000006f);
-    if (CrashMoveInfo.RUNSPEED == base_run * nw_ground_run) {
-        CrashMoveInfo.RUNSPEED = base_run * run;
-    }
-    if (CrashMoveInfo.SPRINTSPEED == base_dash * nw_ground_run) {
-        CrashMoveInfo.SPRINTSPEED = base_dash * run;
-    }
-    nw_ground_run = run;
+    NW_TWEAK(nw_ground_run_tweak, CrashMoveInfo.RUNSPEED, base_run, base_run * run);
+    NW_TWEAK(nw_ground_dash_tweak, CrashMoveInfo.SPRINTSPEED, base_dash, base_dash * run);
     int top = nw_ground_coco_run();
-    if (CocoMoveInfo.RUNSPEED == nw_ground_coco_speed(nw_ground_coco_top, false)) {
-        CocoMoveInfo.RUNSPEED = nw_ground_coco_speed(top, false);
-    }
-    if (CocoMoveInfo.SPRINTSPEED == nw_ground_coco_speed(nw_ground_coco_top, true)) {
-        CocoMoveInfo.SPRINTSPEED = nw_ground_coco_speed(top, true);
-    }
-    nw_ground_coco_top = top;
+    NW_TWEAK(nw_ground_coco_run_tweak, CocoMoveInfo.RUNSPEED, nw_ground_coco_speed(0, false),
+             nw_ground_coco_speed(top, false));
+    NW_TWEAK(nw_ground_coco_dash_tweak, CocoMoveInfo.SPRINTSPEED, nw_ground_coco_speed(0, true),
+             nw_ground_coco_speed(top, true));
     short spin = NW_HZ(16, 20);
     if (!nw_ground_spin) {
         nw_ground_spin = spin;
@@ -113,13 +105,10 @@ void nw_ground_apply(void)
         slide_speed = c->slide_speed / 100.0f;
         slide = nw_ground_frames(c->slide_ms);
     }
-    if (CrashMoveInfo.SLIDESPEED == base_dash * nw_ground_slide_speed) {
-        CrashMoveInfo.SLIDESPEED = base_dash * slide_speed;
-    }
+    NW_TWEAK(nw_ground_slide_tweak, CrashMoveInfo.SLIDESPEED, base_dash, base_dash * slide_speed);
     if (CrashMoveInfo.SLIDEFRAMES == nw_ground_slide) {
         CrashMoveInfo.SLIDEFRAMES = slide;
     }
-    nw_ground_slide_speed = slide_speed;
     nw_ground_slide = slide;
 }
 
