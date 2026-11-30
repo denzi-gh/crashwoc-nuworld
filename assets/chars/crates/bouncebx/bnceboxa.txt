@@ -1,0 +1,10 @@
+anim {
+	file bouncea
+	action 88
+	except_levels space
+}
+anim {
+	file invbnce
+	action 22
+	except_levels space
+}

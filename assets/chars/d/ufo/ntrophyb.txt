@@ -1,0 +1,8 @@
+anim {
+	file revolve
+	action 29
+	blend_in 30
+	blend_out 30
+	cycle
+	except_levels space
+}

@@ -1,0 +1,102 @@
+anim {
+	file hubin
+	action 12
+	speed 0.8
+	blend_in 12
+	levels water_b
+}
+anim {
+	file hubout
+	action 13
+	speed 0.8
+	blend_out 12
+	levels water_b
+}
+anim {
+	file uswa1
+	action 6
+	speed 0.8
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file hubin
+	action 12
+	speed 0.8
+	blend_in 12
+	levels space
+}
+anim {
+	file hubout
+	action 13
+	speed 0.8
+	blend_out 12
+	levels space
+}
+anim {
+	file uswa2
+	action 6
+	speed 0.8
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file hubin
+	action 12
+	speed 0.8
+	blend_in 12
+	levels space
+}
+anim {
+	file hubout
+	action 13
+	speed 0.8
+	blend_out 12
+	levels space
+}
+anim {
+	file uswa4
+	action 6
+	speed 0.8
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file hubin
+	action 12
+	speed 0.8
+	blend_in 12
+	levels space
+}
+anim {
+	file hubout
+	action 13
+	speed 0.8
+	blend_out 12
+	levels space
+}
+anim {
+	file uswa8
+	action 6
+	speed 0.8
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file hubin
+	action 12
+	speed 0.8
+	blend_in 12
+	levels space
+}
+anim {
+	file hubout
+	action 13
+	speed 0.8
+	blend_out 12
+	levels space
+}

@@ -3,47 +3,48 @@
    PS2 cutscenes'. */
 #include "port/gcutpc/internal.h"
 #include "port/gcutpc/nugcutpc_config.h"
+#include "port/nucorepc/nucorepc_txt.h"
 
-static bool word_movie(NUGCUTPCTXT_s *txt, void *t)
+static bool word_movie(NUCOREPCTXT_s *txt, void *t)
 {
     NUGCUTPCMOVIES_s *movies = t;
     int32_t number;
-    if (!NuGCutPCTxtInt(txt, &number)) {
+    if (!NuCorePCTxtInt(txt, &number)) {
         return false;
     }
     if (NuGCutPCMovieCut(movies, number)) {
-        return NuGCutPCTxtFail(txt, "movie %d twice", number);
+        return NuCorePCTxtFail(txt, "movie %d twice", number);
     }
-    NUGCUTPCMOVIE_s *movie = NUGCUTPC_PUSH(txt, movies->movies, movies->count);
+    NUGCUTPCMOVIE_s *movie = NUCOREPC_PUSH(txt, movies->movies, movies->count);
     if (!movie) {
         return false;
     }
     movie->number = number;
-    return NuGCutPCTxtString(txt, &movie->cut);
+    return NuCorePCTxtString(txt, &movie->cut);
 }
 
-static const NUGCUTPCWORD_s movies_words[] = {
+static const NUCOREPCWORD_s movies_words[] = {
     { .name = "movie", .read = word_movie, .repeat = true },
 };
-static const NUGCUTPCVOCABULARY_s movies_vocabulary = { movies_words, 1 };
+static const NUCOREPCVOCABULARY_s movies_vocabulary = { movies_words, 1 };
 
 NUGCUTPCMOVIES_s *NuGCutPCMoviesRead(const char *text, size_t size, const char *where, NUGCUTPCERROR_s *error)
 {
     NUGCUTPCERROR_s ignored;
     error = error ? error : &ignored;
     error->text[0] = '\0';
-    NUGCUTPCARENA_s *arena = NuGCutPCArenaCreate();
-    NUGCUTPCMOVIES_s *movies = arena ? NuGCutPCArenaAlloc(arena, 1, sizeof(*movies)) : NULL;
+    NUCOREPCARENA_s *arena = NuCorePCArenaCreate();
+    NUGCUTPCMOVIES_s *movies = arena ? NuCorePCArenaAlloc(arena, 1, sizeof(*movies)) : NULL;
     if (!movies) {
-        NuGCutPCArenaDestroy(arena);
-        NuGCutPCFail(error, "out of memory");
+        NuCorePCArenaDestroy(arena);
+        NuCorePCFail(error, "out of memory");
         return NULL;
     }
     movies->arena = arena;
-    NUGCUTPCTXT_s txt = { .text = text, .size = size, .where = where ? where : "MOVIES.TXT", .arena = arena,
+    NUCOREPCTXT_s txt = { .text = text, .size = size, .where = where ? where : "MOVIES.TXT", .arena = arena,
                           .error = error };
-    if (!NuGCutPCTxtRead(&txt, &movies_vocabulary, movies)) {
-        NuGCutPCArenaDestroy(arena);
+    if (!NuCorePCTxtRead(&txt, &movies_vocabulary, movies)) {
+        NuCorePCArenaDestroy(arena);
         return NULL;
     }
     return movies;
@@ -52,7 +53,7 @@ NUGCUTPCMOVIES_s *NuGCutPCMoviesRead(const char *text, size_t size, const char *
 void NuGCutPCMoviesFree(NUGCUTPCMOVIES_s *movies)
 {
     if (movies) {
-        NuGCutPCArenaDestroy(movies->arena);
+        NuCorePCArenaDestroy(movies->arena);
     }
 }
 

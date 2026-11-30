@@ -1,0 +1,18 @@
+anim {
+	file fly
+	action 29
+	speed 1.2
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file glide
+	action 34
+	speed 1.2
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}

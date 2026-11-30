@@ -1,0 +1,6 @@
+anim {
+	file swim
+	action 76
+	cycle
+	except_levels space
+}

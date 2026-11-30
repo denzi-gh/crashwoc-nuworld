@@ -53,7 +53,10 @@ schema = 1
     "NuRndrShadowOnOff", "NuRndrAddShadow", "NuRndrAnglesZX", "NuRndrAddFootPrint", "NuRndrAddWaterRipple",
     "NuRndrWaterRippleUpdate", "NuRndrWaterLevelTint", "NuRndrShadPolys", "NuRndrWaterRip", "NuRndrFx", "NuRndrClose",
     "NuRndrShadowStencil", "NuRndrShadowDirCol", "RotateCyl", "DeRotateVectorAngles", "NuRndrFog*", "NuRndrLine3dDbg*",
-    "NuRndrTest", "NuRndrQuad3d", "NuRndrStarfield"], wrap = ["NuHGobjEval", "NuHGobjEvalAnim2"] }
+    "NuRndrTest", "NuRndrQuad3d", "NuRndrStarfield"],
+    # NuHGobjEvalAnim, …AnimBlend, …Dwa, …DwaBlend: the PC animation clips answer for them (src/port/animpc.c)
+    wrap = ["NuHGobjEval", "NuHGobjEvalAnim2", "NuHGobjEvalAnim", "NuHGobjEvalAnimBlend", "NuHGobjEvalDwa",
+            "NuHGobjEvalDwaBlend"] }
 "nu3d/nufont" = { treatment = "compile" }
 "nu3d/nulight" = { treatment = "compile", override = ["NuLightHaze", "NuLightPolyHaze", "NuLightFogDraw",
     "NuLgtArcLaserDraw", "NuLightProcessSpot", "NuLightFxSetup"] }
@@ -141,7 +144,8 @@ schema = 1
 "game/listman" = { treatment = "compile" }
 "game/creature" = { treatment = "compile", wrap = ["CloseCreatures", "DrawCreatures", "LoadCharacterModels",
     "MovePlayer"] }
-"game/inst" = { treatment = "compile" }
+# the PC animation clips ride on the animations these load and free (src/port/animpc.c)
+"game/inst" = { treatment = "compile", wrap = ["InstAnimDataLoad", "InstAnimDataDestroy", "InstClose"] }
 "game/camera" = { treatment = "compile", wrap = ["MoveGameCamera"] }
 "game/game" = { treatment = "compile", wrap = ["CheckFinish", "DefaultTimeTrialNames", "DrawMenu", "DrawTransporters",
     "GetMenuInfo", "HitWumpa", "HubDrawItems", "InitObjectTable", "NewGame", "NewLevelTime", "ProcMenu", "SeekRot",

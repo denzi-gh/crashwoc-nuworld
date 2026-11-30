@@ -1,0 +1,8 @@
+anim {
+	file explode
+	action 14
+	speed 1.4
+	blend_in 30
+	blend_out 30
+	except_levels space
+}

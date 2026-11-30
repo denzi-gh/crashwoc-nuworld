@@ -11,26 +11,26 @@ typedef struct MetaRecord {
     float units;
 } MetaRecord;
 
-static const NUGCUTPCFIELD_s meta_fields[] = {
-    NUGCUTPC_FIELD(MetaRecord, name, NUGCUTPC_STR, 1, 0),
-    NUGCUTPC_FIELD(MetaRecord, duration, NUGCUTPC_F32, 1, 0),
-    NUGCUTPC_FIELD(MetaRecord, units, NUGCUTPC_F32, 1, 1),
+static const NUCOREPCFIELD_s meta_fields[] = {
+    NUCOREPC_FIELD(MetaRecord, name, NUCOREPC_STR, 1, 0),
+    NUCOREPC_FIELD(MetaRecord, duration, NUCOREPC_F32, 1, 0),
+    NUCOREPC_FIELD(MetaRecord, units, NUCOREPC_F32, 1, 1),
 };
-static const NUGCUTPCRECORD_s meta_record = NUGCUTPC_RECORD("meta", MetaRecord, meta_fields);
+static const NUCOREPCRECORD_s meta_record = NUCOREPC_RECORD("meta", MetaRecord, meta_fields);
 
-static bool load_meta(NUGCUTPCFILE_s *file, NUGCUTPCSCENE_s *scene)
+static bool load_meta(NUCOREPCFILE_s *file, NUGCUTPCSCENE_s *scene)
 {
     void *records;
     uint32_t count;
-    if (!NuGCutPCTableRead(file, "META", &meta_record, &records, &count)) {
+    if (!NuCorePCTableRead(file, "META", &meta_record, &records, &count)) {
         return false;
     }
     if (count != 1) {
-        return NuGCutPCFail(file->error, "META: %u meta records, one expected", count);
+        return NuCorePCFail(file->error, "META: %u meta records, one expected", count);
     }
     const MetaRecord *meta = records;
-    if (!(meta->duration >= NUGCUTPC_FIRST_FRAME) || !isfinite(meta->duration)) {
-        return NuGCutPCFail(file->error, "META: a duration of %g frames", meta->duration);
+    if (!(meta->duration >= NUANIMPC_FIRST_FRAME) || !isfinite(meta->duration)) {
+        return NuCorePCFail(file->error, "META: a duration of %g frames", meta->duration);
     }
     scene->name = meta->name;
     scene->duration = meta->duration;
@@ -38,12 +38,24 @@ static bool load_meta(NUGCUTPCFILE_s *file, NUGCUTPCSCENE_s *scene)
     return true;
 }
 
+static const NUCOREPCFORMAT_s csp_format = { "CUTP", "CSP", 1 };
+
+static bool load_curves(NUCOREPCFILE_s *file, NUGCUTPCSCENE_s *scene)
+{
+    return NuAnimPCCurvesLoad(file, &scene->anim);
+}
+
+static bool load_transforms(NUCOREPCFILE_s *file, NUGCUTPCSCENE_s *scene)
+{
+    return NuAnimPCTransformsLoad(file, &scene->anim);
+}
+
 /* Each loader may use what those before it loaded: curves, then the transforms made of them, then the parts. */
-typedef bool (*SectionLoader)(NUGCUTPCFILE_s *file, NUGCUTPCSCENE_s *scene);
+typedef bool (*SectionLoader)(NUCOREPCFILE_s *file, NUGCUTPCSCENE_s *scene);
 static const SectionLoader loaders[] = {
     load_meta,
-    NuGCutPCCurveSysLoad,
-    NuGCutPCTransformSysLoad,
+    load_curves,
+    load_transforms,
     NuGCutPCCamSysLoad,
     NuGCutPCRigidSysLoad,
     NuGCutPCCharacterSysLoad,
@@ -55,21 +67,21 @@ NUGCUTPCSCENE_s *NuGCutPCSceneLoad(const void *data, size_t size, NUGCUTPCERROR_
     NUGCUTPCERROR_s ignored;
     error = error ? error : &ignored;
     error->text[0] = '\0';
-    NUGCUTPCARENA_s *arena = NuGCutPCArenaCreate();
-    NUGCUTPCSCENE_s *scene = arena ? NuGCutPCArenaAlloc(arena, 1, sizeof(*scene)) : NULL;
+    NUCOREPCARENA_s *arena = NuCorePCArenaCreate();
+    NUGCUTPCSCENE_s *scene = arena ? NuCorePCArenaAlloc(arena, 1, sizeof(*scene)) : NULL;
     if (!scene) {
-        NuGCutPCArenaDestroy(arena);
-        NuGCutPCFail(error, "out of memory");
+        NuCorePCArenaDestroy(arena);
+        NuCorePCFail(error, "out of memory");
         return NULL;
     }
     scene->arena = arena;
-    NUGCUTPCFILE_s file;
-    bool ok = NuGCutPCFileOpen(&file, data, size, arena, error);
+    NUCOREPCFILE_s file;
+    bool ok = NuCorePCFileOpen(&file, &csp_format, data, size, arena, error);
     for (size_t i = 0; ok && i < sizeof(loaders) / sizeof(*loaders); i++) {
         ok = loaders[i](&file, scene);
     }
     if (!ok) {
-        NuGCutPCArenaDestroy(arena);
+        NuCorePCArenaDestroy(arena);
         return NULL;
     }
     return scene;
@@ -78,7 +90,7 @@ NUGCUTPCSCENE_s *NuGCutPCSceneLoad(const void *data, size_t size, NUGCUTPCERROR_
 void NuGCutPCSceneFree(NUGCUTPCSCENE_s *scene)
 {
     if (scene) {
-        NuGCutPCArenaDestroy(scene->arena); /* the scene lives in its own arena */
+        NuCorePCArenaDestroy(scene->arena); /* the scene lives in its own arena */
     }
 }
 
@@ -107,7 +119,7 @@ instNUGCUTPCSCENE_s *instNuGCutPCSceneCreate(const NUGCUTPCSCENE_s *scene)
         return NULL;
     }
     inst->def = scene;
-    inst->time = NUGCUTPC_FIRST_FRAME;
+    inst->time = NUANIMPC_FIRST_FRAME;
     inst->cameras.shown = NUGCUTPC_NO_CAMERA;
     if (!instNuGCutPCRigidSysCreate(inst)) {
         instNuGCutPCSceneDestroy(inst);
@@ -131,7 +143,7 @@ void instNuGCutPCSceneSetLooping(instNUGCUTPCSCENE_s *inst, bool looping)
 
 void instNuGCutPCSceneStart(instNUGCUTPCSCENE_s *inst)
 {
-    inst->time = NUGCUTPC_FIRST_FRAME;
+    inst->time = NUANIMPC_FIRST_FRAME;
     inst->running = true;
     inst->finished = false;
     update_systems(inst);
@@ -143,11 +155,11 @@ void instNuGCutPCSceneUpdate(instNUGCUTPCSCENE_s *inst, float frames)
     if (!inst->running) {
         return;
     }
-    float duration = inst->def->duration, span = duration - NUGCUTPC_FIRST_FRAME;
+    float duration = inst->def->duration, span = duration - NUANIMPC_FIRST_FRAME;
     inst->time += frames;
     if (inst->time > duration) {
         if (inst->looping && span > 0) {
-            inst->time = NUGCUTPC_FIRST_FRAME + fmodf(inst->time - NUGCUTPC_FIRST_FRAME, span);
+            inst->time = NUANIMPC_FIRST_FRAME + fmodf(inst->time - NUANIMPC_FIRST_FRAME, span);
         } else {
             inst->time = duration;
             inst->running = false;

@@ -1,0 +1,29 @@
+anim {
+	file fall
+	action 25
+	blend_in 12
+	except_levels space
+}
+anim {
+	file hop
+	action 44
+	blend_in 12
+	blend_out 12
+	except_levels space
+}
+anim {
+	file push
+	action 56
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file throw
+	action 82
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}

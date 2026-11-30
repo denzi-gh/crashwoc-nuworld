@@ -167,27 +167,39 @@ target_include_directories(nuworld_script PUBLIC src)
 if(NOT WIN32)
   target_link_libraries(nuworld_script PUBLIC m)
 endif()
+# What every PC file format shares (src/port/nucorepc): the container, the schema, the .TXT reader. Pure C.
+add_library(nuworld_nucorepc STATIC
+  src/port/nucorepc/arena.c
+  src/port/nucorepc/error.c
+  src/port/nucorepc/file.c
+  src/port/nucorepc/schema.c
+  src/port/nucorepc/txt.c)
+target_include_directories(nuworld_nucorepc PUBLIC src)
+target_compile_options(nuworld_nucorepc PRIVATE -Wall -Wextra)
+# The PC animation data (src/port/nuanimpc): curves and transforms, shared by the cutscenes and the animation clips.
+add_library(nuworld_nuanimpc STATIC
+  src/port/nuanimpc/actions.c
+  src/port/nuanimpc/bind.c
+  src/port/nuanimpc/clip.c
+  src/port/nuanimpc/curve.c
+  src/port/nuanimpc/pose.c
+  src/port/nuanimpc/transform.c)
+target_link_libraries(nuworld_nuanimpc PUBLIC nuworld_nucorepc)
+target_compile_options(nuworld_nuanimpc PRIVATE -Wall -Wextra)
+if(NOT WIN32)
+  target_link_libraries(nuworld_nuanimpc PUBLIC m)
+endif()
 # The PC cutscenes (src/port/gcutpc, docs/csp-spec.md): pure C, nothing of the decomp or of the PS2 cutscenes.
 add_library(nuworld_gcutpc STATIC
-  src/port/gcutpc/arena.c
   src/port/gcutpc/camera.c
   src/port/gcutpc/character.c
   src/port/gcutpc/config.c
-  src/port/gcutpc/curve.c
-  src/port/gcutpc/error.c
-  src/port/gcutpc/file.c
   src/port/gcutpc/locator.c
   src/port/gcutpc/movies.c
   src/port/gcutpc/rigid.c
-  src/port/gcutpc/scene.c
-  src/port/gcutpc/schema.c
-  src/port/gcutpc/transform.c
-  src/port/gcutpc/txt.c)
-target_include_directories(nuworld_gcutpc PUBLIC src)
+  src/port/gcutpc/scene.c)
+target_link_libraries(nuworld_gcutpc PUBLIC nuworld_nuanimpc)
 target_compile_options(nuworld_gcutpc PRIVATE -Wall -Wextra)
-if(NOT WIN32)
-  target_link_libraries(nuworld_gcutpc PUBLIC m)
-endif()
 add_library(nuworld_fonts STATIC)
 nw_embed(nuworld_fonts nw_font_regular ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/AtkinsonHyperlegible-Regular.ttf)
 nw_embed(nuworld_fonts nw_font_bold ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/AtkinsonHyperlegible-Bold.ttf)
@@ -369,6 +381,14 @@ if(NUWORLD_TESTS)
   target_link_libraries(nuworld_test_gcutpc PRIVATE nuworld_gcutpc)
   target_compile_options(nuworld_test_gcutpc PRIVATE -Wall -Wextra)
   add_test(NAME gcutpc COMMAND nuworld_test_gcutpc)
+  add_executable(nuworld_test_nuanimpc tests/c/test_nuanimpc.c)
+  target_link_libraries(nuworld_test_nuanimpc PRIVATE nuworld_nuanimpc)
+  target_compile_options(nuworld_test_nuanimpc PRIVATE -Wall -Wextra)
+  add_test(NAME nuanimpc COMMAND nuworld_test_nuanimpc)
+  add_executable(nuworld_test_nuanimpc_actions tests/c/test_nuanimpc_actions.c)
+  target_link_libraries(nuworld_test_nuanimpc_actions PRIVATE nuworld_nuanimpc)
+  target_compile_options(nuworld_test_nuanimpc_actions PRIVATE -Wall -Wextra)
+  add_test(NAME nuanimpc-actions COMMAND nuworld_test_nuanimpc_actions)
   add_executable(nuworld_test_gcutpc_txt tests/c/test_gcutpc_txt.c)
   target_link_libraries(nuworld_test_gcutpc_txt PRIVATE nuworld_gcutpc)
   target_compile_options(nuworld_test_gcutpc_txt PRIVATE -Wall -Wextra)

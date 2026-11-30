@@ -1,0 +1,17 @@
+anim {
+	file drive
+	action 58
+	speed 1.5
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file work
+	action 0
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}

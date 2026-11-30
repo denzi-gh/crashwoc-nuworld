@@ -1,0 +1,24 @@
+anim {
+	file crouch
+	action 3
+	blend_in 20
+	blend_out 20
+	cycle
+	except_levels space
+}
+anim {
+	file ski
+	action 58
+	blend_in 20
+	blend_out 20
+	cycle
+	except_levels space
+}
+anim {
+	file idle
+	action 34
+	blend_in 20
+	blend_out 20
+	cycle
+	except_levels space
+}

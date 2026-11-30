@@ -1,0 +1,147 @@
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}
+anim {
+	file swirl
+	action 34
+	speed 0.2
+	cycle
+	levels space
+}

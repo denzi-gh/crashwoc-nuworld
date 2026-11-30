@@ -1,0 +1,111 @@
+anim {
+	file fmrun
+	action 104
+	speed 2.4
+	blend_in 12
+	blend_out 12
+	cycle
+	levels fire_b
+}
+anim {
+	file gundown
+	action 109
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file gunfwd
+	action 107
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file gunlft
+	action 110
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file gunrgh
+	action 111
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file gunup
+	action 108
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file mchjump
+	action 99
+	blend_out 12
+	except_levels space
+}
+anim {
+	file mchsjump
+	action 100
+	blend_out 6
+	except_levels space
+}
+anim {
+	file mechidle
+	action 98
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file mechrun
+	action 104
+	speed 2
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels fire_b space
+}
+anim {
+	file mechwalk
+	action 113
+	speed 1.6
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file shootfwd
+	action 92
+	blend_out 12
+	except_levels space
+}
+anim {
+	file shootlft
+	action 95
+	blend_out 12
+	except_levels space
+}
+anim {
+	file shootrgh
+	action 96
+	blend_out 12
+	except_levels space
+}
+anim {
+	file shootup
+	action 93
+	blend_out 12
+	except_levels space
+}

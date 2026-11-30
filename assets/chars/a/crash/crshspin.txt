@@ -1,0 +1,10 @@
+anim {
+	file a\spin
+	action 70
+	except_levels space
+}
+anim {
+	file e\hangspin
+	action 71
+	except_levels space
+}

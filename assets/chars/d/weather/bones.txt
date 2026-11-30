@@ -1,0 +1,7 @@
+anim {
+	file eplode
+	action 14
+	blend_in 30
+	blend_out 30
+	except_levels space
+}

@@ -12,17 +12,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define NUGCUTPC_ERROR_SIZE 256
+#include "port/nuanimpc/nuanimpc.h"
+
+#define NUGCUTPC_ERROR_SIZE NUCOREPC_ERROR_SIZE
 #define NUGCUTPC_NO_CAMERA (-1)
 
-/* A 4x4 matrix by rows, as the game keeps one: rows 0-2 the local axes in the world, row 3 the position. */
-typedef struct NUGCUTPCMTX_s {
-    float m[16];
-} NUGCUTPCMTX_s;
-
-typedef struct NUGCUTPCERROR_s {
-    char text[NUGCUTPC_ERROR_SIZE];
-} NUGCUTPCERROR_s;
+/* The matrix and the error are the shared ones (NuAnimPC, NuCorePC) under the cutscenes' names. */
+typedef NUANIMPCMTX_s NUGCUTPCMTX_s;
+typedef NUCOREPCERROR_s NUGCUTPCERROR_s;
 
 typedef struct NUGCUTPCSCENE_s NUGCUTPCSCENE_s;         /* a loaded .CSP: read only */
 typedef struct instNUGCUTPCSCENE_s instNUGCUTPCSCENE_s; /* a definition being played */
@@ -65,7 +62,7 @@ typedef struct NUGCUTPCJOINTPOSE_s {
 typedef enum NuGCutPCParentKind {
     NUGCUTPC_PARENT_NONE, NUGCUTPC_PARENT_RIGID, NUGCUTPC_PARENT_CHARACTER
 } NuGCutPCParentKind;
-#define NUGCUTPC_NO_JOINT UINT32_MAX
+#define NUGCUTPC_NO_JOINT NUANIMPC_NO_JOINT
 
 typedef struct NUGCUTPCLOCATORPOSE_s {
     NUGCUTPCMTX_s local; /* before applying the effect pivot or attaching to a parent */
@@ -90,12 +87,7 @@ bool NuGCutPCFaceLayerWeight(const NUGCUTPCSCENE_s *scene, uint32_t character, u
                              float time, float *out);
 
 /* Model data in game space; parents precede children. Only the orientation's 3x3 is used. */
-typedef struct NUGCUTPCBONE_s {
-    uint32_t parent; /* NUGCUTPC_NO_JOINT for a root */
-    NUGCUTPCMTX_s bind_local, orientation;
-    bool has_pivot;
-    float pivot[3];
-} NUGCUTPCBONE_s;
+typedef NUANIMPCBONE_s NUGCUTPCBONE_s; /* parent: NUGCUTPC_NO_JOINT for a root */
 /* Caller-owned arrays of count entries. palette is model space and can be passed to NuGCutPCLocatorMatrix.
    scale_scratch holds inherited scale during this evaluation. */
 bool NuGCutPCCharacterPalette(const NUGCUTPCSCENE_s *scene, uint32_t character, float time,

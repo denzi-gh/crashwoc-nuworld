@@ -1,0 +1,14 @@
+anim {
+	file pickear
+	action 38
+	blend_in 12
+	blend_out 12
+	except_levels space
+}
+anim {
+	file wmpatrck
+	action 37
+	blend_in 12
+	blend_out 12
+	except_levels space
+}

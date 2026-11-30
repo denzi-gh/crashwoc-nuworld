@@ -1,0 +1,9 @@
+anim {
+	file swim
+	action 76
+	speed 2.4
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}

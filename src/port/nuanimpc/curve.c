@@ -1,0 +1,201 @@
+/* Curves (docs/csp-spec.md, CURV): the table of curves, the keys of each kind, and a curve's value at a time. Outside
+   its keys a curve holds the nearest one; two keys at one time are a jump. */
+#include <math.h>
+
+#include "port/nuanimpc/nuanimpc.h"
+
+#define BEZIER_STEPS 30 /* bisection steps for a Bézier segment's parameter: past a float's precision */
+
+typedef struct CurveRecord {
+    uint8_t kind;
+    float constant;
+    uint32_t first, count;
+} CurveRecord;
+
+static const NUCOREPCFIELD_s curve_fields[] = {
+    NUCOREPC_FIELD(CurveRecord, kind, NUCOREPC_U8, 1, 0),
+    NUCOREPC_FIELD(CurveRecord, constant, NUCOREPC_F32, 1, 0),
+    NUCOREPC_FIELD(CurveRecord, first, NUCOREPC_U32, 1, 0),
+    NUCOREPC_FIELD(CurveRecord, count, NUCOREPC_U32, 1, 0),
+};
+
+/* Every kind of key is read into NUANIMPCKEY_s; each table has the fields of its kind, the others stay 0. */
+#define KEY_FIELD(member) NUCOREPC_FIELD(NUANIMPCKEY_s, member, NUCOREPC_F32, 1, 0)
+static const NUCOREPCFIELD_s step_fields[] = { KEY_FIELD(t), KEY_FIELD(v) };
+static const NUCOREPCFIELD_s hermite_fields[] = { KEY_FIELD(t), KEY_FIELD(v), KEY_FIELD(slope) };
+static const NUCOREPCFIELD_s bezier_fields[] = {
+    KEY_FIELD(t), KEY_FIELD(v), KEY_FIELD(in_dt), KEY_FIELD(in_dv), KEY_FIELD(out_dt), KEY_FIELD(out_dv),
+};
+
+static const NUCOREPCRECORD_s curve_record = NUCOREPC_RECORD("curve", CurveRecord, curve_fields);
+static const NUCOREPCRECORD_s key_records[NUANIMPC_CURVE_KINDS] = {
+    [NUANIMPC_STEP] = NUCOREPC_RECORD("key_step", NUANIMPCKEY_s, step_fields),
+    [NUANIMPC_LINEAR] = NUCOREPC_RECORD("key_linear", NUANIMPCKEY_s, step_fields),
+    [NUANIMPC_HERMITE] = NUCOREPC_RECORD("key_hermite", NUANIMPCKEY_s, hermite_fields),
+    [NUANIMPC_BEZIER] = NUCOREPC_RECORD("key_bezier", NUANIMPCKEY_s, bezier_fields),
+};
+
+typedef struct KeyTables {
+    const NUANIMPCKEY_s *keys[NUANIMPC_CURVE_KINDS];
+    uint32_t count[NUANIMPC_CURVE_KINDS];
+} KeyTables;
+
+static bool read_keys(NUCOREPCFILE_s *file, KeyTables *tables)
+{
+    for (int kind = NUANIMPC_STEP; kind < NUANIMPC_CURVE_KINDS; kind++) {
+        void *keys;
+        if (!NuCorePCTableRead(file, "CURV", &key_records[kind], &keys, &tables->count[kind])) {
+            return false;
+        }
+        tables->keys[kind] = keys;
+    }
+    return true;
+}
+
+static bool check_keys(NUCOREPCFILE_s *file, uint32_t index, const NUANIMPCKEY_s *keys, uint32_t count)
+{
+    for (uint32_t k = 0; k < count; k++) {
+        if (!isfinite(keys[k].t)) {
+            return NuCorePCFail(file->error, "curve %u: key %u has no finite time", index, k);
+        }
+        if (k > 0 && keys[k].t < keys[k - 1].t) {
+            return NuCorePCFail(file->error, "curve %u: key %u comes before the key ahead of it", index, k);
+        }
+    }
+    return true;
+}
+
+static bool load_curve(NUCOREPCFILE_s *file, const KeyTables *tables, uint32_t index, const CurveRecord *rec,
+                       NUANIMPCCURVE_s *out)
+{
+    if (rec->kind >= NUANIMPC_CURVE_KINDS) {
+        return NuCorePCFail(file->error, "curve %u: kind %u unknown", index, rec->kind);
+    }
+    *out = (NUANIMPCCURVE_s){ .kind = (NuAnimPCCurveKind)rec->kind, .constant = rec->constant };
+    if (out->kind == NUANIMPC_CONSTANT) {
+        return true;
+    }
+    uint32_t available = tables->count[out->kind];
+    if (rec->count == 0 || rec->first > available || rec->count > available - rec->first) {
+        return NuCorePCFail(file->error, "curve %u: keys %u..%u not in its table of %u", index, rec->first,
+                            rec->first + rec->count, available);
+    }
+    out->keys = tables->keys[out->kind] + rec->first;
+    out->key_count = rec->count;
+    return check_keys(file, index, out->keys, out->key_count);
+}
+
+bool NuAnimPCCurvesLoad(NUCOREPCFILE_s *file, NUANIMPCSET_s *set)
+{
+    void *records;
+    uint32_t count;
+    KeyTables tables = { 0 };
+    if (!NuCorePCTableRead(file, "CURV", &curve_record, &records, &count) || !read_keys(file, &tables)) {
+        return false;
+    }
+    NUANIMPCCURVE_s *curves = NuCorePCArenaAlloc(file->arena, count, sizeof(*curves));
+    if (!curves && count) {
+        return NuCorePCFail(file->error, "out of memory");
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        if (!load_curve(file, &tables, i, (const CurveRecord *)records + i, &curves[i])) {
+            return false;
+        }
+    }
+    set->curves = curves;
+    set->curve_count = count;
+    return true;
+}
+
+bool NuAnimPCCurveRef(NUCOREPCFILE_s *file, const NUANIMPCSET_s *set, uint32_t ref, bool optional,
+                      const char *what, const NUANIMPCCURVE_s **out)
+{
+    *out = NULL;
+    if (ref == NUCOREPC_NONE && optional) {
+        return true;
+    }
+    if (ref >= set->curve_count) {
+        return NuCorePCFail(file->error, "%s: curve %u of %u", what, ref, set->curve_count);
+    }
+    *out = &set->curves[ref];
+    return true;
+}
+
+/* Values. */
+
+static float segment_linear(const NUANIMPCKEY_s *k0, const NUANIMPCKEY_s *k1, float time)
+{
+    return k0->v + (k1->v - k0->v) * (time - k0->t) / (k1->t - k0->t);
+}
+
+/* The cubic hermite with tangents slope * d, NuAnimCurve2CalcVal's formula. */
+static float segment_hermite(const NUANIMPCKEY_s *k0, const NUANIMPCKEY_s *k1, float time)
+{
+    float d = k1->t - k0->t;
+    float u = (time - k0->t) / d;
+    float a = k0->v - k1->v, b = k0->slope * d, c = k1->slope * d;
+    return ((u * (2 * a + b + c) - 3 * a - 2 * b - c) * u + b) * u + k0->v;
+}
+
+static float cubic(const float p[4], float s)
+{
+    float r = 1 - s;
+    return r * r * r * p[0] + 3 * r * r * s * p[1] + 3 * r * s * s * p[2] + s * s * s * p[3];
+}
+
+/* The Bézier through k0, its out handle, k1's in handle and k1, at the parameter that gives this time. */
+static float segment_bezier(const NUANIMPCKEY_s *k0, const NUANIMPCKEY_s *k1, float time)
+{
+    const float xs[4] = { k0->t, k0->t + k0->out_dt, k1->t + k1->in_dt, k1->t };
+    const float ys[4] = { k0->v, k0->v + k0->out_dv, k1->v + k1->in_dv, k1->v };
+    float lo = 0, hi = 1;
+    for (int i = 0; i < BEZIER_STEPS; i++) {
+        float mid = (lo + hi) / 2;
+        if (cubic(xs, mid) < time) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    return cubic(ys, (lo + hi) / 2);
+}
+
+/* The last key at or before the time; the caller has checked that the first one is. */
+static uint32_t key_at(const NUANIMPCCURVE_s *curve, float time)
+{
+    uint32_t lo = 0, hi = curve->key_count; /* the answer is in [lo, hi) */
+    while (hi - lo > 1) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        if (curve->keys[mid].t <= time) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
+float NuAnimPCCurveEval(const NUANIMPCCURVE_s *curve, float time)
+{
+    if (curve->kind == NUANIMPC_CONSTANT) {
+        return curve->constant;
+    }
+    const NUANIMPCKEY_s *keys = curve->keys;
+    if (time < keys[0].t) {
+        return keys[0].v;
+    }
+    uint32_t i = key_at(curve, time);
+    if (i + 1 >= curve->key_count) {
+        return keys[curve->key_count - 1].v;
+    }
+    switch (curve->kind) {
+    case NUANIMPC_LINEAR:
+        return segment_linear(&keys[i], &keys[i + 1], time);
+    case NUANIMPC_HERMITE:
+        return segment_hermite(&keys[i], &keys[i + 1], time);
+    case NUANIMPC_BEZIER:
+        return segment_bezier(&keys[i], &keys[i + 1], time);
+    default:
+        return keys[i].v; /* step */
+    }
+}

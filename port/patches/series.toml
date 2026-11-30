@@ -56,3 +56,7 @@ reason = "No time-tunnel LOADING screen before a cutscene: BGLoadCutMovie keeps 
 [[concern]]
 name = "99-relic-spin"
 reason = "The new time trial record's relic turns on the results like the pause panel's, and the glow behind a turning relic widens and narrows with it, with [game] relic_spin (NW_RELIC_SPIN, NW_RELIC_GLOW)."
+
+[[concern]]
+name = "99-anim-txt"
+reason = "A character's animation table from the .TXT beside its model (docs/anp-spec.md): LoadCharacterModels asks the port for it."

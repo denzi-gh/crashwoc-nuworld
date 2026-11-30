@@ -1,0 +1,49 @@
+anim {
+	file pfdizzy
+	action 115
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file pfidle
+	action 34
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file pfshake
+	action 60
+	speed 1.6
+	blend_in 12
+	blend_out 12
+	except_levels space
+}
+anim {
+	file pfspin
+	action 70
+	blend_in 12
+	blend_out 12
+	except_levels space
+}
+anim {
+	file pfturn
+	action 87
+	speed 4
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file pfwalk
+	action 116
+	speed 1.6
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}

@@ -1,0 +1,32 @@
+anim {
+	file attack
+	action 0
+	speed 1.3
+	blend_in 6
+	blend_out 6
+	except_levels space
+}
+anim {
+	file idle
+	action 34
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}
+anim {
+	file leftstep
+	action 50
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}
+anim {
+	file rghtstep
+	action 57
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}

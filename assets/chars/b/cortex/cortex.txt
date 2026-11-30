@@ -1,0 +1,238 @@
+anim {
+	file a\arsespin
+	action 70
+	blend_in 12
+	blend_out 12
+	levels space_b
+}
+anim {
+	file a\contidle
+	action 34
+	blend_in 30
+	blend_out 12
+	cycle
+	levels chamber
+}
+anim {
+	file a\continue
+	action 115
+	blend_in 12
+	blend_out 12
+	levels chamber
+}
+anim {
+	file a\contno
+	action 14
+	blend_in 12
+	blend_out 30
+	levels chamber
+}
+anim {
+	file a\contyes
+	action 15
+	blend_in 12
+	blend_out 30
+	levels chamber
+}
+anim {
+	file a\hubtaunt
+	action 34
+	blend_in 12
+	blend_out 12
+	cycle
+	levels hub
+}
+anim {
+	file a\idle
+	action 34
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space_b hub chamber space
+}
+anim {
+	file a\takepnch
+	action 73
+	blend_in 12
+	levels space_b
+}
+anim {
+	file a\uscor015
+	action 35
+	blend_in 12
+	blend_out 30
+	levels chamber
+}
+anim {
+	file a\uscor016
+	action 36
+	blend_in 12
+	blend_out 30
+	levels chamber
+}
+anim {
+	file a\uscor017
+	action 37
+	blend_in 12
+	blend_out 30
+	levels chamber
+}
+anim {
+	file a\uscor018
+	action 38
+	blend_in 12
+	blend_out 30
+	levels chamber
+}
+anim {
+	file a\uscor019
+	action 39
+	blend_in 12
+	blend_out 30
+	levels chamber
+}
+anim {
+	file b\console
+	action 34
+	blend_in 12
+	blend_out 12
+	cycle
+	levels space_b
+}
+anim {
+	file b\floater
+	action 28
+	blend_in 12
+	blend_out 12
+	levels space_b
+}
+anim {
+	file b\hubin
+	action 12
+	blend_in 12
+	except_levels space
+}
+anim {
+	file b\hubout
+	action 13
+	blend_out 12
+	except_levels space
+}
+anim {
+	file b\uscor45
+	action 6
+	blend_in 12
+	blend_out 12
+	except_levels space
+}
+anim {
+	file b\uscor46
+	action 7
+	blend_in 12
+	blend_out 12
+	except_levels space
+}
+anim {
+	file b\uscor47
+	action 8
+	blend_in 12
+	blend_out 12
+	except_levels space
+}
+anim {
+	file b\uscor49
+	action 9
+	blend_in 12
+	blend_out 12
+	except_levels space
+}
+anim {
+	file b\uscor50
+	action 10
+	blend_in 12
+	blend_out 12
+	except_levels space
+}
+anim {
+	file b\uscor51
+	action 11
+	blend_in 12
+	blend_out 12
+	except_levels space
+}
+anim {
+	file b\uscor56
+	action 6
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file b\hubin
+	action 12
+	blend_in 12
+	levels space
+}
+anim {
+	file b\hubout
+	action 13
+	blend_out 12
+	levels space
+}
+anim {
+	file b\uscor44
+	action 6
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file b\hubin
+	action 12
+	blend_in 12
+	levels space
+}
+anim {
+	file b\hubout
+	action 13
+	blend_out 12
+	levels space
+}
+anim {
+	file b\uscor54
+	action 6
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file b\hubin
+	action 12
+	blend_in 12
+	levels space
+}
+anim {
+	file b\hubout
+	action 13
+	blend_out 12
+	levels space
+}
+anim {
+	file b\uscor52
+	action 6
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file b\hubin
+	action 12
+	blend_in 12
+	levels space
+}
+anim {
+	file b\hubout
+	action 13
+	blend_out 12
+	levels space
+}

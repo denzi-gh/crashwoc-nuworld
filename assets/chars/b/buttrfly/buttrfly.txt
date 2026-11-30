@@ -1,0 +1,16 @@
+anim {
+	file fly
+	action 29
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file idle
+	action 34
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}

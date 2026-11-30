@@ -1,0 +1,46 @@
+anim {
+	file snwdie
+	action 89
+	blend_in 12
+	blend_out 12
+	except_levels space
+}
+anim {
+	file snwidle
+	action 104
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file snwjump
+	action 99
+	blend_in 12
+	blend_out 12
+	except_levels space
+}
+anim {
+	file snwleft
+	action 101
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file snwrght
+	action 103
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file snwspdup
+	action 106
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}

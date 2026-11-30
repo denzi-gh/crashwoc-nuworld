@@ -1,0 +1,5 @@
+anim {
+	file explode
+	action 24
+	except_levels space
+}

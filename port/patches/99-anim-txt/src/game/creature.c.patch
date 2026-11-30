@@ -1,0 +1,24 @@
+--- a/src/game/creature.c
++++ b/src/game/creature.c
+@@ -2223,6 +2223,10 @@ struct nuanimdata_s *InstAnimDataLoad(char *name);
+                        : (a) + 1 == WeatherCrunchAnim + 5 ? WeatherBossBangAnim                      \
+                                                           : (a) + 1)
+ 
++#ifdef NW_HOST
++struct animlist *nw_animpc_table(int character, const char *folder, const char *level_path, struct animlist *table);
++#endif
++
+ void LoadCharacterModels(void)
+ {
+     s32 i;
+@@ -2330,6 +2334,10 @@ void LoadCharacterModels(void)
+                         }
+                     }
+                 }
++#ifdef NW_HOST
++                /* A character with a .TXT beside its model takes its animation table from it. */
++                anim = nw_animpc_table(character, charsdat_filename, LDATA->path, anim);
++#endif
+                 while ((anim != 0) && (anim->file != 0) &&
+                        (anim->action >= 0) && (anim->action < 0x76)) {
+                     if (anim->levbits & LBIT) {

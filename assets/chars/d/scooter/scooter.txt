@@ -1,0 +1,28 @@
+anim {
+	file die
+	action 89
+	blend_out 6
+	except_levels space
+}
+anim {
+	file hop
+	action 99
+	blend_out 6
+	except_levels space
+}
+anim {
+	file ride
+	action 104
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file sprint
+	action 106
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}

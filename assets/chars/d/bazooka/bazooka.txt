@@ -1,0 +1,23 @@
+anim {
+	file bzidle
+	action 78
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file bzshoot
+	action 79
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file bzshufle
+	action 80
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}

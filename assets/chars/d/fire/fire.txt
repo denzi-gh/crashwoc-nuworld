@@ -1,0 +1,63 @@
+anim {
+	file run
+	action 58
+	speed 1.4
+	blend_in 30
+	blend_out 30
+	cycle
+	except_levels space
+}
+anim {
+	file run
+	action 59
+	speed 1.4
+	blend_in 30
+	blend_out 30
+	except_levels space
+}
+anim {
+	file throw
+	action 27
+	speed 1.4
+	blend_in 30
+	blend_out 30
+	except_levels space
+}
+anim {
+	file throw
+	action 29
+	speed 1.4
+	blend_in 30
+	blend_out 30
+	cycle
+	except_levels space
+}
+anim {
+	file tired
+	action 34
+	blend_in 30
+	blend_out 30
+	cycle
+	except_levels space
+}
+anim {
+	file tired
+	action 35
+	blend_in 30
+	blend_out 30
+	except_levels space
+}
+anim {
+	file turnto
+	action 70
+	blend_in 30
+	blend_out 30
+	except_levels space
+}
+anim {
+	file turnaway
+	action 71
+	blend_in 30
+	blend_out 30
+	except_levels space
+}

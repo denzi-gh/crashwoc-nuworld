@@ -1,0 +1,5 @@
+anim {
+	file clddeath
+	action 15
+	except_levels space
+}

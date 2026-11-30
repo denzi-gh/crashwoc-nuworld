@@ -1,0 +1,7 @@
+anim {
+	file jump
+	action 44
+	blend_in 12
+	blend_out 12
+	except_levels space
+}

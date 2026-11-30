@@ -125,7 +125,7 @@ typedef struct NUGCUTPCCONFIG_s {
     const char *next_cut_scene;
     NuGCutPCOnEnd on_end;
 
-    struct NUGCUTPCARENA_s *arena; /* where all of the above lives */
+    struct NUCOREPCARENA_s *arena; /* where all of the above lives */
 } NUGCUTPCCONFIG_s;
 
 /* A .TXT's text (size bytes, not kept); where names the file in an error ("STATION.TXT:12: ..."). */
@@ -141,7 +141,7 @@ typedef struct NUGCUTPCMOVIE_s {
 typedef struct NUGCUTPCMOVIES_s {
     const NUGCUTPCMOVIE_s *movies;
     uint32_t count;
-    struct NUGCUTPCARENA_s *arena;
+    struct NUCOREPCARENA_s *arena;
 } NUGCUTPCMOVIES_s;
 
 NUGCUTPCMOVIES_s *NuGCutPCMoviesRead(const char *text, size_t size, const char *where, NUGCUTPCERROR_s *error);

@@ -39,6 +39,7 @@
 #include "gfx/view.h"
 #include "platform/audio.h"
 #include "platform/input.h"
+#include "port/animpc.h"
 #include "port/capture.h"
 #include "port/cutstart.h"
 #include "port/disc.h"
@@ -736,6 +737,7 @@ static void nw_print_stub_hits(const char *mode, NwGameState state)
     unsigned stubs = nw_stub_report(stdout, &probes);
     printf("%s: %u stubs and %u near-match functions hit; the game thread %s\n", mode, stubs, probes,
            nw_game_state_name(state));
+    nw_animpc_log_report(); /* a run with NUWORLD_ANIMPC: what the animation clips answered or how they compared */
 }
 
 static int nw_boot_check(const char *data_dir, int vblanks, int loads, NwClockMode mode, bool hardware_speed)

@@ -1,0 +1,871 @@
+anim {
+	file f\fall
+	action 25
+	blend_in 12
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file a\bodyslam
+	action 65
+	blend_in 6
+	blend_out 6
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file a\crawl
+	action 2
+	blend_in 12
+	blend_out 6
+	cycle
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file a\crchdwn
+	action 3
+	speed 1.6
+	blend_in 6
+	blend_out 6
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file a\crchidle
+	action 4
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file a\crchstnd
+	action 5
+	speed 1.6
+	blend_in 6
+	blend_out 6
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file a\land
+	action 48
+	blend_out 6
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file a\run
+	action 58
+	speed 1.3
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file a\runjump
+	action 68
+	blend_in 6
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file a\slidattk
+	action 67
+	blend_in 6
+	blend_out 6
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file a\sprint
+	action 72
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file a\starjump
+	action 45
+	blend_in 6
+	blend_out 6
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file a\tiptoe
+	action 83
+	speed 1.6
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file a\walk
+	action 116
+	speed 1.2
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file b\angelbsc
+	action 29
+	blend_in 6
+	blend_out 6
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b water_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file b\die
+	action 14
+	blend_in 6
+	blend_out 6
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file b\hngabout
+	action 32
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file b\hngpulup
+	action 54
+	speed 1.2
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file b\hngwalk
+	action 77
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file b\idle
+	action 34
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file b\itch
+	action 35
+	blend_in 12
+	blend_out 12
+	idle
+	except_levels cold_a avalanch snow jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file b\jump
+	action 44
+	blend_out 12
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file b\sbdyslam
+	action 75
+	blend_in 6
+	blend_out 6
+	joints_only
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file b\scratch
+	action 36
+	blend_in 12
+	blend_out 12
+	idle
+	except_levels cold_a avalanch snow jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file b\sigh
+	action 61
+	blend_in 12
+	blend_out 12
+	except_levels cold_a avalanch snow jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file b\splatup
+	action 31
+	blend_out 6
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file b\wade
+	action 114
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file b\wumpatrk
+	action 37
+	blend_in 12
+	blend_out 12
+	idle
+	except_levels cold_a avalanch snow jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file c\coldfing
+	action 41
+	blend_in 12
+	blend_out 12
+	cycle
+	idle
+	levels avalanch snow
+}
+anim {
+	file c\cptrdown
+	action 90
+	blend_in 12
+	blend_out 12
+	cycle
+	levels fire_r
+}
+anim {
+	file c\cptridle
+	action 98
+	blend_in 12
+	blend_out 12
+	cycle
+	levels fire_r
+}
+anim {
+	file c\cptrleft
+	action 101
+	blend_in 12
+	blend_out 12
+	cycle
+	levels fire_r
+}
+anim {
+	file c\cptrrght
+	action 103
+	blend_in 12
+	blend_out 12
+	cycle
+	levels fire_r
+}
+anim {
+	file c\cptrup
+	action 112
+	blend_in 12
+	blend_out 12
+	cycle
+	levels fire_r
+}
+anim {
+	file c\iceskid
+	action 64
+	speed 1.2
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file c\iceslide
+	action 63
+	speed 1.2
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file c\mechrun
+	action 104
+	speed 2
+	blend_in 6
+	blend_out 6
+	cycle
+	levels droid ballsof
+}
+anim {
+	file c\mechwalk
+	action 113
+	speed 1.6
+	blend_in 6
+	blend_out 6
+	cycle
+	levels droid fire_b ballsof
+}
+anim {
+	file c\shiver
+	action 40
+	speed 1.6
+	blend_in 12
+	blend_out 12
+	cycle
+	idle
+	levels avalanch snow
+}
+anim {
+	file d\bloondth
+	action 15
+	blend_in 6
+	blend_out 6
+	except_levels cold_a avalanch snow jungle_a farm castle_a fire_fly earth_b weath_b space_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file d\clddeath
+	action 15
+	speed 0.7
+	levels avalanch snow space_b
+}
+anim {
+	file d\cptrspin
+	action 105
+	cycle
+	levels fire_r
+}
+anim {
+	file d\dive
+	action 117
+	blend_in 6
+	blend_out 6
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b fire_b water_b weath_b space_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file d\drown
+	action 23
+	blend_in 30
+	blend_out 30
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file d\kartdrv
+	action 104
+	speed 2
+	blend_in 12
+	blend_out 12
+	cycle
+	speed_by_distance
+	levels western
+}
+anim {
+	file d\mchjump
+	action 99
+	speed 1.5
+	blend_out 12
+	levels droid fire_b ballsof
+}
+anim {
+	file d\mchsjump
+	action 100
+	blend_out 12
+	levels droid fire_b ballsof
+}
+anim {
+	file d\mechidle
+	action 98
+	blend_in 12
+	blend_out 12
+	cycle
+	levels droid fire_b ballsof
+}
+anim {
+	file d\subidle
+	action 98
+	blend_in 6
+	blend_out 6
+	cycle
+	levels water coral seashell
+}
+anim {
+	file e\bzidle
+	action 78
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file e\bzshoot
+	action 79
+	blend_out 6
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file e\bzshufle
+	action 80
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file e\frzldzl
+	action 18
+	blend_in 6
+	blend_out 6
+	except_levels cold_a avalanch coral snow jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls seashell airship space disco
+}
+anim {
+	file e\gayjump
+	action 46
+	blend_in 6
+	blend_out 6
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file e\kartjump
+	action 99
+	blend_in 12
+	blend_out 12
+	levels western
+}
+anim {
+	file e\pickear
+	action 38
+	blend_in 12
+	blend_out 12
+	idle
+	except_levels cold_a avalanch snow jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file e\stubbs
+	action 16
+	blend_in 12
+	blend_out 12
+	levels western
+}
+anim {
+	file e\taunt
+	action 39
+	blend_in 12
+	blend_out 12
+	idle
+	except_levels cold_a avalanch snow jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file e\teeter
+	action 81
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels cold_a jungle_a farm castle_a fire_fly earth_b weath_b west_b cold_b s_balls airship space disco
+}
+anim {
+	file e\tubdie
+	action 89
+	blend_in 12
+	blend_out 12
+	levels earth
+}
+anim {
+	file e\tubidle
+	action 104
+	blend_in 12
+	blend_out 12
+	cycle
+	levels earth
+}
+anim {
+	file e\tubleft
+	action 101
+	blend_in 12
+	blend_out 12
+	cycle
+	levels earth
+}
+anim {
+	file e\tubright
+	action 103
+	blend_in 12
+	blend_out 12
+	cycle
+	levels earth
+}
+anim {
+	file f\cuttop
+	action 16
+	blend_in 6
+	blend_out 6
+	levels castle castle_c
+}
+anim {
+	file f\gotgem
+	action 86
+	blend_in 12
+	levels hub
+}
+anim {
+	file f\jpdeath
+	action 89
+	blend_in 12
+	blend_out 12
+	levels west_a jungle
+}
+anim {
+	file f\jpdrive
+	action 104
+	blend_in 12
+	blend_out 12
+	cycle
+	levels west_a jungle
+}
+anim {
+	file f\jpleft
+	action 101
+	blend_in 12
+	blend_out 12
+	cycle
+	levels west_a jungle
+}
+anim {
+	file f\jpntrdth
+	action 91
+	blend_in 12
+	blend_out 12
+	levels west_a jungle
+}
+anim {
+	file f\jpright
+	action 103
+	blend_in 12
+	blend_out 12
+	cycle
+	levels west_a jungle
+}
+anim {
+	file f\nogem
+	action 85
+	blend_in 12
+	levels hub
+}
+anim {
+	file f\runll
+	action 50
+	speed 1.3
+	blend_in 12
+	blend_out 12
+	cycle
+	levels castle_c ballsof
+}
+anim {
+	file f\runlr
+	action 57
+	speed 1.3
+	blend_in 12
+	blend_out 12
+	cycle
+	levels castle_c ballsof
+}
+anim {
+	file f\splat
+	action 17
+	blend_in 6
+	blend_out 6
+	levels castle
+}
+anim {
+	file g\fmrun
+	action 104
+	speed 2.4
+	blend_in 12
+	blend_out 12
+	cycle
+	speed_by_distance
+	levels fire_b
+}
+anim {
+	file g\freeze
+	action 30
+	levels space_b
+}
+anim {
+	file g\gundown
+	action 109
+	blend_in 12
+	blend_out 12
+	cycle
+	levels droid fire_b ballsof
+}
+anim {
+	file g\gunfwd
+	action 107
+	blend_in 12
+	blend_out 12
+	cycle
+	levels droid fire_b ballsof
+}
+anim {
+	file g\gunlft
+	action 110
+	blend_in 12
+	blend_out 12
+	cycle
+	levels droid fire_b ballsof
+}
+anim {
+	file g\gunrgh
+	action 111
+	blend_in 12
+	blend_out 12
+	cycle
+	levels droid fire_b ballsof
+}
+anim {
+	file g\gunup
+	action 108
+	blend_in 12
+	blend_out 12
+	cycle
+	levels droid fire_b ballsof
+}
+anim {
+	file g\jpstill
+	action 98
+	blend_in 12
+	blend_out 12
+	cycle
+	levels west_a jungle
+}
+anim {
+	file g\shootfwd
+	action 92
+	blend_out 12
+	levels droid fire_b ballsof
+}
+anim {
+	file g\shootlft
+	action 95
+	blend_out 12
+	levels droid fire_b ballsof
+}
+anim {
+	file g\shootrgh
+	action 96
+	blend_out 12
+	levels droid fire_b ballsof
+}
+anim {
+	file g\shootup
+	action 93
+	blend_out 12
+	levels droid fire_b ballsof
+}
+anim {
+	file c\gldridle
+	action 98
+	blend_in 6
+	blend_out 30
+	cycle
+	levels farm weath_b airship
+}
+anim {
+	file c\gldrleft
+	action 101
+	blend_in 6
+	blend_out 30
+	cycle
+	levels farm weath_b airship
+}
+anim {
+	file c\gldrrght
+	action 103
+	blend_in 6
+	blend_out 30
+	cycle
+	levels farm weath_b airship
+}
+anim {
+	file h\gldrvict
+	action 117
+	blend_in 30
+	blend_out 60
+	cycle
+	levels farm weath_b airship
+}
+anim {
+	file d\mosqdrve
+	action 98
+	blend_in 20
+	blend_out 20
+	cycle
+	levels fire_fly
+}
+anim {
+	file g\mosqvict
+	action 117
+	blend_in 20
+	blend_out 20
+	cycle
+	levels fire_fly
+}
+anim {
+	file a\walk
+	action 113
+	speed 5
+	blend_in 12
+	blend_out 12
+	cycle
+	speed_by_distance
+	joints_only
+	levels cold_a jungle_a castle_a earth_b s_balls
+}
+anim {
+	file b\idle
+	action 34
+	blend_in 12
+	blend_out 12
+	cycle
+	levels cold_a jungle_a castle_a earth_b s_balls
+}
+anim {
+	file b\itch
+	action 35
+	blend_in 12
+	blend_out 12
+	idle
+	levels jungle_a castle_a earth_b s_balls
+}
+anim {
+	file b\scratch
+	action 36
+	blend_in 12
+	blend_out 12
+	idle
+	levels jungle_a castle_a earth_b s_balls
+}
+anim {
+	file b\sigh
+	action 61
+	blend_in 12
+	blend_out 12
+	levels jungle_a castle_a earth_b s_balls
+}
+anim {
+	file c\atlasrun
+	action 104
+	blend_in 12
+	blend_out 12
+	cycle
+	speed_by_distance
+	levels cold_a jungle_a castle_a earth_b s_balls
+}
+anim {
+	file c\coldfing
+	action 41
+	blend_in 12
+	blend_out 12
+	cycle
+	idle
+	levels cold_a
+}
+anim {
+	file c\shiver
+	action 40
+	speed 1.6
+	blend_in 12
+	blend_out 12
+	cycle
+	idle
+	levels cold_a
+}
+anim {
+	file d\atlsfall
+	action 89
+	speed 0.7
+	blend_in 12
+	blend_out 12
+	levels cold_a jungle_a castle_a earth_b s_balls
+}
+anim {
+	file e\taunt
+	action 39
+	blend_in 12
+	blend_out 12
+	idle
+	levels jungle_a castle_a earth_b s_balls
+}
+anim {
+	file c\cptrdown
+	action 90
+	blend_in 12
+	blend_out 12
+	cycle
+	levels cold_b
+}
+anim {
+	file c\cptridle
+	action 98
+	blend_in 12
+	blend_out 12
+	cycle
+	levels cold_b
+}
+anim {
+	file c\cptrleft
+	action 101
+	blend_in 12
+	blend_out 12
+	cycle
+	levels cold_b
+}
+anim {
+	file c\cptrrght
+	action 103
+	blend_in 12
+	blend_out 12
+	cycle
+	levels cold_b
+}
+anim {
+	file c\cptrup
+	action 112
+	blend_in 12
+	blend_out 12
+	cycle
+	levels cold_b
+}
+anim {
+	file d\cptrspin
+	action 105
+	speed 2
+	levels cold_b
+}
+anim {
+	file e\tubdie
+	action 89
+	blend_in 12
+	blend_out 12
+	levels west_b
+}
+anim {
+	file e\tubidle
+	action 104
+	blend_in 12
+	blend_out 12
+	cycle
+	levels west_b
+}
+anim {
+	file e\tubleft
+	action 101
+	blend_in 12
+	blend_out 12
+	cycle
+	levels west_b
+}
+anim {
+	file e\tubright
+	action 103
+	blend_in 12
+	blend_out 12
+	cycle
+	levels west_b
+}
+anim {
+	file g\boogie
+	action 34
+	speed 0.8
+	cycle
+	levels disco
+}

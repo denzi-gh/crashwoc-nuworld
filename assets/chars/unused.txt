@@ -1,0 +1,13 @@
+; Entries of the game's animation tables (game/creature.c) that the game never loads, for information.
+; They are in no character's .txt. Nothing reads this file.
+; a\crash\c\gldridle   action 98   CRASH BANDICOOT: loaded in no level
+; a\crash\c\gldrleft   action 101   CRASH BANDICOOT: loaded in no level
+; a\crash\c\gldrrght   action 103   CRASH BANDICOOT: loaded in no level
+; a\crash\d\mosqdrve   action 98   CRASH BANDICOOT: loaded in no level
+; a\coco\a\dropship   action 98   COCO BANDICOOT: loaded in no level
+; a\blob\blob   action 116   BLUE SEA BLOB: no file on the disc
+; a\blob\blob   action 116   GREEN SEA BLOB: no file on the disc
+; a\blob\blob   action 116   PURPLE SEA BLOB: no file on the disc
+; a\blob\blob   action 116   RED SEA BLOB: no file on the disc
+; b\penguin\hop   action 33   PENGUIN F: loaded in no level
+; b\zoffa\noise   action 29   ZOFFA: no file on the disc

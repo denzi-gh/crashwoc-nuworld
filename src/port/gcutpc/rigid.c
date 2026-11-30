@@ -15,41 +15,41 @@ typedef struct RigidRecord {
     uint32_t visibility;
 } RigidRecord;
 
-static const NUGCUTPCFIELD_s rigid_fields[] = {
-    NUGCUTPC_FIELD(RigidRecord, name, NUGCUTPC_STR, 1, 0),
-    NUGCUTPC_FIELD(RigidRecord, scene, NUGCUTPC_STR, 1, 0),
-    NUGCUTPC_FIELD(RigidRecord, flags, NUGCUTPC_U8, 1, 0),
-    NUGCUTPC_FIELD(RigidRecord, matrix, NUGCUTPC_F32, 16, 0),
-    NUGCUTPC_FIELD(RigidRecord, transform, NUGCUTPC_REF, 1, 0),
-    NUGCUTPC_FIELD(RigidRecord, visibility, NUGCUTPC_REF, 1, 0),
+static const NUCOREPCFIELD_s rigid_fields[] = {
+    NUCOREPC_FIELD(RigidRecord, name, NUCOREPC_STR, 1, 0),
+    NUCOREPC_FIELD(RigidRecord, scene, NUCOREPC_STR, 1, 0),
+    NUCOREPC_FIELD(RigidRecord, flags, NUCOREPC_U8, 1, 0),
+    NUCOREPC_FIELD(RigidRecord, matrix, NUCOREPC_F32, 16, 0),
+    NUCOREPC_FIELD(RigidRecord, transform, NUCOREPC_REF, 1, 0),
+    NUCOREPC_FIELD(RigidRecord, visibility, NUCOREPC_REF, 1, 0),
 };
-static const NUGCUTPCRECORD_s rigid_record = NUGCUTPC_RECORD("rigid", RigidRecord, rigid_fields);
+static const NUCOREPCRECORD_s rigid_record = NUCOREPC_RECORD("rigid", RigidRecord, rigid_fields);
 
-static bool load_rigid(NUGCUTPCFILE_s *file, const NUGCUTPCSCENE_s *scene, const RigidRecord *rec,
+static bool load_rigid(NUCOREPCFILE_s *file, const NUGCUTPCSCENE_s *scene, const RigidRecord *rec,
                        NUGCUTPCRIGID_s *out)
 {
     *out = (NUGCUTPCRIGID_s){ .name = rec->name, .scene = rec->scene, .flags = rec->flags };
     memcpy(out->matrix.m, rec->matrix, sizeof(out->matrix.m));
-    if (!NuGCutPCTransformRef(file, scene, rec->transform, NUGCUTPC_RIGID, "a rigid", &out->transform) ||
-        !NuGCutPCCurveRef(file, scene, rec->visibility, true, "a rigid's visibility", &out->visibility)) {
+    if (!NuAnimPCTransformRef(file, &scene->anim, rec->transform, NUANIMPC_RIGID, "a rigid", &out->transform) ||
+        !NuAnimPCCurveRef(file, &scene->anim, rec->visibility, true, "a rigid's visibility", &out->visibility)) {
         return false;
     }
-    if (out->visibility && out->visibility->kind != NUGCUTPC_STEP) {
-        return NuGCutPCFail(file->error, "rigid %s: its visibility is not a step curve", rec->name ? rec->name : "");
+    if (out->visibility && out->visibility->kind != NUANIMPC_STEP) {
+        return NuCorePCFail(file->error, "rigid %s: its visibility is not a step curve", rec->name ? rec->name : "");
     }
     return true;
 }
 
-bool NuGCutPCRigidSysLoad(NUGCUTPCFILE_s *file, NUGCUTPCSCENE_s *scene)
+bool NuGCutPCRigidSysLoad(NUCOREPCFILE_s *file, NUGCUTPCSCENE_s *scene)
 {
     void *records;
     uint32_t count;
-    if (!NuGCutPCTableRead(file, "RIGS", &rigid_record, &records, &count)) {
+    if (!NuCorePCTableRead(file, "RIGS", &rigid_record, &records, &count)) {
         return false;
     }
-    NUGCUTPCRIGID_s *rigids = NuGCutPCArenaAlloc(file->arena, count, sizeof(*rigids));
+    NUGCUTPCRIGID_s *rigids = NuCorePCArenaAlloc(file->arena, count, sizeof(*rigids));
     if (!rigids && count) {
-        return NuGCutPCFail(file->error, "out of memory");
+        return NuCorePCFail(file->error, "out of memory");
     }
     for (uint32_t i = 0; i < count; i++) {
         if (!load_rigid(file, scene, (const RigidRecord *)records + i, &rigids[i])) {
@@ -79,7 +79,7 @@ bool NuGCutPCRigidVisible(const NUGCUTPCSCENE_s *scene, uint32_t rigid, float ti
     if (!r->visibility) {
         return (r->flags & RIGID_VISIBLE) != 0;
     }
-    return NuGCutPCCurveEval(r->visibility, time) != 0;
+    return NuAnimPCCurveEval(r->visibility, time) != 0;
 }
 
 void NuGCutPCRigidMatrix(const NUGCUTPCSCENE_s *scene, uint32_t rigid, float time, NUGCUTPCMTX_s *out)
@@ -89,7 +89,7 @@ void NuGCutPCRigidMatrix(const NUGCUTPCSCENE_s *scene, uint32_t rigid, float tim
         *out = r->matrix;
         return;
     }
-    NuGCutPCTransformMatrix(r->transform, time, out);
+    NuAnimPCTransformMatrix(r->transform, time, out);
     for (int i = 12; i < 15; i++) {
         out->m[i] += r->matrix.m[i];
     }

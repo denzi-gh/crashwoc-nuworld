@@ -1,0 +1,25 @@
+anim {
+	file hubin
+	action 12
+	blend_in 12
+	except_levels space
+}
+anim {
+	file hubout
+	action 13
+	blend_out 12
+	except_levels space
+}
+anim {
+	file usuka17
+	action 6
+	blend_out 12
+	except_levels space
+}
+anim {
+	file usuka18
+	action 7
+	blend_in 12
+	blend_out 12
+	except_levels space
+}

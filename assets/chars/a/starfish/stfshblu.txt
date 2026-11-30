@@ -1,0 +1,32 @@
+anim {
+	file idle
+	action 34
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file plopdown
+	action 65
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file strfshhp
+	action 116
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file walk
+	action 116
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}

@@ -1,0 +1,43 @@
+anim {
+	file idle
+	action 34
+	blend_in 30
+	blend_out 30
+	cycle
+	except_levels space
+}
+anim {
+	file chstatck
+	action 0
+	blend_in 30
+	blend_out 30
+	except_levels space
+}
+anim {
+	file eyeattck
+	action 27
+	blend_in 30
+	blend_out 30
+	except_levels space
+}
+anim {
+	file lftattck
+	action 50
+	blend_in 30
+	blend_out 30
+	except_levels space
+}
+anim {
+	file rghtatck
+	action 57
+	blend_in 30
+	blend_out 30
+	except_levels space
+}
+anim {
+	file eplode
+	action 14
+	blend_in 30
+	blend_out 30
+	except_levels space
+}

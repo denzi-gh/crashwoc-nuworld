@@ -2,13 +2,13 @@
 
      nuworld_test_gcutpc                          synthetic files: values, newer files, refused files
      nuworld_test_gcutpc --samples DIR NAME...    DIR/NAME.CSP against DIR/NAME.SAMPLES (crashWoCEditor's
-                                                  csp_tool.py samples: the reference evaluator's values) */
+                                                  pcf_tool.py samples: the reference evaluator's values) */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-#include "csp_builder.h"
+#include "pcf_builder.h"
 #include "port/gcutpc/internal.h"
 
 #define PI_2 1.57079632679489661923
@@ -33,12 +33,12 @@ static const float IDENTITY[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0,
 
 /* Building files. */
 
-static void put_meta(CspBuilder *b, float duration)
+static void put_meta(PcfBuilder *b, float duration)
 {
-    CspTable *meta = csp_table(b, "META", "meta", 1);
-    csp_set_str(b, meta, 0, "name", "test");
-    csp_set(b, meta, 0, "duration", 0, duration);
-    csp_set(b, meta, 0, "units", 0, 1);
+    PcfTable *meta = pcf_table(b, "META", "meta", 1);
+    pcf_set_str(b, meta, 0, "name", "test");
+    pcf_set(b, meta, 0, "duration", 0, duration);
+    pcf_set(b, meta, 0, "units", 0, 1);
 }
 
 typedef struct Key {
@@ -52,49 +52,49 @@ typedef struct CurveSpec {
     int nkeys;
 } CurveSpec;
 
-static void put_curves(CspBuilder *b, const CurveSpec *curves, int n)
+static void put_curves(PcfBuilder *b, const CurveSpec *curves, int n)
 {
     static const char *const tables[] = { NULL, "key_step", "key_linear", "key_hermite", "key_bezier" };
     uint32_t used[5] = { 0 };
-    CspTable *table = csp_table(b, "CURV", "curve", (uint32_t)n);
-    CspTable *keys[5] = { NULL };
+    PcfTable *table = pcf_table(b, "CURV", "curve", (uint32_t)n);
+    PcfTable *keys[5] = { NULL };
     for (int kind = 1; kind < 5; kind++) {
-        keys[kind] = csp_table(b, "CURV", tables[kind], 16);
+        keys[kind] = pcf_table(b, "CURV", tables[kind], 16);
     }
     for (int i = 0; i < n; i++) {
         const CurveSpec *c = &curves[i];
-        csp_set(b, table, (uint32_t)i, "kind", 0, c->kind);
-        csp_set(b, table, (uint32_t)i, "constant", 0, c->constant);
-        csp_set(b, table, (uint32_t)i, "first", 0, used[c->kind]);
-        csp_set(b, table, (uint32_t)i, "count", 0, c->nkeys);
+        pcf_set(b, table, (uint32_t)i, "kind", 0, c->kind);
+        pcf_set(b, table, (uint32_t)i, "constant", 0, c->constant);
+        pcf_set(b, table, (uint32_t)i, "first", 0, used[c->kind]);
+        pcf_set(b, table, (uint32_t)i, "count", 0, c->nkeys);
         for (int k = 0; k < c->nkeys; k++) {
-            CspTable *kt = keys[c->kind];
+            PcfTable *kt = keys[c->kind];
             uint32_t r = used[c->kind]++;
             const Key *key = &c->keys[k];
-            csp_set(b, kt, r, "t", 0, key->t);
-            csp_set(b, kt, r, "v", 0, key->v);
+            pcf_set(b, kt, r, "t", 0, key->t);
+            pcf_set(b, kt, r, "v", 0, key->v);
             if (c->kind == 3) {
-                csp_set(b, kt, r, "slope", 0, key->a);
+                pcf_set(b, kt, r, "slope", 0, key->a);
             } else if (c->kind == 4) {
-                csp_set(b, kt, r, "in_dt", 0, key->a);
-                csp_set(b, kt, r, "in_dv", 0, key->b);
-                csp_set(b, kt, r, "out_dt", 0, key->c);
-                csp_set(b, kt, r, "out_dv", 0, key->d);
+                pcf_set(b, kt, r, "in_dt", 0, key->a);
+                pcf_set(b, kt, r, "in_dv", 0, key->b);
+                pcf_set(b, kt, r, "out_dt", 0, key->c);
+                pcf_set(b, kt, r, "out_dv", 0, key->d);
             }
         }
     }
 }
 
-static void put_transform(CspBuilder *b, CspTable *transforms, CspTable *channels, uint32_t index, int kind,
+static void put_transform(PcfBuilder *b, PcfTable *transforms, PcfTable *channels, uint32_t index, int kind,
                           int flags, float length, const uint32_t *curves, uint32_t count, uint32_t first)
 {
-    csp_set(b, transforms, index, "kind", 0, kind);
-    csp_set(b, transforms, index, "flags", 0, flags);
-    csp_set(b, transforms, index, "length", 0, length);
-    csp_set(b, transforms, index, "first", 0, first);
-    csp_set(b, transforms, index, "count", 0, count);
+    pcf_set(b, transforms, index, "kind", 0, kind);
+    pcf_set(b, transforms, index, "flags", 0, flags);
+    pcf_set(b, transforms, index, "length", 0, length);
+    pcf_set(b, transforms, index, "first", 0, first);
+    pcf_set(b, transforms, index, "count", 0, count);
     for (uint32_t c = 0; c < count; c++) {
-        csp_set(b, channels, first + c, "curve", 0, curves[c]);
+        pcf_set(b, channels, first + c, "curve", 0, curves[c]);
     }
 }
 
@@ -121,56 +121,56 @@ static const CurveSpec scene_curves[C_COUNT] = {
    over frames 1..11 and holds after its transform's length (6), turned a quarter about z, its x axis scaled by 2,
    moved to x 100; a still rigid; two cameras, switched at frame 5, the second on the rigid's transform's kind of
    channels but a camera's. */
-static void put_scene(CspBuilder *b, int camera_kind)
+static void put_scene(PcfBuilder *b, int camera_kind)
 {
-    csp_spec_types(b);
+    pcf_spec_types(b);
     put_meta(b, 100);
     put_curves(b, scene_curves, C_COUNT);
-    CspTable *transforms = csp_table(b, "XFRM", "transform", 2);
-    CspTable *channels = csp_table(b, "XFRM", "channel", 8);
+    PcfTable *transforms = pcf_table(b, "XFRM", "transform", 2);
+    PcfTable *channels = pcf_table(b, "XFRM", "channel", 8);
     const uint32_t rigid[7] = { C_TX, C_ZERO, C_ZERO, C_ZERO, C_ZERO, C_QUARTER, C_TWO };
-    put_transform(b, transforms, channels, 0, 1, NUGCUTPC_ROTATES | NUGCUTPC_SCALES, 6, rigid, 7, 0);
+    put_transform(b, transforms, channels, 0, 1, NUANIMPC_ROTATES | NUANIMPC_SCALES, 6, rigid, 7, 0);
     const uint32_t camera[1] = { C_TX };
-    put_transform(b, transforms, channels, 1, camera_kind, NUGCUTPC_ROTATES, 100, camera, 1, 7);
+    put_transform(b, transforms, channels, 1, camera_kind, NUANIMPC_ROTATES, 100, camera, 1, 7);
 
-    CspTable *sys = csp_table(b, "CAMS", "camera_system", 1);
-    csp_set(b, sys, 0, "initial", 0, 0);
-    csp_set(b, sys, 0, "switches", 0, C_SWITCHES);
-    CspTable *cams = csp_table(b, "CAMS", "camera", 2);
+    PcfTable *sys = pcf_table(b, "CAMS", "camera_system", 1);
+    pcf_set(b, sys, 0, "initial", 0, 0);
+    pcf_set(b, sys, 0, "switches", 0, C_SWITCHES);
+    PcfTable *cams = pcf_table(b, "CAMS", "camera", 2);
     for (uint32_t i = 0; i < 2; i++) {
-        csp_set(b, cams, i, "id", 0, i);
-        csp_set_str(b, cams, i, "name", NULL);
-        csp_set_matrix(b, cams, i, IDENTITY);
-        csp_set(b, cams, i, "transform", 0, i == 1 ? 1 : CSP_NONE);
+        pcf_set(b, cams, i, "id", 0, i);
+        pcf_set_str(b, cams, i, "name", NULL);
+        pcf_set_matrix(b, cams, i, IDENTITY);
+        pcf_set(b, cams, i, "transform", 0, i == 1 ? 1 : PCF_NONE);
     }
     float moved[16];
     memcpy(moved, IDENTITY, sizeof(moved));
     moved[12] = 100;
-    CspTable *rigids = csp_table(b, "RIGS", "rigid", 2);
+    PcfTable *rigids = pcf_table(b, "RIGS", "rigid", 2);
     for (uint32_t i = 0; i < 2; i++) {
-        csp_set_str(b, rigids, i, "name", i == 0 ? "a" : "b");
-        csp_set_str(b, rigids, i, "scene", NULL);
-        csp_set(b, rigids, i, "flags", 0, i == 0);
-        csp_set_matrix(b, rigids, i, moved);
-        csp_set(b, rigids, i, "transform", 0, i == 0 ? 0 : CSP_NONE);
-        csp_set(b, rigids, i, "visibility", 0, i == 0 ? C_VISIBLE : CSP_NONE);
+        pcf_set_str(b, rigids, i, "name", i == 0 ? "a" : "b");
+        pcf_set_str(b, rigids, i, "scene", NULL);
+        pcf_set(b, rigids, i, "flags", 0, i == 0);
+        pcf_set_matrix(b, rigids, i, moved);
+        pcf_set(b, rigids, i, "transform", 0, i == 0 ? 0 : PCF_NONE);
+        pcf_set(b, rigids, i, "visibility", 0, i == 0 ? C_VISIBLE : PCF_NONE);
     }
 }
 
-static NUGCUTPCSCENE_s *load(CspBuilder *b, NUGCUTPCERROR_s *error)
+static NUGCUTPCSCENE_s *load(PcfBuilder *b, NUGCUTPCERROR_s *error)
 {
     size_t size;
-    uint8_t *data = csp_finish(b, &size);
+    uint8_t *data = pcf_finish(b, &size);
     NUGCUTPCSCENE_s *scene = NuGCutPCSceneLoad(data, size, error);
     memset(data, 0xAB, size); /* the definition keeps nothing of the bytes it was read from */
     free(data);
-    csp_free(b);
+    pcf_free(b);
     return scene;
 }
 
 static NUGCUTPCSCENE_s *load_scene(void)
 {
-    CspBuilder b = { 0 };
+    PcfBuilder b = { 0 };
     put_scene(&b, 0);
     NUGCUTPCERROR_s error;
     NUGCUTPCSCENE_s *scene = load(&b, &error);
@@ -185,33 +185,33 @@ static NUGCUTPCSCENE_s *load_scene(void)
 
 /* Minimal, older records exercise absent optional fields as well as attachment to a model joint
    which has no animation track of its own. */
-static void put_cast(CspBuilder *b, uint32_t parent)
+static void put_cast(PcfBuilder *b, uint32_t parent)
 {
-    put_scene(b, NUGCUTPC_CAMERA);
-    CSP_TYPE(b, "character", { "matrix", CSP_F32, 16 }, { "joint_count", CSP_U32, 1 }, { "animrate", CSP_F32, 1 });
-    CSP_TYPE(b, "joint", { "name", CSP_STR, 1 });
-    CSP_TYPE(b, "locator", { "matrix", CSP_F32, 16 }, { "flags", CSP_U8, 1 }, { "pivot", CSP_F32, 3 },
-             { "parent_kind", CSP_U8, 1 }, { "parent", CSP_REF, 1 }, { "joint", CSP_REF, 1 });
-    CspTable *cast = csp_table(b, "CHRS", "character", 1);
-    CspTable *joints = csp_table(b, "CHRS", "joint", 1);
-    csp_set_str(b, joints, 0, "name", "shoulder");
-    csp_set(b, cast, 0, "joint_count", 0, 1);
-    csp_set(b, cast, 0, "animrate", 0, .5);
-    csp_set_matrix(b, cast, 0, IDENTITY);
-    csp_set(b, cast, 0, "matrix", 12, 5);
-    CspTable *loc = csp_table(b, "LOCS", "locator", 1);
-    csp_set(b, loc, 0, "parent_kind", 0, NUGCUTPC_PARENT_CHARACTER);
-    csp_set(b, loc, 0, "parent", 0, parent);
-    csp_set(b, loc, 0, "joint", 0, 2);
-    csp_set_matrix(b, loc, 0, IDENTITY);
-    csp_set(b, loc, 0, "matrix", 13, 10);
-    csp_set(b, loc, 0, "flags", 0, 12);
-    csp_set(b, loc, 0, "pivot", 0, 2);
+    put_scene(b, NUANIMPC_CAMERA);
+    PCF_TYPE(b, "character", { "matrix", PCF_F32, 16 }, { "joint_count", PCF_U32, 1 }, { "animrate", PCF_F32, 1 });
+    PCF_TYPE(b, "joint", { "name", PCF_STR, 1 });
+    PCF_TYPE(b, "locator", { "matrix", PCF_F32, 16 }, { "flags", PCF_U8, 1 }, { "pivot", PCF_F32, 3 },
+             { "parent_kind", PCF_U8, 1 }, { "parent", PCF_REF, 1 }, { "joint", PCF_REF, 1 });
+    PcfTable *cast = pcf_table(b, "CHRS", "character", 1);
+    PcfTable *joints = pcf_table(b, "CHRS", "joint", 1);
+    pcf_set_str(b, joints, 0, "name", "shoulder");
+    pcf_set(b, cast, 0, "joint_count", 0, 1);
+    pcf_set(b, cast, 0, "animrate", 0, .5);
+    pcf_set_matrix(b, cast, 0, IDENTITY);
+    pcf_set(b, cast, 0, "matrix", 12, 5);
+    PcfTable *loc = pcf_table(b, "LOCS", "locator", 1);
+    pcf_set(b, loc, 0, "parent_kind", 0, NUGCUTPC_PARENT_CHARACTER);
+    pcf_set(b, loc, 0, "parent", 0, parent);
+    pcf_set(b, loc, 0, "joint", 0, 2);
+    pcf_set_matrix(b, loc, 0, IDENTITY);
+    pcf_set(b, loc, 0, "matrix", 13, 10);
+    pcf_set(b, loc, 0, "flags", 0, 12);
+    pcf_set(b, loc, 0, "pivot", 0, 2);
 }
 
 static void test_cast(void)
 {
-    CspBuilder b = {0};
+    PcfBuilder b = {0};
     put_cast(&b, 0);
     NUGCUTPCERROR_s error;
     NUGCUTPCSCENE_s *scene = load(&b, &error);
@@ -235,7 +235,7 @@ static void test_cast(void)
     CHECK(NuGCutPCLocatorMatrix(scene, 0, 5, palette, 3, true, &out) && out.m[12] == -5 && out.m[13] == 2);
     CHECK(NuGCutPCLocatorMatrix(scene, 0, 5, palette, 3, false, &out) && out.m[13] == 0);
     NuGCutPCSceneFree(scene);
-    CspBuilder bad = {0};
+    PcfBuilder bad = {0};
     put_cast(&bad, 2);
     scene = load(&bad, &error);
     CHECK(!scene && strstr(error.text, "parent"));
@@ -244,32 +244,32 @@ static void test_cast(void)
 
 static NUGCUTPCSCENE_s *load_palette(uint32_t layer, uint32_t count, NUGCUTPCERROR_s *error)
 {
-    CspBuilder b = {0};
-    csp_spec_types(&b);
+    PcfBuilder b = {0};
+    pcf_spec_types(&b);
     put_meta(&b, 11);
     put_curves(&b, scene_curves, C_COUNT);
-    CSP_TYPE(&b, "character", { "joint_count", CSP_U32, 1 }, { "face", CSP_REF, 1 },
-             { "extra_face_count", CSP_U32, 1 });
-    CSP_TYPE(&b, "face_layer", { "transform", CSP_REF, 1 });
-    CSP_TYPE(&b, "joint", { "transform", CSP_REF, 1 });
-    CspTable *cast = csp_table(&b, "CHRS", "character", 1);
-    csp_set(&b, cast, 0, "joint_count", 0, 2);
-    csp_set(&b, cast, 0, "face", 0, 2);
-    csp_set(&b, cast, 0, "extra_face_count", 0, count);
-    CspTable *layers = csp_table(&b, "CHRS", "face_layer", 1);
-    csp_set(&b, layers, 0, "transform", 0, layer);
-    CspTable *joints = csp_table(&b, "CHRS", "joint", 2);
-    csp_set(&b, joints, 1, "transform", 0, 1);
-    CspTable *transforms = csp_table(&b, "XFRM", "transform", 4);
-    CspTable *channels = csp_table(&b, "XFRM", "channel", 10);
+    PCF_TYPE(&b, "character", { "joint_count", PCF_U32, 1 }, { "face", PCF_REF, 1 },
+             { "extra_face_count", PCF_U32, 1 });
+    PCF_TYPE(&b, "face_layer", { "transform", PCF_REF, 1 });
+    PCF_TYPE(&b, "joint", { "transform", PCF_REF, 1 });
+    PcfTable *cast = pcf_table(&b, "CHRS", "character", 1);
+    pcf_set(&b, cast, 0, "joint_count", 0, 2);
+    pcf_set(&b, cast, 0, "face", 0, 2);
+    pcf_set(&b, cast, 0, "extra_face_count", 0, count);
+    PcfTable *layers = pcf_table(&b, "CHRS", "face_layer", 1);
+    pcf_set(&b, layers, 0, "transform", 0, layer);
+    PcfTable *joints = pcf_table(&b, "CHRS", "joint", 2);
+    pcf_set(&b, joints, 1, "transform", 0, 1);
+    PcfTable *transforms = pcf_table(&b, "XFRM", "transform", 4);
+    PcfTable *channels = pcf_table(&b, "XFRM", "channel", 10);
     const uint32_t root[] = { C_TX, C_ZERO, C_ZERO, C_ZERO, C_ZERO, C_ZERO, C_TWO };
     const uint32_t child[] = { C_TWO }, weights[] = { C_TX };
-    put_transform(&b, transforms, channels, 0, NUGCUTPC_JOINT, NUGCUTPC_SCALES | NUGCUTPC_JOINT_ORIENT,
+    put_transform(&b, transforms, channels, 0, NUANIMPC_JOINT, NUANIMPC_SCALES | NUANIMPC_JOINT_ORIENT,
                   11, root, 7, 0);
-    put_transform(&b, transforms, channels, 1, NUGCUTPC_JOINT, 0x10, 11, child, 1, 7);
-    put_transform(&b, transforms, channels, 2, NUGCUTPC_FACE, 0, 3, weights, 1, 8);
+    put_transform(&b, transforms, channels, 1, NUANIMPC_JOINT, 0x10, 11, child, 1, 7);
+    put_transform(&b, transforms, channels, 2, NUANIMPC_FACE, 0, 3, weights, 1, 8);
     const uint32_t second[] = { C_JUMP };
-    put_transform(&b, transforms, channels, 3, NUGCUTPC_FACE, 0, 11, second, 1, 9);
+    put_transform(&b, transforms, channels, 3, NUANIMPC_FACE, 0, 11, second, 1, 9);
     return load(&b, error);
 }
 
@@ -314,17 +314,17 @@ static void test_animated_palette(void)
 static void test_curves(void)
 {
     NUGCUTPCSCENE_s *scene = load_scene();
-    const NUGCUTPCCURVE_s *c = scene->curves;
-    CHECK(NuGCutPCCurveEval(&c[C_TWO], 50) == 2);
-    CHECK(NuGCutPCCurveEval(&c[C_TX], -5) == 0);    /* before the first key: the first */
-    CHECK(NuGCutPCCurveEval(&c[C_TX], 500) == 10);  /* after the last: the last */
-    CHECK(near(NuGCutPCCurveEval(&c[C_TX], 3.5f), 2.5f));
-    CHECK(NuGCutPCCurveEval(&c[C_JUMP], 4.9f) == 0);
-    CHECK(NuGCutPCCurveEval(&c[C_JUMP], 5) == 3);   /* two keys at one time: a jump to the later */
-    CHECK(near(NuGCutPCCurveEval(&c[C_HERMITE], 1), 0.5f));
-    CHECK(near(NuGCutPCCurveEval(&c[C_HERMITE], 0.5f), 0.15625f));
-    CHECK(near(NuGCutPCCurveEval(&c[C_BEZIER], 1.5f), 0.5f));
-    CHECK(NuGCutPCCurveEval(&c[C_BEZIER], 0.5f) < 0.5f / 3);
+    const NUANIMPCCURVE_s *c = scene->anim.curves;
+    CHECK(NuAnimPCCurveEval(&c[C_TWO], 50) == 2);
+    CHECK(NuAnimPCCurveEval(&c[C_TX], -5) == 0);    /* before the first key: the first */
+    CHECK(NuAnimPCCurveEval(&c[C_TX], 500) == 10);  /* after the last: the last */
+    CHECK(near(NuAnimPCCurveEval(&c[C_TX], 3.5f), 2.5f));
+    CHECK(NuAnimPCCurveEval(&c[C_JUMP], 4.9f) == 0);
+    CHECK(NuAnimPCCurveEval(&c[C_JUMP], 5) == 3);   /* two keys at one time: a jump to the later */
+    CHECK(near(NuAnimPCCurveEval(&c[C_HERMITE], 1), 0.5f));
+    CHECK(near(NuAnimPCCurveEval(&c[C_HERMITE], 0.5f), 0.15625f));
+    CHECK(near(NuAnimPCCurveEval(&c[C_BEZIER], 1.5f), 0.5f));
+    CHECK(NuAnimPCCurveEval(&c[C_BEZIER], 0.5f) < 0.5f / 3);
     NuGCutPCSceneFree(scene);
 }
 
@@ -385,24 +385,24 @@ static void test_instance(void)
 /* A newer writer: a field, a record type and a section this reader does not know; an older one: a field missing. */
 static void test_newer_and_older_files(void)
 {
-    CspBuilder b = { 0 };
-    CSP_TYPE(&b, "rigid", { "lod", CSP_U32, 1 }, { "visibility", CSP_REF, 1 }, { "name", CSP_STR, 1 },
-             { "flags", CSP_U8, 1 }, { "matrix", CSP_F32, 16 }, { "transform", CSP_REF, 1 });
-    CSP_TYPE(&b, "meta", { "name", CSP_STR, 1 }, { "duration", CSP_F32, 1 }); /* no units */
-    CSP_TYPE(&b, "future_thing", { "x", CSP_F32, 1 });
-    CspTable *meta = csp_table(&b, "META", "meta", 1);
-    csp_set(&b, meta, 0, "duration", 0, 10);
-    csp_set_str(&b, meta, 0, "name", NULL);
-    CspTable *rigids = csp_table(&b, "RIGS", "rigid", 1);
-    csp_set(&b, rigids, 0, "lod", 0, 3);
-    csp_set(&b, rigids, 0, "visibility", 0, CSP_NONE);
-    csp_set(&b, rigids, 0, "transform", 0, CSP_NONE);
-    csp_set_str(&b, rigids, 0, "name", "box");
-    csp_set(&b, rigids, 0, "flags", 0, 1);
-    csp_set_matrix(&b, rigids, 0, IDENTITY);
-    csp_table(&b, "RIGS", "future_thing", 2);
+    PcfBuilder b = { 0 };
+    PCF_TYPE(&b, "rigid", { "lod", PCF_U32, 1 }, { "visibility", PCF_REF, 1 }, { "name", PCF_STR, 1 },
+             { "flags", PCF_U8, 1 }, { "matrix", PCF_F32, 16 }, { "transform", PCF_REF, 1 });
+    PCF_TYPE(&b, "meta", { "name", PCF_STR, 1 }, { "duration", PCF_F32, 1 }); /* no units */
+    PCF_TYPE(&b, "future_thing", { "x", PCF_F32, 1 });
+    PcfTable *meta = pcf_table(&b, "META", "meta", 1);
+    pcf_set(&b, meta, 0, "duration", 0, 10);
+    pcf_set_str(&b, meta, 0, "name", NULL);
+    PcfTable *rigids = pcf_table(&b, "RIGS", "rigid", 1);
+    pcf_set(&b, rigids, 0, "lod", 0, 3);
+    pcf_set(&b, rigids, 0, "visibility", 0, PCF_NONE);
+    pcf_set(&b, rigids, 0, "transform", 0, PCF_NONE);
+    pcf_set_str(&b, rigids, 0, "name", "box");
+    pcf_set(&b, rigids, 0, "flags", 0, 1);
+    pcf_set_matrix(&b, rigids, 0, IDENTITY);
+    pcf_table(&b, "RIGS", "future_thing", 2);
     static const uint8_t anything[] = "anything";
-    csp_raw(&b, "WHAT", anything, sizeof(anything));
+    pcf_raw(&b, "WHAT", anything, sizeof(anything));
     NUGCUTPCERROR_s error;
     NUGCUTPCSCENE_s *scene = load(&b, &error);
     CHECK(scene != NULL);
@@ -419,11 +419,11 @@ static void test_newer_and_older_files(void)
 
 /* Refused files: each is the test scene with one thing wrong, and the reason names it. */
 
-typedef void (*Spoil)(CspBuilder *b);
+typedef void (*Spoil)(PcfBuilder *b);
 
 static void refused(const char *what, Spoil spoil, int camera_kind, const char *reason)
 {
-    CspBuilder b = { 0 };
+    PcfBuilder b = { 0 };
     put_scene(&b, camera_kind);
     if (spoil) {
         spoil(&b);
@@ -437,10 +437,10 @@ static void refused(const char *what, Spoil spoil, int camera_kind, const char *
     NuGCutPCSceneFree(scene);
 }
 
-static CspTable *table_of(CspBuilder *b, const char *section, const char *type)
+static PcfTable *table_of(PcfBuilder *b, const char *section, const char *type)
 {
-    CspSection *s = csp_section(b, section);
-    int t = csp_type_named(b, type);
+    PcfSection *s = pcf_section(b, section);
+    int t = pcf_type_named(b, type);
     for (int i = 0; i < s->ntables; i++) {
         if (s->tables[i].type == t) {
             return &s->tables[i];
@@ -449,39 +449,39 @@ static CspTable *table_of(CspBuilder *b, const char *section, const char *type)
     return NULL;
 }
 
-static void spoil_ref(CspBuilder *b)
+static void spoil_ref(PcfBuilder *b)
 {
-    csp_set(b, table_of(b, "RIGS", "rigid"), 0, "visibility", 0, 99);
+    pcf_set(b, table_of(b, "RIGS", "rigid"), 0, "visibility", 0, 99);
 }
 
-static void spoil_visibility_kind(CspBuilder *b)
+static void spoil_visibility_kind(PcfBuilder *b)
 {
-    csp_set(b, table_of(b, "RIGS", "rigid"), 0, "visibility", 0, C_TX);
+    pcf_set(b, table_of(b, "RIGS", "rigid"), 0, "visibility", 0, C_TX);
 }
 
-static void spoil_key_order(CspBuilder *b)
+static void spoil_key_order(PcfBuilder *b)
 {
-    csp_set(b, table_of(b, "CURV", "key_linear"), 1, "t", 0, -3);
+    pcf_set(b, table_of(b, "CURV", "key_linear"), 1, "t", 0, -3);
 }
 
-static void spoil_key_range(CspBuilder *b)
+static void spoil_key_range(PcfBuilder *b)
 {
-    csp_set(b, table_of(b, "CURV", "curve"), C_TX, "first", 0, 15);
+    pcf_set(b, table_of(b, "CURV", "curve"), C_TX, "first", 0, 15);
 }
 
-static void spoil_curve_kind(CspBuilder *b)
+static void spoil_curve_kind(PcfBuilder *b)
 {
-    csp_set(b, table_of(b, "CURV", "curve"), 0, "kind", 0, 9);
+    pcf_set(b, table_of(b, "CURV", "curve"), 0, "kind", 0, 9);
 }
 
-static void spoil_field_type(CspBuilder *b)
+static void spoil_field_type(PcfBuilder *b)
 {
-    b->types[csp_type_named(b, "rigid")].fields[2].type = CSP_U32; /* flags written as a u32 */
+    b->types[pcf_type_named(b, "rigid")].fields[2].type = PCF_U32; /* flags written as a u32 */
 }
 
-static void spoil_channels(CspBuilder *b)
+static void spoil_channels(PcfBuilder *b)
 {
-    csp_set(b, table_of(b, "XFRM", "transform"), 0, "count", 0, 12);
+    pcf_set(b, table_of(b, "XFRM", "transform"), 0, "count", 0, 12);
 }
 
 static void test_refused(void)
@@ -503,16 +503,16 @@ static void test_refused_containers(void)
     uint8_t other[32] = "NOPE";
     CHECK(!NuGCutPCSceneLoad(other, sizeof(other), &error) && strstr(error.text, "signature"));
 
-    CspBuilder b = { 0 };
+    PcfBuilder b = { 0 };
     put_scene(&b, 0);
     b.major = 2;
     CHECK(!load(&b, &error) && strstr(error.text, "version 2"));
 
-    CspBuilder c = { 0 };
+    PcfBuilder c = { 0 };
     put_scene(&c, 0);
     size_t size;
-    uint8_t *data = csp_finish(&c, &size);
-    csp_put_u32(data + 32 + 8, (uint32_t)size); /* the first section starts at the end of the file */
+    uint8_t *data = pcf_finish(&c, &size);
+    pcf_put_u32(data + 32 + 8, (uint32_t)size); /* the first section starts at the end of the file */
     CHECK(!NuGCutPCSceneLoad(data, size, &error) && strstr(error.text, "past the end"));
     for (size_t cut = 0; cut < size; cut += 7) { /* every truncation is refused, none read out of bounds */
         NUGCUTPCSCENE_s *s = NuGCutPCSceneLoad(data, cut, &error);
@@ -520,7 +520,7 @@ static void test_refused_containers(void)
         NuGCutPCSceneFree(s);
     }
     free(data);
-    csp_free(&c);
+    pcf_free(&c);
 }
 
 /* Against the reference evaluator's samples. */

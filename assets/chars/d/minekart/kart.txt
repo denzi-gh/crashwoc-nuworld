@@ -1,0 +1,15 @@
+anim {
+	file kartdrv
+	action 104
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file kartjump
+	action 99
+	blend_in 12
+	blend_out 12
+	except_levels space
+}

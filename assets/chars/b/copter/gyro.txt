@@ -1,0 +1,46 @@
+anim {
+	file cptrdown
+	action 90
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file cptridle
+	action 98
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file cptrleft
+	action 101
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file cptrrght
+	action 103
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file cptrspin
+	action 105
+	cycle
+	except_levels space
+}
+anim {
+	file cptrup
+	action 112
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
