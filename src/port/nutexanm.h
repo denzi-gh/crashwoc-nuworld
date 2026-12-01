@@ -17,6 +17,14 @@ typedef struct {
     int64_t start_ticks, duration_ticks;
     NwTexAnimPlayback playback;
     bool before_restore, finish_restore;
+    /* "period": the images play once in each period instead of once in all (0: no period). "jitter": each
+       play waits a seeded number of whole steps first, up to this fraction of the period. */
+    int64_t period_ticks;
+    uint32_t jitter_num, jitter_den, jitter_seed;
+    /* "rest N": the image the track is on outside a play (before its start, between a period's plays, after a
+       once), where it would be on its first or last; a restore still restores. */
+    bool has_rest;
+    int rest;
 } NwTexAnimSequence;
 
 typedef struct {

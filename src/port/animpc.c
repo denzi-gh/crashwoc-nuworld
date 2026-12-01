@@ -94,6 +94,11 @@ bool nw_animpc_enabled(void)
     return current_mode() != MODE_OFF;
 }
 
+bool nw_animpc_comparing(void)
+{
+    return current_mode() == MODE_COMPARE;
+}
+
 /* Attaching. */
 
 static void free_attached(Attached *a)
@@ -152,15 +157,47 @@ static bool clip_path(const char *name, char *out, size_t size, Part *part)
     return SDL_snprintf(out, size, "%.*s" CLIP_EXTENSION, (int)stem, name) < (int)size;
 }
 
+/* The files the port ships for the characters (assets/chars: their .TXT), by their place under CHARS/. */
+struct nw_embed_file {
+    const char *name;
+    const unsigned char *data;
+    size_t size;
+};
+extern const struct nw_embed_file nw_chars_assets[];
+extern const size_t nw_chars_assets_count;
+
+/* A copy of the built-in file with that disc key, or NULL. */
+static void *built_in(const char *key, size_t *size)
+{
+    static const char folder[] = "CHARS/";
+    if (SDL_strncasecmp(key, folder, sizeof(folder) - 1) != 0) {
+        return NULL;
+    }
+    for (size_t i = 0; i < nw_chars_assets_count; i++) {
+        if (!SDL_strcasecmp(key + sizeof(folder) - 1, nw_chars_assets[i].name)) {
+            void *copy = SDL_malloc(nw_chars_assets[i].size ? nw_chars_assets[i].size : 1);
+            if (copy) {
+                SDL_memcpy(copy, nw_chars_assets[i].data, nw_chars_assets[i].size);
+                *size = nw_chars_assets[i].size;
+            }
+            return copy;
+        }
+    }
+    return NULL;
+}
+
 void *nw_animpc_read(const char *path, size_t *size)
 {
     char key[NW_VFS_PATH_MAX];
     NwVfsDevice device;
     const NwVfs *vfs = nw_shim_file_vfs();
-    char *file = vfs && nw_vfs_map(path, &device, key) && device == NW_VFS_CDROM ? nw_vfs_resolve(vfs, key) : NULL;
+    if (!vfs || !nw_vfs_map(path, &device, key) || device != NW_VFS_CDROM) {
+        return NULL;
+    }
+    char *file = nw_vfs_resolve(vfs, key);
     void *bytes = file ? SDL_LoadFile(file, size) : NULL;
     SDL_free(file);
-    return bytes;
+    return bytes ? bytes : built_in(key, size);
 }
 
 /* The clip as a loose file of the data folder or of an overlay; NULL without a reason when there is none. */
@@ -227,24 +264,32 @@ static struct nuanimdata_s *made_animation(Attached *a, Part part)
     return rider->made;
 }
 
+/* The clip alone for the game's animation: the game's own file is not read. */
+static struct nuanimdata_s *clip_alone(Attached *a, Part part, const char *name)
+{
+    struct nuanimdata_s *made = made_animation(a, part);
+    if (made && a->riders[part].uses == 1) {
+        nw_log_info(NW_LOG_LOAD, "animpc: %s plays for %s", a->path, name);
+    }
+    return made;
+}
+
+/* When the clips drive the characters, a clip that has the part asked for is all that is loaded: the .ani or
+   the .bsa is left on the disc. To compare, the game's file is loaded and the clip rides on it. */
 struct nuanimdata_s *InstAnimDataLoad(char *name)
 {
-    struct nuanimdata_s *legacy = InstAnimDataLoad__retail(name);
     char path[NW_VFS_PATH_MAX];
     Part part;
-    if (!nw_animpc_enabled() || !clip_path(name, path, sizeof(path), &part)) {
-        return legacy;
+    Attached *a = nw_animpc_enabled() && clip_path(name, path, sizeof(path), &part) ? attach_clip(path) : NULL;
+    if (a && current_mode() == MODE_ON && clip_has(a, part)) {
+        return clip_alone(a, part, name);
     }
-    Attached *a = attach_clip(path);
+    struct nuanimdata_s *legacy = InstAnimDataLoad__retail(name);
     if (!a) {
         return legacy;
     }
     if (!legacy) {
-        legacy = made_animation(a, part);
-        if (legacy && a->riders[part].uses == 1) {
-            nw_log_info(NW_LOG_LOAD, "animpc: %s stands for %s, which the disc does not have", path, name);
-        }
-        return legacy;
+        return clip_alone(a, part, name);
     }
     if (a->riders[part].legacy != legacy) {
         a->riders[part].legacy = legacy;

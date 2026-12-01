@@ -1,0 +1,9 @@
+;; The look of every subtitle (docs/sub-format.md). A line left as a comment keeps the game's own look.
+;; A cutscene's TXT can give any of these again in one of its subtitle blocks, for that line only.
+subtitle {
+    ;; colour          orange          ;; the words: orange red gold blue green, the colours the game's font has
+    ;; speaker_colour  blue            ;; the "Name:" before the words
+    ;; scale           1               ;; 1 is the game's size, 0.8 smaller, 1.2 larger
+    ;; align           bottom          ;; centre top top_right right bottom_right bottom bottom_left left top_left
+    ;; pos             0 -0.88         ;; where instead: across from -1 (left) to 1 (right), up from -1 to 1
+}

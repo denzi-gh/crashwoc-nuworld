@@ -4,6 +4,7 @@
      nuworld_test_nuanimpc_actions                  the checks below
      nuworld_test_nuanimpc_actions --dump FILE...   each file's clips, a line a clip, for a comparison with
                                                     crashWoCEditor's char_txt.py */
+#include <fenv.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -104,6 +105,20 @@ static void test_empty(void)
     NuAnimPCActionsFree(actions);
 }
 
+/* The game's thread rounds towards zero, as the PS2 does: a number of a .TXT must read the same there. */
+static void test_numbers_whatever_the_rounding(void)
+{
+    fesetround(FE_TOWARDZERO);
+    NUANIMPCACTIONS_s *actions = read_text("anim {\n file walk\n action 1\n speed 1.6\n blend_in 0.1\n}\n", NULL);
+    CHECK(fegetround() == FE_TOWARDZERO);
+    fesetround(FE_TONEAREST);
+    CHECK(actions != NULL);
+    if (actions) {
+        CHECK(actions->actions[0].speed == 1.6f && actions->actions[0].blend_in == 0.1f);
+    }
+    NuAnimPCActionsFree(actions);
+}
+
 static void refused(const char *text, const char *reason)
 {
     NUCOREPCERROR_s error;
@@ -194,6 +209,7 @@ int main(int argc, char **argv)
     test_words();
     test_levels();
     test_empty();
+    test_numbers_whatever_the_rounding();
     test_refused();
     if (failures) {
         fprintf(stderr, "nuanimpc-actions: %d checks failed\n", failures);

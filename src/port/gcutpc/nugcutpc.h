@@ -29,13 +29,26 @@ typedef struct instNUGCUTPCSCENE_s instNUGCUTPCSCENE_s; /* a definition being pl
 /* The CSP in data (size bytes, which the definition does not keep), or NULL with the reason in error. */
 NUGCUTPCSCENE_s *NuGCutPCSceneLoad(const void *data, size_t size, NUGCUTPCERROR_s *error);
 void NuGCutPCSceneFree(NUGCUTPCSCENE_s *scene);
+/* The scene's rotations through a sine table of 65536 steps a turn (NuAnimPCAngleTable), or, with NULL, through
+   sinf and cosf as a scene is loaded. A scene made from a cutscene of the old engine shows that engine's own
+   matrices when given its table; the table is borrowed and must outlive the scene. */
+void NuGCutPCSceneAngleTable(NUGCUTPCSCENE_s *scene, const float *table);
 
 const char *NuGCutPCSceneName(const NUGCUTPCSCENE_s *scene); /* NULL when the file has none */
 float NuGCutPCSceneDuration(const NUGCUTPCSCENE_s *scene);   /* its last frame; the first is 1 */
 
+uint32_t NuGCutPCSignalCount(const NUGCUTPCSCENE_s *scene);
+const char *NuGCutPCSignalName(const NUGCUTPCSCENE_s *scene, uint32_t index);
+bool NuGCutPCSignalAt(const NUGCUTPCSCENE_s *scene, uint32_t index, float time, float *out);
+/* Sample a named SIGS curve by its case-sensitive name. False leaves out untouched. */
+bool NuGCutPCSignalSample(const NUGCUTPCSCENE_s *scene, const char *name, float time, float *out);
+
 uint32_t NuGCutPCCameraCount(const NUGCUTPCSCENE_s *scene);
 int NuGCutPCCameraShown(const NUGCUTPCSCENE_s *scene, float time); /* an index, or NUGCUTPC_NO_CAMERA */
 void NuGCutPCCameraMatrix(const NUGCUTPCSCENE_s *scene, uint32_t camera, float time, NUGCUTPCMTX_s *out);
+/* The camera's own lens: the vertical field of view in radians and the clip planes; 0 for each the file leaves to
+   the game. False, with nothing written, for a camera the scene does not have. */
+bool NuGCutPCCameraLens(const NUGCUTPCSCENE_s *scene, uint32_t camera, float *fov, float *near_clip, float *far_clip);
 
 uint32_t NuGCutPCRigidCount(const NUGCUTPCSCENE_s *scene);
 const char *NuGCutPCRigidName(const NUGCUTPCSCENE_s *scene, uint32_t rigid);
@@ -88,10 +101,13 @@ bool NuGCutPCFaceLayerWeight(const NUGCUTPCSCENE_s *scene, uint32_t character, u
 
 /* Model data in game space; parents precede children. Only the orientation's 3x3 is used. */
 typedef NUANIMPCBONE_s NUGCUTPCBONE_s; /* parent: NUGCUTPC_NO_JOINT for a root */
-/* Caller-owned arrays of count entries. palette is model space and can be passed to NuGCutPCLocatorMatrix.
+/* Hash the name and model data in exactly the order passed to the palette evaluator. */
+uint64_t NuGCutPCRigSignature(const NUGCUTPCBONE_s *bones, const char *const *names, uint32_t count);
+/* A zero or mismatched rig signature selects the curve evaluation.
+   Caller-owned arrays of count entries. palette is model space and can be passed to NuGCutPCLocatorMatrix.
    scale_scratch holds inherited scale during this evaluation. */
 bool NuGCutPCCharacterPalette(const NUGCUTPCSCENE_s *scene, uint32_t character, float time,
-                              const NUGCUTPCBONE_s *bones, uint32_t count, NUGCUTPCMTX_s *palette,
+                              const NUGCUTPCBONE_s *bones, uint32_t count, uint64_t rig, NUGCUTPCMTX_s *palette,
                               float (*scale_scratch)[3]);
 uint32_t NuGCutPCLocatorCount(const NUGCUTPCSCENE_s *scene);
 bool NuGCutPCLocatorSample(const NUGCUTPCSCENE_s *scene, uint32_t locator, float time, NUGCUTPCLOCATORPOSE_s *out);

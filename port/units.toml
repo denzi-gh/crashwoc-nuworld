@@ -10,7 +10,8 @@ schema = 1
 
 [units]
 "nucore/nufile" = { treatment = "compile", override = ["NuDat*"], keep = ["NuDatOpen", "NuDatSet"] }
-"nucore/nufpar" = { treatment = "compile", override = ["NuFParOpen", "NuFParGetLine", "NuFParGetWord", "NuFParUnGetWord"] }
+# the whole parser is NuFParPC (src/port/nufparpc.c); src/port/nufpar.c forwards the legacy names
+"nucore/nufpar" = { treatment = "compile", override = ["NuFPar*", "NuGetChar"] }
 # NuErrorProlog: the file and line NuErrorFunction prints are nuerror.c statics
 "nucore/nuerror" = { treatment = "compile", override = ["NuErrorProlog", "NuErrorFunction"] }
 "nucore/numem" = { treatment = "compile" }
@@ -81,7 +82,7 @@ schema = 1
 "nu3d/nutexanm" = { treatment = "compile", expose = ["sys_progs"], wrap = ["NuTexAnimProgReadScript",
     "NuTexAnimProgDestroy", "NuTexAnimProgSysInit", "NuTexAnimProgRelease", "NuTexAnimProgRead", "NuTexAnimProgWrite",
     "NuTexAnimEnvCreate", "NuTexAnimEnvProc", "NuTexAnimEnvReset", "NuTexAnimEnvDestroy", "NuTexAnimCreate",
-    "NuTexAnimProcess"] }
+    "NuTexAnimProcess", "NuTexAnimSetSignals"] }
 "nu3d/nufpatch" = { treatment = "dead" }
 "nu3d/nutexcmp" = { treatment = "dead" }
 "nu3d/nuwater" = { treatment = "compile", override = ["animateWater", "animateWaterTables"], expose = [
@@ -111,7 +112,9 @@ schema = 1
 "gamelib/glutils" = { treatment = "compile" }
 "gamelib/edanim" = { treatment = "editor", runtime = ["edanimUpdateObjects", "edanimDetermineNearestAnim",
     "edanimSoundDestroy", "edanimParticleDestroy", "edanimFileLoad", "edanimLookupInstanceIndex",
-    "edanimRegisterBaseScene", "edanimLookupSpecial", "edanimParamReset"], drop = ["edanimcb*MCTB*"] }
+    "edanimRegisterBaseScene", "edanimLookupSpecial", "edanimParamReset"], drop = ["edanimcb*MCTB*"],
+    # edanimFileLoad: a level's NAME.ANM.TXT fills the table instead (src/port/animpc_objects.c)
+    wrap = ["edanimFileLoad"] }
 "gamelib/edbits" = { treatment = "compile", wrap = ["edbitsSoundPlay"] }
 "gamelib/edfile" = { treatment = "compile", drop = ["EdFile*MemCard"] }
 "gamelib/specterr" = { treatment = "compile" }
@@ -143,7 +146,9 @@ schema = 1
 "game/particle" = { treatment = "compile" }
 "game/listman" = { treatment = "compile" }
 "game/creature" = { treatment = "compile", wrap = ["CloseCreatures", "DrawCreatures", "LoadCharacterModels",
-    "MovePlayer"] }
+    "MovePlayer",
+    # UpdateAnimPacket: the events of a character's .TXT happen as the game moves a clip on (src/port/animpc_tables.c)
+    "UpdateAnimPacket"] }
 # the PC animation clips ride on the animations these load and free (src/port/animpc.c)
 "game/inst" = { treatment = "compile", wrap = ["InstAnimDataLoad", "InstAnimDataDestroy", "InstClose"] }
 "game/camera" = { treatment = "compile", wrap = ["MoveGameCamera"] }

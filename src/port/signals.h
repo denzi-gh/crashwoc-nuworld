@@ -25,6 +25,8 @@ typedef enum { NW_EVENT_REACH, NW_EVENT_BELOW, NW_EVENT_AFTER } NwEventKind;
 bool nw_signal_event(const char *name, NwEventKind kind, const float *source, float at, float after);
 /* The host's clock now: the events due happen, those that follow them too. */
 void nw_signal_events_update(float now);
+/* Whether the signal is an event's: it holds the time the event happens, not a value. */
+bool nw_signal_is_event(const float *signal);
 /* Whether the event (its signal) has happened by the clock of the latest update; false for a signal no event has. */
 bool nw_signal_happened(const float *event);
 /* A new scene: every event back to not yet. */

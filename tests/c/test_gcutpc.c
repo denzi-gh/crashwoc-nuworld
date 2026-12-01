@@ -291,7 +291,7 @@ static void test_animated_palette(void)
     bones[2].bind_local.m[14] = 3;
     NUGCUTPCMTX_s palette[3];
     float scale[3][3], weight;
-    CHECK(NuGCutPCCharacterPalette(scene, 0, 3, bones, 3, palette, scale));
+    CHECK(NuGCutPCCharacterPalette(scene, 0, 3, bones, 3, 0, palette, scale));
     CHECK(near(palette[0].m[12], 1) && near(palette[0].m[13], 2) && near(scale[0][0], 2));
     CHECK(near(palette[1].m[1], 1) && near(palette[1].m[13], 6) && near(scale[1][0], 1));
     CHECK(near(palette[2].m[14], 3) && near(palette[2].m[13], 6));
@@ -305,10 +305,67 @@ static void test_animated_palette(void)
     CHECK(NuGCutPCFaceLayerWeight(scene, 0, 1, 0, 5, &weight) && near(weight, 3));
     CHECK(!NuGCutPCFaceLayerWeight(scene, 0, 2, 0, 1, &weight));
     bones[2].parent = 2;
-    CHECK(!NuGCutPCCharacterPalette(scene, 0, 3, bones, 3, palette, scale));
+    CHECK(!NuGCutPCCharacterPalette(scene, 0, 3, bones, 3, 0, palette, scale));
     NuGCutPCSceneFree(scene);
     CHECK(!load_palette(1, 1, &error)); /* joint transform used as a face */
     CHECK(!load_palette(3, 2, &error)); /* range extends past the face table */
+}
+
+static void test_sampled_palette(void)
+{
+    for (unsigned invalid = 0; invalid < 2; invalid++) {
+        PcfBuilder b = {0};
+        pcf_spec_types(&b);
+        put_meta(&b, 10);
+        PCF_TYPE(&b, "character", {"joint_count", PCF_U32, 1});
+        PCF_TYPE(&b, "joint", {"transform", PCF_REF, 1});
+        PCF_TYPE(&b, "palette_sample", {"character", PCF_U32, 1}, {"time", PCF_F32, 1},
+                 {"first_matrix", PCF_U32, 1}, {"rig_lo", PCF_U32, 1}, {"rig_hi", PCF_U32, 1});
+        PCF_TYPE(&b, "palette_matrix", {"m", PCF_F32, 16});
+        PcfTable *cast = pcf_table(&b, "CHRS", "character", 1);
+        pcf_set(&b, cast, 0, "joint_count", 0, 1);
+        PcfTable *joints = pcf_table(&b, "CHRS", "joint", 1);
+        pcf_set(&b, joints, 0, "transform", 0, PCF_NONE);
+        PcfTable *samples = pcf_table(&b, "CHRS", "palette_sample", 1);
+        pcf_set(&b, samples, 0, "time", 0, 4);
+        pcf_set(&b, samples, 0, "first_matrix", 0, invalid);
+        PcfTable *matrices = pcf_table(&b, "CHRS", "palette_matrix", 1);
+        float matrix[16];
+        memcpy(matrix, IDENTITY, sizeof(matrix));
+        matrix[14] = -3.25f;
+        for (unsigned col = 0; col < 16; col++) pcf_set(&b, matrices, 0, "m", col, matrix[col]);
+
+        NUGCUTPCBONE_s bone = {.parent = NUGCUTPC_NO_JOINT};
+        memcpy(bone.bind_local.m, IDENTITY, sizeof(IDENTITY));
+        const char *names[] = {"head"};
+        uint64_t rig = NuGCutPCRigSignature(&bone, names, 1);
+        CHECK(rig == UINT64_C(0x10b17caba85bf3da)); /* editor codec fixture */
+        pcf_set(&b, samples, 0, "rig_lo", 0, (uint32_t)rig);
+        pcf_set(&b, samples, 0, "rig_hi", 0, (uint32_t)(rig >> 32));
+        NUGCUTPCERROR_s error;
+        NUGCUTPCSCENE_s *scene = load(&b, &error);
+        if (invalid) {
+            CHECK(!scene && strstr(error.text, "invalid matrix range"));
+        } else {
+            CHECK(scene);
+            if (scene) {
+                NUGCUTPCMTX_s result;
+                float scale[1][3];
+                CHECK(NuGCutPCCharacterPalette(scene, 0, 4, &bone, 1, rig, &result, scale));
+                CHECK(memcmp(result.m, matrix, sizeof(matrix)) == 0);
+                names[0] = "replacement";
+                uint64_t swapped = NuGCutPCRigSignature(&bone, names, 1);
+                CHECK(swapped != rig);
+                CHECK(NuGCutPCCharacterPalette(scene, 0, 4, &bone, 1, swapped, &result, scale));
+                CHECK(memcmp(result.m, IDENTITY, sizeof(IDENTITY)) == 0);
+                CHECK(NuGCutPCCharacterPalette(scene, 0, 4, &bone, 1, 0, &result, scale));
+                CHECK(memcmp(result.m, IDENTITY, sizeof(IDENTITY)) == 0);
+                CHECK(NuGCutPCCharacterPalette(scene, 0, 4.5f, &bone, 1, rig, &result, scale));
+                CHECK(memcmp(result.m, IDENTITY, sizeof(IDENTITY)) == 0);
+            }
+        }
+        NuGCutPCSceneFree(scene);
+    }
 }
 
 static void test_curves(void)
@@ -349,6 +406,82 @@ static void test_rigids(void)
     NuGCutPCSceneFree(scene);
 }
 
+/* rigid_sample: the object's matrix at its times, a blend inside a continuous segment, the curves elsewhere, and
+   the rows the reader refuses. */
+static void test_rigid_samples(void)
+{
+    for (unsigned malformed = 0; malformed < 4; malformed++) {
+        PcfBuilder b = {0};
+        put_scene(&b, 0);
+        PCF_TYPE(&b, "rigid_sample", {"rigid", PCF_U32, 1}, {"time", PCF_F32, 1}, {"matrix", PCF_F32, 16},
+                 {"blend_next", PCF_U8, 1});
+        PcfTable *samples = pcf_table(&b, "RIGS", "rigid_sample", 3);
+        float matrix[16];
+        memcpy(matrix, IDENTITY, sizeof(matrix));
+        matrix[12] = 38.125f;
+        pcf_set(&b, samples, 0, "rigid", 0, 0);
+        pcf_set(&b, samples, 0, "time", 0, 3);
+        pcf_set(&b, samples, 0, "blend_next", 0, 1);
+        pcf_set_matrix(&b, samples, 0, matrix);
+        pcf_set(&b, samples, 1, "rigid", 0, malformed == 1 ? 2 : 0);
+        pcf_set(&b, samples, 1, "time", 0, malformed == 2 ? 3 : 4);
+        pcf_set(&b, samples, 1, "blend_next", 0, malformed == 3);
+        pcf_set_matrix(&b, samples, 1, IDENTITY);
+        pcf_set(&b, samples, 2, "rigid", 0, 1);
+        pcf_set(&b, samples, 2, "time", 0, 9);
+        pcf_set_matrix(&b, samples, 2, matrix);
+        NUGCUTPCERROR_s error;
+        NUGCUTPCSCENE_s *scene = load(&b, &error);
+        CHECK((scene != NULL) == !malformed);
+        if (scene && !malformed) {
+            NUGCUTPCMTX_s m;
+            NuGCutPCRigidMatrix(scene, 0, 3, &m);
+            CHECK(memcmp(m.m, matrix, sizeof(matrix)) == 0);
+            NuGCutPCRigidMatrix(scene, 0, 3.5f, &m);
+            CHECK(near(m.m[12], 19.0625f) && m.m[0] == 1); /* halfway between the two samples */
+            NuGCutPCRigidMatrix(scene, 0, 4, &m);
+            CHECK(memcmp(m.m, IDENTITY, sizeof(IDENTITY)) == 0);
+            NuGCutPCRigidMatrix(scene, 0, 50, &m);
+            CHECK(near(m.m[12], 105)); /* past its samples: the curves, as without them */
+            NuGCutPCRigidMatrix(scene, 1, 9, &m);
+            CHECK(memcmp(m.m, matrix, sizeof(matrix)) == 0); /* an object with no transform */
+            NuGCutPCRigidMatrix(scene, 1, 3, &m);
+            CHECK(m.m[12] == 100);
+        }
+        if (malformed) CHECK(strstr(error.text, "rigid sample"));
+        NuGCutPCSceneFree(scene);
+    }
+}
+
+/* A scene's angle table: its rotations go through it, a quarter turn on for the cosine, and through sinf and cosf
+   again without it; another scene keeps its own. */
+static void test_angle_table(void)
+{
+    static float table[65536], halves[65536];
+    for (int i = 0; i < 65536; i++) {
+        table[i] = (float)sin(i * (2 * 3.14159265358979323846 / 65536));
+        halves[i] = 0.5f; /* no sine at all: a table is used as it is */
+    }
+    NUGCUTPCSCENE_s *scene = load_scene(), *other = load_scene();
+    NUGCUTPCMTX_s plain, stepped, m;
+    NuGCutPCRigidMatrix(scene, 0, 3, &plain);
+    NuGCutPCSceneAngleTable(scene, table);
+    NuGCutPCRigidMatrix(scene, 0, 3, &stepped);
+    for (int i = 0; i < 16; i++) {
+        CHECK(fabsf(stepped.m[i] - plain.m[i]) < 2e-4f); /* a step is 1/65536 of a turn */
+    }
+    NuGCutPCSceneAngleTable(scene, halves);
+    NuGCutPCRigidMatrix(scene, 0, 3, &m);
+    CHECK(m.m[0] == 0.25f * 2 && m.m[2] == -0.5f * 2); /* cy*cz and -sy, by the X scale of 2 */
+    NuGCutPCRigidMatrix(other, 0, 3, &m);
+    CHECK(memcmp(m.m, plain.m, sizeof(plain.m)) == 0);
+    NuGCutPCSceneAngleTable(scene, NULL);
+    NuGCutPCRigidMatrix(scene, 0, 3, &m);
+    CHECK(memcmp(m.m, plain.m, sizeof(plain.m)) == 0);
+    NuGCutPCSceneFree(scene);
+    NuGCutPCSceneFree(other);
+}
+
 static void test_cameras(void)
 {
     NUGCUTPCSCENE_s *scene = load_scene();
@@ -360,6 +493,92 @@ static void test_cameras(void)
     NuGCutPCCameraMatrix(scene, 0, 3, &m);
     CHECK(memcmp(m.m, IDENTITY, sizeof(IDENTITY)) == 0);
     NuGCutPCSceneFree(scene);
+}
+
+static void test_camera_samples(void)
+{
+    for (unsigned malformed = 0; malformed < 6; malformed++) {
+        PcfBuilder b = {0};
+        put_scene(&b, 0);
+        PCF_TYPE(&b, "camera_sample", {"camera", PCF_U32, 1}, {"time", PCF_F32, 1}, {"matrix", PCF_F32, 16},
+                 {"blend_next", PCF_U8, 1});
+        PcfTable *samples = pcf_table(&b, "CAMS", "camera_sample", 2);
+        float matrix[16];
+        memcpy(matrix, IDENTITY, sizeof(matrix));
+        matrix[12] = 38.125f;
+        if (malformed == 3) {
+            matrix[0] = matrix[5] = 0;
+            matrix[1] = 1;
+            matrix[4] = -1;
+        }
+        if (malformed == 4) matrix[1] = .5f;
+        pcf_set(&b, samples, 0, "blend_next", 0, malformed == 3 || malformed == 4);
+        pcf_set(&b, samples, 1, "blend_next", 0, malformed == 5);
+        pcf_set(&b, samples, 0, "camera", 0, 1);
+        pcf_set(&b, samples, 0, "time", 0, 5);
+        pcf_set_matrix(&b, samples, 0, matrix);
+        pcf_set(&b, samples, 1, "camera", 0, malformed == 1 ? 2 : 1);
+        pcf_set(&b, samples, 1, "time", 0, malformed == 2 ? 5 : 6);
+        pcf_set_matrix(&b, samples, 1, IDENTITY);
+
+        NUGCUTPCERROR_s error;
+        NUGCUTPCSCENE_s *scene = load(&b, &error);
+        if (!malformed || malformed == 3 || malformed == 4) {
+            CHECK(scene);
+            if (scene) {
+                instNUGCUTPCSCENE_s *inst = instNuGCutPCSceneCreate(scene);
+                instNuGCutPCSceneStart(inst);
+                instNuGCutPCSceneUpdate(inst, 4);
+                NUGCUTPCMTX_s out;
+                CHECK(instNuGCutPCSceneCamera(inst, &out) == 1);
+                CHECK(memcmp(out.m, matrix, sizeof(matrix)) == 0);
+                instNuGCutPCSceneUpdate(inst, .5f);
+                CHECK(instNuGCutPCSceneCamera(inst, &out) == 1);
+                CHECK(near(out.m[12], malformed == 3 ? 19.0625f : 4.5f));
+                if (malformed == 3) {
+                    CHECK(near(out.m[0], sqrtf(.5f)) && near(out.m[1], sqrtf(.5f)));
+                }
+                instNuGCutPCSceneUpdate(inst, .5f);
+                CHECK(instNuGCutPCSceneCamera(inst, &out) == 1);
+                CHECK(memcmp(out.m, IDENTITY, sizeof(IDENTITY)) == 0);
+                instNuGCutPCSceneDestroy(inst);
+            }
+        } else {
+            CHECK(!scene && strstr(error.text, "camera sample"));
+        }
+        NuGCutPCSceneFree(scene);
+    }
+}
+
+static void test_signals(void)
+{
+    for (unsigned invalid = 0; invalid < 3; invalid++) {
+        PcfBuilder b = {0};
+        put_scene(&b, 0);
+        PCF_TYPE(&b, "signal", {"name", PCF_STR, 1}, {"curve", PCF_REF, 1});
+        PcfTable *signals = pcf_table(&b, "SIGS", "signal", 2);
+        pcf_set_str(&b, signals, 0, "name", "sky.light");
+        pcf_set_str(&b, signals, 1, "name", invalid == 1 ? "sky.light" : "earth.mix");
+        pcf_set(&b, signals, 0, "curve", 0, invalid == 2 ? PCF_NONE : C_TWO);
+        pcf_set(&b, signals, 1, "curve", 0, C_TX);
+        NUGCUTPCERROR_s error;
+        NUGCUTPCSCENE_s *scene = load(&b, &error);
+        if (invalid) {
+            CHECK(!scene);
+        } else {
+            CHECK(scene);
+            float value = -1;
+            CHECK(NuGCutPCSignalCount(scene) == 2);
+            const char *name = NuGCutPCSignalName(scene, 0);
+            CHECK(name && !strcmp(name, "earth.mix"));
+            CHECK(NuGCutPCSignalAt(scene, 0, 4, &value) && near(value, 3));
+            CHECK(!NuGCutPCSignalAt(scene, 2, 4, &value) && near(value, 3));
+            CHECK(NuGCutPCSignalSample(scene, "earth.mix", 4, &value) && near(value, 3));
+            CHECK(NuGCutPCSignalSample(scene, "sky.light", 4, &value) && near(value, 2));
+            CHECK(!NuGCutPCSignalSample(scene, "Earth.mix", 4, &value) && near(value, 2));
+        }
+        NuGCutPCSceneFree(scene);
+    }
 }
 
 static void test_instance(void)
@@ -681,8 +900,13 @@ int main(int argc, char **argv)
     test_curves();
     test_cast();
     test_animated_palette();
+    test_sampled_palette();
     test_rigids();
+    test_rigid_samples();
+    test_angle_table();
     test_cameras();
+    test_camera_samples();
+    test_signals();
     test_instance();
     test_newer_and_older_files();
     test_refused();

@@ -1,7 +1,8 @@
 /* Host TexAnim V2; V1 interpreter and public record layouts remain unchanged. */
+#include "port/opening/logos.h"
 #include "port/nutexanm.h"
 #include "script/bursts.h"
-#include "port/nufpar.h"
+#include "port/nufparpc.h"
 #include "port/heap.h"
 #include "port/signals.h"
 #include "gfx/rndr.h"
@@ -17,8 +18,12 @@
 #include <stdio.h>
 #include <string.h>
 
+enum { TRACK_GATES = 8, TRACK_IMAGES = 256 };
+#define AT_REST (-2) /* a track's time outside a play, when it has a rest image; -1 is restored */
+/* An "image N TIME [to TIME]" row: the image, its time in ticks, and the most a seeded hold adds to it. */
+typedef struct { int image; int64_t ticks, spread; } ListImage;
 typedef struct { int64_t time; double value[2]; } UVKey;
-typedef struct { NwBurst recipe; bool session; } Burst;
+typedef struct { NwBurst recipe; bool session; int chance; /* of a burst in a slot, 0-100; -1: not given */ } Burst;
 typedef struct {
     double value[7];
     int first[3], count[3], total, capacity, address;
@@ -26,7 +31,7 @@ typedef struct {
     bool active, mips, policy;
     int64_t denominator, ticks;
     UVKey *keys;
-    int64_t time[3][2]; /* step, start, duration in authored units, before final clock conversion */
+    int64_t time[4][2]; /* step, start, duration, period in authored units, before final clock conversion */
     unsigned controls, owned;
     NwTexAnimSequence *timing;
     int64_t last_key;
@@ -38,12 +43,20 @@ typedef struct {
     short image_tid;
     unsigned kind;
     Burst *burst;
+    bool seeded; /* an image row has a seeded hold */
+    /* "image" rows, in place of frames and step: the images in the order written, each for its own time. */
+    ListImage images[TRACK_IMAGES];
+    int image_count;
+    /* "while SIGNAL" / "unless SIGNAL" rows: the track plays while every one of them lets it. */
+    struct { char signal[32]; bool unless; } gates[TRACK_GATES];
+    int gate_count;
+    char on[32]; /* "on SIGNAL": what the track starts from; empty: its clock */
 } Track;
 typedef struct {
     struct nufpar_s *parser;
     const char *path;
     NwTexAnimError *error;
-    char words[6][256];
+    char words[24][256]; /* the longest row: a key of four parts, bezier, with four handle numbers a part */
     bool replay;
     UVPlan *uv;
     Track *tracks;
@@ -74,6 +87,7 @@ static bool fail(Compile *c, const char *reason)
     return false;
 }
 
+static bool uint32_word(const char *text, uint32_t *value);
 static bool space(char ch)
 {
     return ch == ' ' || ch == '\t';
@@ -82,9 +96,9 @@ static bool space(char ch)
 /* NuFPar owns file/line buffering. These are V2's strict row and comment rules. */
 static int row(Compile *c)
 {
-    while (c->replay || NuFParGetLine(c->parser)) {
+    while (c->replay || NuFParPCGetLine(c->parser)) {
         c->replay = false;
-        const char *p = NuFParLine(c->parser);
+        const char *p = NuFParPCLine(c->parser);
         int count = 0;
         while (*p) {
             while (space(*p)) p++;
@@ -114,7 +128,7 @@ static int row(Compile *c)
         }
         if (count) return count;
     }
-    const char *error = NuFParGetError(c->parser);
+    const char *error = NuFParPCGetError(c->parser);
     if (error) {
         fail(c, error);
         return -1;
@@ -249,7 +263,48 @@ static int control(Compile *c, int count)
     }
     return 1;
 }
-static bool uv_read(Compile *c)
+/* while SIGNAL, unless SIGNAL, on SIGNAL: what a track of any kind listens to. 1 for such a row, 0 for another,
+   -1 for one that is wrong. */
+static int listen_row(Compile *c, Track *t, int count)
+{
+    if (!strcmp(c->words[0],"while") || !strcmp(c->words[0],"unless")) {
+        if (t->gate_count==TRACK_GATES || count!=2 || !name(t->gates[t->gate_count].signal,c->words[1])) {
+            fail(c,"expected while SIGNAL or unless SIGNAL, at most eight a track"); return -1;
+        }
+        t->gates[t->gate_count++].unless=c->words[0][0]=='u';
+        return 1;
+    }
+    if (!strcmp(c->words[0],"on")) {
+        if (t->on[0] || count!=2 || !name(t->on,c->words[1])) { fail(c,"expected a single on SIGNAL"); return -1; }
+        return 1;
+    }
+    return 0;
+}
+/* period P and jitter FRACTION SEED of a uv track: 1 for such a row, 0 for another, -1 for one that is wrong. */
+static int uv_period_row(Compile *c, NwTexAnimSequence *s, int count)
+{
+    UVPlan *u=c->uv;
+    if (!strcmp(c->words[0],"period")) {
+        int64_t *r=u->time[3];
+        if (r[0] || count!=2 || !fraction(c->words[1],&r[0],&r[1]) || !r[0] ||
+            !multiply(u->denominator/gcd(u->denominator,r[1]),r[1],&u->denominator)) {
+            fail(c,"invalid or duplicate period"); return -1;
+        }
+        u->time[0][0]=1; /* its step: one unit of the file, the grain of its jitter */
+        return 1;
+    }
+    if (!strcmp(c->words[0],"jitter")) {
+        int64_t a,b;
+        if (s->jitter_den || count!=3 || !fraction(c->words[1],&a,&b) || a>b || b>UINT32_MAX ||
+            !uint32_word(c->words[2],&s->jitter_seed)) {
+            fail(c,"expected a single jitter FRACTION SEED (fraction of the period, at most 1)"); return -1;
+        }
+        s->jitter_num=(uint32_t)a; s->jitter_den=(uint32_t)b;
+        return 1;
+    }
+    return 0;
+}
+static bool uv_read(Compile *c, Track *t)
 {
     UVPlan *u = c->uv; char id[32];
     if (!u || !name(id,c->words[1])) return fail(c,"invalid or unsupported UV track");
@@ -258,6 +313,8 @@ static bool uv_read(Compile *c)
     while ((count=row(c)) > 0 && strcmp(c->words[0],"}")) {
         int ctl=control(c,count);
         if (ctl<0) return false;
+        if (ctl) continue;
+        if ((ctl=listen_row(c,t,count))<0 || (!ctl && (ctl=uv_period_row(c,&t->sequence,count))<0)) return false;
         if (ctl) continue;
         const char *p = c->words[0];
         int axis = !strcmp(p,"offset") ? 0 : !strcmp(p,"scale") ? 1 : !strcmp(p,"rotation") ? 2 :
@@ -316,6 +373,16 @@ static bool burst_read(Compile *c, Track *t)
         }
         if (!strcmp(c->words[0],"playback") || !strcmp(c->words[0],"finish") || !strcmp(c->words[0],"duration"))
             return fail(c,"burst requires explicit clock or stop, not finite playback controls");
+        int listens=listen_row(c,t,count);
+        if (listens<0) return false;
+        if (listens) continue;
+        if (!strcmp(c->words[0],"chance")) {
+            uint32_t chance;
+            if (t->burst->chance>=0 || count!=2 || !uint32_word(c->words[1],&chance) || chance>100)
+                return fail(c,"expected a single chance 0-100");
+            t->burst->chance=(int)chance;
+            continue;
+        }
         int ctl=control(c,count);
         if (ctl<0) return false;
         if (ctl) continue;
@@ -407,21 +474,28 @@ static bool whole(const char *text, int64_t *value)
     return digits(&text, value) && !*text && *value >= 1 && *value <= INT32_MAX;
 }
 
-/* key TIME VALUE [linear|step]: times strictly increase; step is the default. */
+/* key TIME VALUE [linear|smooth|step | bezier IN_DT IN_DV OUT_DT OUT_DV]: times strictly increase; step is the
+   default. The handles of a bezier key are relative to it: the in one at or before its time, the out one at or
+   after. */
 static bool param_key(Compile *c, NwCurve *curve, int count)
 {
-    double time, value;
+    double time, value, handles[4] = {0};
     bool linear = count == 4 && !strcmp(c->words[3], "linear"), smooth = count == 4 && !strcmp(c->words[3], "smooth");
-    if ((count != 3 && count != 4) || (count == 4 && !linear && !smooth && strcmp(c->words[3], "step")))
-        return fail(c, "expected key TIME VALUE [linear|smooth|step]");
+    bool bezier = count == 8 && !strcmp(c->words[3], "bezier");
+    if ((count != 3 && count != 4 && !bezier) || (count == 4 && !linear && !smooth && strcmp(c->words[3], "step")))
+        return fail(c, "expected key TIME VALUE [linear|smooth|step|bezier IN_DT IN_DV OUT_DT OUT_DV]");
     if (!number(c->words[1], &time) || time < 0 || !number(c->words[2], &value))
         return fail(c, "invalid key time or value");
+    for (int i = 0; bezier && i < 4; i++)
+        if (!number(c->words[4 + i], &handles[i])) return fail(c, "invalid bezier handle");
+    if (bezier && (handles[0] > 0 || handles[2] < 0)) return fail(c, "a bezier key's in handle is before it, its out handle after");
     if (curve->key_count && (float)time <= c->curve_keys_last)
         return fail(c, "key times must increase");
     if ((size_t)c->curve_key_count >= PARAM_KEY_BUDGET) return fail(c, "param key budget exceeded");
     if (c->curve_keys) {
         if (c->curve_key_count >= c->curve_key_capacity) return fail(c, "param key layout changed");
-        c->curve_keys[c->curve_key_count] = (NwCurveKey){(float)time, (float)value, linear, smooth};
+        c->curve_keys[c->curve_key_count] = (NwCurveKey){(float)time, (float)value, linear, smooth, bezier,
+            (float)handles[0], (float)handles[1], (float)handles[2], (float)handles[3]};
     }
     c->curve_keys_last = (float)time;
     c->curve_key_count++;
@@ -515,6 +589,90 @@ static bool param_finish(Compile *c, NwCurve *curve, unsigned seen, int first_ke
     return true;
 }
 
+/* ---- a param with parts: several values on one set of key times, a colour or a position ---- */
+
+enum { PARAM_PARTS = 4 };
+typedef struct { char names[PARAM_PARTS][32]; int count; } Parts;
+
+/* parts A B [C [D]]: the param is that many values. Each is a curve of its own, NAME.A, NAME.B... */
+static bool parts_row(Compile *c, const NwCurve *curve, int count, Parts *parts)
+{
+    if (count < 3 || count > 1 + PARAM_PARTS) return fail(c, "expected parts A B [C [D]]");
+    for (int k = 0; k < count - 1; k++) {
+        const char *part = c->words[k + 1];
+        if (!*part || strlen(curve->name) + 1 + strlen(part) >= sizeof(curve->name))
+            return fail(c, "a part's name, after the param's and a dot, is too long or empty");
+        for (int j = 0; j < k; j++)
+            if (!strcmp(parts->names[j], part)) return fail(c, "duplicate part name");
+        strcpy(parts->names[k], part);
+    }
+    parts->count = count - 1;
+    return true;
+}
+
+/* key TIME VALUE... [linear|smooth|step | bezier and IN_DT IN_DV OUT_DT OUT_DV a part]: a value a part. The row's
+   keys are stored side by side. */
+static bool parts_key(Compile *c, NwCurve *curve, int count, int parts)
+{
+    const char *mode = count > parts + 2 ? c->words[parts + 2] : "step";
+    bool linear = !strcmp(mode, "linear"), smooth = !strcmp(mode, "smooth"), bezier = !strcmp(mode, "bezier");
+    double time, value[PARAM_PARTS], handles[PARAM_PARTS][4] = {{0}};
+    if (count != (bezier ? 5 * parts + 3 : count == parts + 2 ? parts + 2 : parts + 3) ||
+        (!linear && !smooth && !bezier && strcmp(mode, "step")))
+        return fail(c, "expected key TIME and a value a part, then [linear|smooth|step|bezier and four handles a part]");
+    if (!number(c->words[1], &time) || time < 0) return fail(c, "invalid key time or value");
+    for (int k = 0; k < parts; k++)
+        if (!number(c->words[k + 2], &value[k])) return fail(c, "invalid key time or value");
+    for (int k = 0; bezier && k < parts; k++) {
+        for (int h = 0; h < 4; h++)
+            if (!number(c->words[parts + 3 + 4 * k + h], &handles[k][h])) return fail(c, "invalid bezier handle");
+        if (handles[k][0] > 0 || handles[k][2] < 0)
+            return fail(c, "a bezier key's in handle is before it, its out handle after");
+    }
+    if (curve->key_count && (float)time <= c->curve_keys_last) return fail(c, "key times must increase");
+    if ((size_t)c->curve_key_count + (size_t)parts > PARAM_KEY_BUDGET) return fail(c, "param key budget exceeded");
+    if (c->curve_keys) {
+        if (c->curve_key_count + parts > c->curve_key_capacity) return fail(c, "param key layout changed");
+        for (int k = 0; k < parts; k++)
+            c->curve_keys[c->curve_key_count + k] = (NwCurveKey){(float)time, (float)value[k], linear, smooth, bezier,
+                (float)handles[k][0], (float)handles[k][1], (float)handles[k][2], (float)handles[k][3]};
+    }
+    c->curve_keys_last = (float)time;
+    c->curve_key_count += parts;
+    curve->key_count++;
+    return true;
+}
+
+/* Keys read a row at a time, side by side, laid a part after another: a curve's keys are one run. */
+static bool keys_by_part(NwCurveKey *keys, uint32_t rows, int parts)
+{
+    size_t size = (size_t)rows * (size_t)parts * sizeof(*keys);
+    NwCurveKey *read = SDL_malloc(size ? size : 1);
+    if (!read) return false;
+    memcpy(read, keys, size);
+    for (uint32_t r = 0; r < rows; r++)
+        for (int k = 0; k < parts; k++) keys[(size_t)k * rows + r] = read[(size_t)r * parts + k];
+    SDL_free(read);
+    return true;
+}
+
+/* The curves of a param with parts: the same times, playback and start, each its own values and its own name. */
+static bool parts_finish(Compile *c, NwCurve *curve, unsigned seen, int first_key, const Parts *parts)
+{
+    const unsigned allowed = PARAM_BIT(PARAM_KEY) | PARAM_BIT(PARAM_PLAYBACK) | PARAM_BIT(PARAM_DURATION) |
+                             PARAM_BIT(PARAM_START);
+    if (seen & ~allowed) return fail(c, "a param with parts has keys, playback, duration and start");
+    if (c->curve_keys && !keys_by_part(c->curve_keys + first_key, curve->key_count, parts->count))
+        return fail(c, "cannot allocate the param's keys");
+    char base[sizeof(curve->name)];
+    strcpy(base, curve->name);
+    for (int k = 0; k < parts->count; k++) {
+        SDL_snprintf(curve->name, sizeof(curve->name), "%s.%s", base, parts->names[k]);
+        if (!param_finish(c, curve, seen, first_key + k * (int)curve->key_count)) return false;
+    }
+    return true;
+}
+
 /* param NAME { ... }: the header row is already read and checked. */
 static bool param_read(Compile *c, int64_t rate_num, int64_t rate_den)
 {
@@ -523,17 +681,32 @@ static bool param_read(Compile *c, int64_t rate_num, int64_t rate_den)
     if (c->cut_clock && !strcmp(curve.name, "frame")) return fail(c, "frame is the cut clock's own signal");
     int first_key = c->curve_key_count, count;
     unsigned seen = 0;
+    Parts parts = {.count = 0};
     c->curve_keys_last = 0;
     while ((count = row(c)) > 0 && strcmp(c->words[0], "}")) {
+        if (!strcmp(c->words[0], "parts")) {
+            if (seen || parts.count) return fail(c, "parts is a param's first row, once");
+            if (!parts_row(c, &curve, count, &parts)) return false;
+            continue;
+        }
         int field = param_field(c->words[0]);
         if (field < 0) return fail(c, "unknown param property");
         if (field != PARAM_KEY && (seen & PARAM_BIT(field))) return fail(c, "duplicate param property");
         seen |= PARAM_BIT(field);
-        if (!param_property(c, &curve, (ParamField)field, count)) return false;
+        bool read = parts.count && field == PARAM_KEY ? parts_key(c, &curve, count, parts.count) :
+                                                       param_property(c, &curve, (ParamField)field, count);
+        if (!read) return false;
     }
     if (count < 0) return false;
     if (count != 1) return fail(c, "incomplete param track");
-    return param_finish(c, &curve, seen, first_key);
+    return parts.count ? parts_finish(c, &curve, seen, first_key, &parts) : param_finish(c, &curve, seen, first_key);
+}
+/* The longest wait before a period's play, in whole steps: the jitter's fraction of the period. */
+static uint64_t jitter_steps(const NwTexAnimSequence *s)
+{
+    if (!s->jitter_num) return 0;
+    uint64_t steps=(uint64_t)(s->period_ticks/s->step_ticks);
+    return steps/s->jitter_den*s->jitter_num+steps%s->jitter_den*s->jitter_num/s->jitter_den;
 }
 static bool finish_track(Compile *c, Track *t, int64_t unit, int64_t rate_num, int64_t rate_den)
 {
@@ -542,19 +715,64 @@ static bool finish_track(Compile *c, Track *t, int64_t unit, int64_t rate_num, i
     s->ticks_per_unit=unit;
     if (!multiply(rate_num,unit/rate_den,&s->ticks_per_second))
         return fail(c,"time base exceeds signed 64-bit budget");
-    int64_t *out[]={&s->step_ticks,&s->start_ticks,&s->duration_ticks};
-    for (int j=0; j<3; j++) if (unit%u->time[j][1] || !multiply(u->time[j][0],unit/u->time[j][1],out[j]))
+    int64_t *out[]={&s->step_ticks,&s->start_ticks,&s->duration_ticks,&s->period_ticks};
+    for (int j=0; j<4; j++) if (unit%u->time[j][1] || !multiply(u->time[j][0],unit/u->time[j][1],out[j]))
         return fail(c,"track time exceeds signed 64-bit budget");
     if (t->burst) return true;
     if (t->kind==NW_TEXANIM_IMAGE) {
         int64_t n=(int64_t)s->last-s->first+1;
         if (s->playback==NW_TEXANIM_PINGPONG && n>1) n=2*(n-1);
-        if (!multiply(n,s->step_ticks,&s->duration_ticks)) return fail(c,"image period overflow");
-    } else if ((s->playback || s->finish_restore) && !s->duration_ticks)
+        if (!t->image_count && !multiply(n,s->step_ticks,&s->duration_ticks)) return fail(c,"image period overflow");
+        for (int k=0; k<t->image_count; k++) { /* a list: the longest one play can be */
+            const ListImage *e=&t->images[k];
+            if (!k) s->duration_ticks=0;
+            if (e->ticks>INT64_MAX-e->spread || s->duration_ticks>INT64_MAX-e->ticks-e->spread)
+                return fail(c,"image period overflow");
+            s->duration_ticks+=e->ticks+e->spread;
+        }
+        if (s->period_ticks && s->playback==NW_TEXANIM_LOOP)
+            return fail(c,"a sequence with a period plays once or pingpong in each, not loop");
+        if (s->period_ticks && s->period_ticks<s->duration_ticks)
+            return fail(c,"sequence period is shorter than one play of its frames");
+        if (s->period_ticks && (int64_t)jitter_steps(s)>(s->period_ticks-s->duration_ticks)/s->step_ticks)
+            return fail(c,"jitter leaves no room in the period for one play");
+    } else if ((s->playback || s->finish_restore || s->period_ticks) && !s->duration_ticks)
         return fail(c,"UV playback requires duration");
+    else if (s->period_ticks && s->playback)
+        return fail(c,"a uv track with a period plays once in each");
+    else if (s->period_ticks && (s->period_ticks<s->duration_ticks ||
+             (int64_t)jitter_steps(s)>(s->period_ticks-s->duration_ticks)/s->step_ticks))
+        return fail(c,"jitter leaves no room in the period for one play");
+    if (s->jitter_den && !s->period_ticks) return fail(c,"jitter needs a period");
     if (t->kind!=NW_TEXANIM_IMAGE && ((s->duration_ticks && u->last_key>s->duration_ticks) ||
         (s->playback==NW_TEXANIM_PINGPONG && s->duration_ticks>INT64_MAX/2)))
         return fail(c,"invalid UV duration");
+    return true;
+}
+/* A time of a row, in the file's units: into the effect's common clock, and as ticks once that is known. */
+static bool row_time(Compile *c, const char *word, int64_t *ticks)
+{
+    UVPlan *u=c->uv;
+    int64_t n,d;
+    if (!fraction(word,&n,&d) || !multiply(u->denominator/gcd(u->denominator,d),d,&u->denominator)) return false;
+    *ticks=0;
+    return !u->ticks || (u->ticks%d==0 && multiply(n,u->ticks/d,ticks));
+}
+/* image N TIME [to TIME]: the next image of a list, for that time, or for a seeded time between the two. */
+static bool image_row(Compile *c, Track *t, int count)
+{
+    const char *word=c->words[1];
+    int64_t n,longest=0;
+    ListImage *e=&t->images[t->image_count];
+    if (t->image_count==TRACK_IMAGES) return fail(c,"more than 256 image rows in one sequence");
+    if ((count!=3 && (count!=5 || strcmp(c->words[3],"to"))) || !digits(&word,&n) || *word || n>INT_MAX ||
+        !row_time(c,c->words[2],&e->ticks) || (count==5 && !row_time(c,c->words[4],&longest)))
+        return fail(c,"expected image N TIME [to TIME]");
+    if ((c->uv->ticks && !e->ticks) || (count==5 && longest<e->ticks)) return fail(c,"an image's time is above 0, its longest not below it");
+    e->image=(int)n;
+    e->spread=count==5 ? longest-e->ticks : 0;
+    if (count==5) t->seeded=true;
+    t->image_count++;
     return true;
 }
 static bool sequence_read(Compile *c, Track *t)
@@ -572,6 +790,20 @@ static bool sequence_read(Compile *c, Track *t)
                 return fail(c,"expected a single source resource ID");
             seen|=4; continue;
         }
+        if ((ctl=listen_row(c,t,count))<0) return false;
+        if (ctl) continue;
+        if (!strcmp(c->words[0],"image")) {
+            if (!image_row(c,t,count)) return false;
+            continue;
+        }
+        if (!strcmp(c->words[0],"jitter")) {
+            int64_t a,b;
+            if ((seen&16) || count!=3 || !fraction(c->words[1],&a,&b) || a>b || b>UINT32_MAX ||
+                !uint32_word(c->words[2],&s->jitter_seed))
+                return fail(c,"expected a single jitter FRACTION SEED (fraction of the period, at most 1)");
+            s->jitter_num=(uint32_t)a; s->jitter_den=(uint32_t)b;
+            seen|=16; continue;
+        }
         if (count!=2) return fail(c,"expected one value per property");
         if (!strcmp(c->words[0],"frames")) {
             if ((seen&1) || !frames(c->words[1],&s->first,&s->last)) return fail(c,"invalid or duplicate frames");
@@ -581,10 +813,33 @@ static bool sequence_read(Compile *c, Track *t)
             if ((seen&2) || !fraction(c->words[1],&r[0],&r[1]) || !r[0]) return fail(c,"invalid or duplicate step");
             if (!multiply(u->denominator/gcd(u->denominator,r[1]),r[1],&u->denominator)) return fail(c,"step clock overflow");
             seen|=2;
+        } else if (!strcmp(c->words[0],"period")) {
+            int64_t *r=u->time[3];
+            if ((seen&8) || !fraction(c->words[1],&r[0],&r[1]) || !r[0]) return fail(c,"invalid or duplicate period");
+            if (!multiply(u->denominator/gcd(u->denominator,r[1]),r[1],&u->denominator)) return fail(c,"period clock overflow");
+            seen|=8;
+        } else if (!strcmp(c->words[0],"rest")) {
+            const char *word=c->words[1];
+            int64_t n;
+            if (s->has_rest || !digits(&word,&n) || *word || n>INT_MAX) return fail(c,"invalid or duplicate rest image");
+            s->has_rest=true; s->rest=(int)n;
         } else return fail(c,"unknown sequence property");
     }
     if (count<0) return false;
-    if (count!=1 || (seen&3)!=3) return fail(c,"incomplete sequence");
+    if (t->image_count && (seen&3)) return fail(c,"a sequence has frames and step, or image rows");
+    if (count!=1 || (!t->image_count && (seen&3)!=3)) return fail(c,"incomplete sequence");
+    if (t->image_count) {
+        if (s->playback==NW_TEXANIM_PINGPONG) return fail(c,"image rows are written there and back, not pingpong");
+        if (t->seeded && !(seen&16)) return fail(c,"a seeded image time needs a period and a jitter, for its seed");
+        if (s->source[0]) return fail(c,"image rows are of the model's list, not of a resource");
+        u->time[0][0]=1; /* its step: one unit of the file, the grain of a jitter and of a seeded time */
+        s->first=s->last=t->images[0].image;
+        for (int k=1; k<t->image_count; k++) {
+            s->first=SDL_min(s->first,t->images[k].image);
+            s->last=SDL_max(s->last,t->images[k].image);
+        }
+    }
+    if ((seen&16) && !(seen&8)) return fail(c,"jitter needs a period");
     if (s->source[0] && (s->first || s->last)) return fail(c,"external image requires frames 0..0");
     return true;
 }
@@ -664,9 +919,9 @@ static bool compile(Compile *c, NwTexAnimSequence *sequence)
             continue;
         }
         Track t={.sequence=base,.uv={.value={0,0,1,1,0,.5,.5},.address=-1,.active=render,.mips=mips,.policy=render,
-            .denominator=1,.ticks=fixed,.keys=c->keys,.capacity=c->key_capacity,.total=c->key_count,.time={{0,1},{0,1},{0,1}}}};
+            .denominator=1,.ticks=fixed,.keys=c->keys,.capacity=c->key_capacity,.total=c->key_count,.time={{0,1},{0,1},{0,1},{0,1}}}};
         bool burst=!strcmp(c->words[0],"burst"), image=burst || !strcmp(c->words[0],"sequence");
-        Burst recipe={0};
+        Burst recipe={.chance=-1};
         t.burst=burst ? &recipe : NULL;
         if (count!=3 || (!image && strcmp(c->words[0],"uv")) || strcmp(c->words[2],"{") ||
             !name(t.sequence.track,c->words[1])) return fail(c,"expected sequence/uv NAME {");
@@ -674,7 +929,7 @@ static bool compile(Compile *c, NwTexAnimSequence *sequence)
         if (!image) t.sequence.first=t.sequence.last=-1;
         t.uv.timing=&t.sequence;
         c->uv=&t.uv;
-        if (!(burst ? burst_read(c,&t) : image ? sequence_read(c,&t) : uv_read(c))) return false;
+        if (!(burst ? burst_read(c,&t) : image ? sequence_read(c,&t) : uv_read(c,&t))) return false;
         if (burst) {
             if (c->bursts) {
                 if (c->burst_count>=c->burst_capacity) return fail(c,"burst IR layout changed");
@@ -715,14 +970,14 @@ static bool compile(Compile *c, NwTexAnimSequence *sequence)
 extern int NuFileSeek(int handle, int offset, int origin);
 static bool rewind_parser(Compile *c, struct nufparpos_s *start)
 {
-    NuFParSetPos(c->parser,start); c->parser->line_num=start->line_num; c->replay=false;
+    NuFParPCSetPos(c->parser,start); c->parser->line_num=start->line_num; c->replay=false;
     c->parser->buffend=start->cpos-1;
     return NuFileSeek(c->parser->fh,start->cpos,0) == start->cpos || fail(c,"cannot rewind ATS parser");
 }
 static bool measure_program(Compile *c, NwTexAnimSequence *s, UVPlan *u, struct nufparpos_s *start)
 {
-    NuFParGetPos(c->parser,start); c->uv=u;
-    bool ok = NuFParSetLimits(c->parser,4096,255) && compile(c,s);
+    NuFParPCGetPos(c->parser,start); c->uv=u;
+    bool ok = NuFParPCSetLimits(c->parser,4096,255) && compile(c,s);
     u->ticks = s->ticks_per_unit;
     return ok;
 }
@@ -732,22 +987,39 @@ bool nw_texanim_read_sequence(const char *path, NwTexAnimSequence *output, NwTex
     NwTexAnimSequence sequence = {0};
     if (error) *error = (NwTexAnimError){0};
     if (!path || !output) return fail(&c, "path and output are required");
-    c.parser = NuFParCreate((char *)path);
+    c.parser = NuFParPCCreate((char *)path);
     if (!c.parser) return fail(&c, "cannot open parser (file, allocation or text budget)");
     UVPlan u={0}; struct nufparpos_s start;
     bool ok = measure_program(&c,&sequence,&u,&start) && !c.burst_count && c.sequence_count==1 && c.uv_count<=1 &&
               rewind_parser(&c,&start) && compile(&c,&sequence);
     if (!ok && error && !error->message[0]) fail(&c,"read_sequence requires one sequence and at most one UV track");
     if (ok) *output = sequence;
-    NuFParDestroy(c.parser);
+    NuFParPCDestroy(c.parser);
     return ok;
 }
 
+/* A sequence with a period, ticks after its start: the time into this period's play, which begins a seeded number
+   of whole steps in. Tracks with the same period, step, jitter and seed begin together, whatever their images.
+   Before the play it is as before the track's start, after it as after its end: a pingpong is back on its first
+   image, a once holds its last. */
+static int64_t period_time(const NwTexAnimSequence *s, int64_t ticks, int64_t play, bool uv)
+{
+    int64_t at=ticks%s->period_ticks;
+    uint32_t number=(uint32_t)(ticks/s->period_ticks)+1; /* from 1: the first play waits too, by its seed */
+    at-=(int64_t)(nw_curve_hash32(number*s->jitter_seed)%(jitter_steps(s)+1))*s->step_ticks;
+    if (at<0) return s->before_restore ? -1 : s->has_rest ? AT_REST : 0;
+    if (at<play) return at;
+    if (uv) return s->finish_restore ? -1 : play; /* its last values */
+    return s->finish_restore ? -1 : s->has_rest ? AT_REST : s->playback==NW_TEXANIM_PINGPONG ? 0 : play-1;
+}
 static int64_t track_time(const NwTexAnimSequence *s, int64_t ticks, int64_t duration, bool uv)
 {
-    if (ticks<s->start_ticks) return s->before_restore ? -1 : 0;
+    if (ticks<s->start_ticks) return s->before_restore ? -1 : s->has_rest ? AT_REST : 0;
     ticks-=s->start_ticks;
-    if (s->playback==NW_TEXANIM_ONCE) return s->finish_restore && duration && ticks>=duration ? -1 : ticks;
+    if (s->period_ticks && duration>0) return period_time(s,ticks,duration,uv);
+    if (s->playback==NW_TEXANIM_ONCE && duration && ticks>=duration && (s->finish_restore || s->has_rest))
+        return s->finish_restore ? -1 : AT_REST;
+    if (s->playback==NW_TEXANIM_ONCE) return ticks;
     if (duration<=0) return -1;
     int64_t period=uv && s->playback==NW_TEXANIM_PINGPONG ? duration*2 : duration;
     ticks%=period;
@@ -760,10 +1032,60 @@ int nw_texanim_sample_sequence(const NwTexAnimSequence *s, int64_t ticks)
     int64_t span=(int64_t)s->last-s->first, count=s->playback==NW_TEXANIM_PINGPONG && span ? span*2 : span+1, period;
     if (!multiply(count,s->step_ticks,&period)) return -1;
     int64_t local=track_time(s,ticks,period,false);
+    if (local==AT_REST) return s->rest;
     if (local<0) return -1;
     int64_t frame=local/s->step_ticks;
     if (s->playback==NW_TEXANIM_PINGPONG && frame>span) frame=span*2-frame;
     return s->first+(int)(frame>span ? span : frame);
+}
+
+/* The image a track of "image" rows is on. Each row lasts its time, plus, when it has a longest time, a seeded
+   number of the file's units that changes with the period: an eye stays shut a little longer or shorter at each
+   blink. Past the last row of a play the track is at rest, restored, or still on that row's image. */
+static int list_frame(const Track *t, int64_t ticks)
+{
+    const NwTexAnimSequence *s=&t->sequence;
+    int64_t at=track_time(s,ticks,s->duration_ticks,false);
+    if (at==AT_REST) return s->rest;
+    if (at<0) return -1;
+    uint32_t play=s->period_ticks ? (uint32_t)((ticks-s->start_ticks)/s->period_ticks)+1 : 0;
+    for (int k=0; k<t->image_count; k++) {
+        const ListImage *e=&t->images[k];
+        int64_t length=e->ticks;
+        if (e->spread) {
+            uint64_t units=(uint64_t)(e->spread/s->ticks_per_unit);
+            length+=(int64_t)(nw_curve_hash32(play*s->jitter_seed+(uint32_t)(k+1)*0x9E3779B9u)%(units+1))*s->ticks_per_unit;
+        }
+        if (at<length) return e->image;
+        at-=length;
+    }
+    return s->finish_restore ? -1 : s->has_rest ? s->rest : t->images[t->image_count-1].image;
+}
+/* The image a finished track stays on: its rest, else the last it shows. (Not a sample: with a start at the end
+   of time the latest instant is still before it.) */
+static int end_frame(const Track *t)
+{
+    const NwTexAnimSequence *s=&t->sequence;
+    return s->has_rest ? s->rest : t->image_count ? t->images[t->image_count-1].image : s->last;
+}
+/* The image a track of images is on at ticks of its own time; -1 for none. */
+static int track_frame(const Track *t, int64_t ticks)
+{
+    return t->image_count ? list_frame(t,ticks) : nw_texanim_sample_sequence(&t->sequence,ticks);
+}
+
+/* The game's 32 texture signals (game/main.c SetTexAnimSignals, game/cut.c), which a V1 script follows with On
+   and Off, by name for a V2 track's while/unless: game.signal.N is 1 while the game holds signal N on. */
+void NuTexAnimSetSignals(unsigned int signals)
+{
+    static float *named[32];
+    for (int n=0; n<32; n++) {
+        char name[24];
+        SDL_snprintf(name,sizeof(name),"game.signal.%d",n);
+        if (!named[n]) named[n]=nw_signal(name);
+        if (named[n]) *named[n]=(float)((signals>>n)&1u);
+    }
+    NuTexAnimSetSignals__retail(signals);
 }
 
 /* Exact native view of the private legacy definition; never changes its layout. */
@@ -850,7 +1172,8 @@ static void free_program(HostProgram *p)
 static bool c3_controls(const Track *t)
 {
     const NwTexAnimSequence *s=&t->sequence, *u=t->uv.timing;
-    return !t->burst && !s->start_ticks && !s->playback && !s->before_restore && !s->finish_restore &&
+    return !t->burst && !t->gate_count && !t->on[0] && !t->image_count && !s->has_rest && !s->start_ticks && !s->playback && !s->before_restore && !s->finish_restore &&
+           !s->period_ticks &&
            (!t->uv.owned || (!u->start_ticks && !u->playback && !u->before_restore && !u->finish_restore));
 }
 
@@ -1176,7 +1499,7 @@ static bool memory_parser(Compile *c, const void *text, size_t size)
 {
     if (!text || !size || size > INT_MAX || memchr(text,0,size)) return fail(c,"invalid ATS text size or embedded NUL");
     int handle = NuMemFileOpen((char *)text,(int)size,0);
-    c->parser = handle ? NuFParOpenSized(handle,(int)size) : NULL;
+    c->parser = handle ? NuFParPCOpenSized(handle,(int)size) : NULL;
     if (!c->parser) {
         if (handle) NuMemFileClose(handle);
         return fail(c,"cannot open ATS memory parser");
@@ -1198,34 +1521,34 @@ struct nutexanimprog_s *nw_texanim_from_memory_resolved(const char *path, const 
     NwTexAnimSequence sequence = {0}; UVPlan u={0}; struct nufparpos_s start;
     bool ok = measure_program(&c,&sequence,&u,&start);
     struct nutexanimprog_s *p = ok ? register_sequence(&c,&sequence,&u,&start,path,resolve,context) : NULL;
-    NuFParDestroy(c.parser);
+    NuFParPCDestroy(c.parser);
     return p;
 }
 
 struct nutexanimprog_s *NuTexAnimProgReadScript(union variptr_u *buffer, char *path)
 {
     last_error = (NwTexAnimError){0};
-    Compile c = {.path = path, .error = &last_error, .parser = NuFParCreate(path)};
+    Compile c = {.path = path, .error = &last_error, .parser = NuFParPCCreate(path)};
     if (!c.parser) { reject(path, "cannot open ATS parser"); return NULL; }
-    struct nufparpos_s start; NuFParGetPos(c.parser,&start);
-    NuFParSetLimits(c.parser, 4096, 255);
+    struct nufparpos_s start; NuFParPCGetPos(c.parser,&start);
+    NuFParPCSetLimits(c.parser, 4096, 255);
     bool marked = false;
-    while (NuFParGetLine(c.parser)) {
-        const char *p = NuFParLine(c.parser);
+    while (NuFParPCGetLine(c.parser)) {
+        const char *p = NuFParPCLine(c.parser);
         while (space(*p)) p++;
         if (!*p || *p == ';') continue;
-        NuFParGetWord(c.parser);
-        marked = !SDL_strcasecmp(NuFParWord(c.parser), "ats");
+        NuFParPCGetWord(c.parser);
+        marked = !SDL_strcasecmp(NuFParPCWord(c.parser), "ats");
         break;
     }
-    const char *error = NuFParGetError(c.parser);
+    const char *error = NuFParPCGetError(c.parser);
     struct nutexanimprog_s *compiled = NULL;
     if (marked && !error && rewind_parser(&c,&start)) {
         NwTexAnimSequence sequence={0}; UVPlan u={0};
         if (measure_program(&c,&sequence,&u,&start)) compiled=register_sequence(&c,&sequence,&u,&start,path,NULL,NULL);
     }
     bool ok = error ? fail(&c,error) : !marked || compiled != NULL;
-    NuFParDestroy(c.parser);
+    NuFParPCDestroy(c.parser);
     if (!ok) return NULL;
     if (!marked) {
         union variptr_u cursor = {.voidptr = buffer ? buffer->voidptr : NULL};
@@ -1384,6 +1707,13 @@ struct NwTexAnimInstance {
     int count, frame;
     int64_t ticks;
     bool stopped, completed;
+    const float *gates[TRACK_GATES]; /* its track's while/unless signals */
+    bool open;         /* they let it play */
+    bool shut;         /* they do not, now: the track has no say on the material */
+    int64_t opened;    /* when they last began to: the track's time counts from there */
+    const float *on;   /* its track's "on" signal, NULL without one */
+    bool begun;        /* it has happened */
+    int64_t begun_at;  /* when: the track's time counts from there */
     short tids[];
 };
 static uint32_t next_binding;
@@ -1416,7 +1746,7 @@ NwTexAnimInstance *nw_texanim_instance_track(struct nutexanimprog_s *program, co
     bool model=source && source->tids && source->numtids>0;
     const short *tids=t->image ? &t->image_tid : !image && t->uv.mips && !model ? &base : source ? source->tids : NULL;
     int count=t->image ? 1 : !image ? (t->uv.mips ? (model ? source->numtids : 1) : 0) : source ? source->numtids : 0;
-    if ((image && (!tids || count<=s->last)) || (!image && t->uv.mips && base<=0)) { reject(NULL,"track source does not cover images/mips"); return NULL; }
+    if ((image && (!tids || count<=s->last || (s->has_rest && count<=s->rest))) || (!image && t->uv.mips && base<=0)) { reject(NULL,"track source does not cover images/mips"); return NULL; }
     if (config.sharing==NW_TEXANIM_DEFAULT) config.sharing=s->sharing;
     if (config.sharing!=NW_TEXANIM_SHARED && config.sharing!=NW_TEXANIM_INDEPENDENT) { reject(NULL,"invalid instance sharing"); return NULL; }
     if (share) {
@@ -1436,6 +1766,15 @@ NwTexAnimInstance *nw_texanim_instance_track(struct nutexanimprog_s *program, co
     *i=(NwTexAnimInstance){.program=program,.track=t,.config=config,.inputs={100,true,true},.refs=1,.count=count,.frame=-1};
     if (t->uv.active || t->uv.mips) i->binding=nw_texanim_binding();
     if (count) memcpy(i->tids,tids,(size_t)count*sizeof(short));
+    if (t->burst && t->burst->chance>=0) i->inputs.chance=(uint32_t)t->burst->chance;
+    if (t->on[0] && !(i->on=nw_signal(t->on))) {
+        nw_texanim_release(program); NuMemFreeFn(i,__FILE__,__LINE__);
+        reject(NULL,"no room for the track's on signal"); return NULL;
+    }
+    for (int g=0; g<t->gate_count; g++) if (!(i->gates[g]=nw_signal(t->gates[g].signal))) {
+        nw_texanim_release(program); NuMemFreeFn(i,__FILE__,__LINE__);
+        reject(NULL,"no room for the track's while/unless signal"); return NULL;
+    }
     nw_texanim_instance_time(i,config.origin);
     return i;
 }
@@ -1450,6 +1789,29 @@ bool nw_texanim_instance_inputs(NwTexAnimInstance *i, NwTexAnimInputs inputs)
     i->inputs=inputs; /* Consumed by the next explicit time/clock sample. */
     return true;
 }
+/* A track with while/unless signals: whether they all let it play now, and its time, which counts from when
+   they last began to let it (so a once plays again each time). Shut, the track shows nothing. */
+static bool gate_time(NwTexAnimInstance *i, int64_t *ticks)
+{
+    bool open=true;
+    for (int g=0; g<i->track->gate_count; g++) open=open && (*i->gates[g]>0)!=i->track->gates[g].unless;
+    if (open && !i->open) i->opened=*ticks;
+    i->open=open;
+    if (open) *ticks=*ticks<i->opened ? 0 : *ticks-i->opened;
+    return open;
+}
+/* A track with "on": whether what it starts from has come, and its time, which counts from then: when the event
+   happened, or when the signal was first positive. It does not go back: a signal that turns off leaves the track
+   playing. */
+static bool begin_time(NwTexAnimInstance *i, int64_t *ticks)
+{
+    if (!i->begun && (nw_signal_is_event(i->on) ? nw_signal_happened(i->on) : *i->on>0)) {
+        i->begun=true;
+        i->begun_at=*ticks;
+    }
+    if (i->begun) *ticks=*ticks<i->begun_at ? 0 : *ticks-i->begun_at;
+    return i->begun;
+}
 bool nw_texanim_instance_time(NwTexAnimInstance *i, int64_t ticks)
 {
     if (!i) return reject(NULL,"missing texture instance");
@@ -1458,6 +1820,12 @@ bool nw_texanim_instance_time(NwTexAnimInstance *i, int64_t ticks)
     const Track *t=i->track;
     const NwTexAnimSequence *s=&t->sequence;
     int frame=-1;
+    i->shut=t->gate_count && !gate_time(i,&ticks);
+    if (i->shut) {
+        i->ticks=ticks; i->frame=-1; i->stopped=i->completed=false;
+        return true;
+    }
+    if (i->on && !begin_time(i,&ticks)) ticks=-1; /* before its start, whatever that is */
     if (t->burst) {
         if (i->inputs.enabled && !(ticks<s->start_ticks && s->before_restore)) {
             bool on=false;
@@ -1466,7 +1834,7 @@ bool nw_texanim_instance_time(NwTexAnimInstance *i, int64_t ticks)
                 return reject(NULL,"invalid burst sample or operation budget exceeded");
             frame=(int)t->burst->recipe.frames[on ? 1 : 0];
         }
-    } else if (t->kind==NW_TEXANIM_IMAGE) frame=nw_texanim_sample_sequence(s,ticks);
+    } else if (t->kind==NW_TEXANIM_IMAGE) frame=track_frame(t,ticks);
     i->ticks=ticks;
     i->frame=frame;
     i->stopped=i->completed=false;
@@ -1496,7 +1864,7 @@ bool nw_texanim_instance_clock(NwTexAnimInstance *i, double local, double rate)
 }
 unsigned nw_texanim_instance_mask(const NwTexAnimInstance *i)
 {
-    if (!i || i->stopped) return 0;
+    if (!i || i->stopped || i->shut) return 0;
     const UVPlan *u=&i->track->uv;
     unsigned mask=i->frame>=0 ? NW_TEXANIM_IMAGE : 0;
     if (u->owned && (i->completed ? !u->timing->finish_restore : track_time(u->timing,i->ticks,u->timing->duration_ticks,true)>=0)) mask|=u->owned;
@@ -1510,13 +1878,16 @@ bool nw_texanim_claim(unsigned *owned, unsigned properties)
 }
 bool nw_texanim_instance_complete(NwTexAnimInstance *i)
 {
-    if (!i || i->track->burst || i->track->sequence.playback || (i->track->uv.owned && i->track->uv.timing->playback))
+    if (!i || i->track->burst || i->track->sequence.playback || i->track->sequence.period_ticks ||
+        (i->track->uv.owned && i->track->uv.timing->playback))
         return reject(NULL,"cyclic tracks require an explicit time or restore");
     /* Completion is a state, not a seek: origin/start can make MAX an earlier sample. */
     i->ticks=INT64_MAX;
     i->stopped=false;
     i->completed=true;
-    i->frame=i->track->kind==NW_TEXANIM_IMAGE && !i->track->sequence.finish_restore ? i->track->sequence.last : -1;
+    i->frame=i->track->kind==NW_TEXANIM_IMAGE && !i->track->sequence.finish_restore &&
+             (!i->track->gate_count || i->open) ?
+             end_frame(i->track) : -1;
     return true;
 }
 void nw_texanim_instance_stop(NwTexAnimInstance *i) { if (i) i->stopped=true; }
@@ -1577,7 +1948,8 @@ bool nw_texanim_compose(NwTexAnimInstance *const *items, size_t count, uint32_t 
             if (writers[bit]==i) mask&=~(1u<<bit);
             else writers[bit]=i;
         } /* Multiple sources may explicitly join one shared player. */
-        if (!nw_texanim_claim(&owned,mask)) return false;
+        /* Images take turns by the order they are written in: a later track covers an earlier one. */
+        if (!nw_texanim_claim(&owned,mask & ~(owned & NW_TEXANIM_IMAGE))) return false;
         if (!mask) continue;
         NwUV u;
         nw_texanim_instance_uv(i,&u);
@@ -1877,6 +2249,7 @@ static void scene_clear(void)
    it follow at once, and so do the events they reach. Each plays in the cutscene current when it is first updated. */
 void nw_texanim_scene_cut(const struct instNUGCUTSCENE_s *scene)
 {
+    nw_csp_signals_restore();
     const struct instNUGCUTSCENE_s *current = cutmovie >= 0 && cutworldix >= 0 ? CutInst[cutworldix] : NULL;
     for (size_t i = 0; i < scene_effect_count; i++) {
         SceneEffect *e = &scene_effects[i];
@@ -1886,6 +2259,7 @@ void nw_texanim_scene_cut(const struct instNUGCUTSCENE_s *scene)
         *e->frame = scene->time;
         if (e->program->curve_count) nw_curve_player_write(&e->player, cut_curve_time(e->program, scene));
     }
+    nw_csp_signals_apply(current);
     nw_signal_events_update(scene_seconds()); /* the events they reach happen now, not a frame later */
 }
 
@@ -1909,6 +2283,7 @@ static void scene_play(void)
 
 void NuTexAnimProcess(void)
 {
+    nw_csp_signals_restore();
     size_t count = 0;
     for (NuTexAnimList *list = ntal_first; list; list = list->next)
         for (struct nutexanim_s *anim = list->anims; anim; anim = anim->succ) {
@@ -1929,21 +2304,54 @@ void NuTexAnimProcess(void)
     if (!nw_rndr_mtl_frame_bindings(auto_samples, count)) SDL_Log("ATS frame bindings: %s", SDL_GetError());
     /* The events the models' curves have reached (title.formed: bolt.first), then what starts from them; then the
        events the scene effects' own curves have reached. */
+    const struct instNUGCUTSCENE_s *current = cutmovie >= 0 && cutworldix >= 0 ? CutInst[cutworldix] : NULL;
+    nw_csp_signals_apply(current);
     nw_signal_events_update(scene_seconds());
+    nw_csp_signals_restore();
     scene_play();
+    nw_csp_signals_apply(current);
     nw_signal_events_update(scene_seconds());
 }
 
 /* anim wears p from now on; an autonomous effect goes on from where its clock was. */
+/* What a track was listening to when its effect was read again: kept, by the track's name, so that a track open
+   since some instant, or started by an event, goes on from there instead of from the reload. */
+typedef struct { char track[32]; bool open, begun; int64_t opened, begun_at; } Listening;
+
+static Listening *listening_of(const AutoEnv *a)
+{
+    Listening *kept = a && a->track_count ? SDL_calloc((size_t)a->track_count, sizeof(*kept)) : NULL;
+    for (int k = 0; kept && k < a->track_count; k++) {
+        const NwTexAnimInstance *i = a->tracks[k];
+        SDL_strlcpy(kept[k].track, i->track->sequence.track, sizeof(kept[k].track));
+        kept[k].open = i->open; kept[k].begun = i->begun;
+        kept[k].opened = i->opened; kept[k].begun_at = i->begun_at;
+    }
+    return kept;
+}
+
+static void listening_restore(AutoEnv *a, const Listening *kept, int count)
+{
+    for (int k = 0; a && kept && k < a->track_count; k++)
+        for (int j = 0; j < count; j++) {
+            NwTexAnimInstance *i = a->tracks[k];
+            if (strcmp(kept[j].track, i->track->sequence.track)) continue;
+            i->open = kept[j].open; i->begun = kept[j].begun;
+            i->opened = kept[j].opened; i->begun_at = kept[j].begun_at;
+        }
+}
+
 static void rebind(struct nutexanim_s *anim, HostProgram *p)
 {
     const AutoEnv *a = auto_find(anim->env);
     AutoEnv clock = a ? *a : (AutoEnv){0}; /* only its clock is read: binding drops the rest */
+    Listening *kept = listening_of(a);
     if (!nw_texanim_bind(anim, &p->base)) {
         SDL_Log("ATS %s on %s: %s", p->base.name, anim->ntaname ? anim->ntaname : "?", nw_texanim_error()->message);
-        return;
+    } else if (a && !clock.hosted) {
+        listening_restore(auto_begin(anim, p, clock.steps, clock.cut), kept, clock.track_count);
     }
-    if (a && !clock.hosted) auto_begin(anim, p, clock.steps, clock.cut);
+    SDL_free(kept);
 }
 
 static struct nutexanimprog_s *replace_resolved(struct nutexanimprog_s *old, const char *path, const void *text,

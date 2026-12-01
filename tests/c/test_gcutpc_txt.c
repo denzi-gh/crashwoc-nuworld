@@ -69,7 +69,7 @@ static void test_read(void)
     CHECK(c->settings[0].fog[1] == NUGCUTPC_NOT_GIVEN && isnan(c->settings[0].farclip));
     CHECK(c->subtitle_count == 1 && strcmp(c->subtitles[0].text, "Hello; world") == 0);
     CHECK(c->subtitles[0].end_time == 40.5f && c->subtitles[0].align == NUGCUTPC_ALIGN_BOTTOM);
-    CHECK(c->subtitles[0].text_id == NUGCUTPC_NOT_GIVEN && isnan(c->subtitles[0].colour[0]));
+    CHECK(c->subtitles[0].text_id == NUGCUTPC_NOT_GIVEN && c->subtitles[0].colour == NUGCUTPC_NOT_GIVEN);
     CHECK(c->event_count == 1 && strcmp(c->events[0].name, "station.arrive") == 0 && c->events[0].frame == 40);
     CHECK(strcmp(c->next_cut_scene, "levels\\b\\intro2\\corridor") == 0 && c->on_end == NUGCUTPC_END_NEXT);
     /* not given */

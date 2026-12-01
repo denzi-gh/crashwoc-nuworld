@@ -11,9 +11,13 @@
 
 enum { NAME = 32 };
 
-/* field = signal * scale + offset (times the recipe's own with multiply), while when, if any, is positive. */
+enum { DRIVE_PARTS = 4 };
+
+/* field = signal * scale + offset (times the recipe's own with multiply), while when, if any, is positive. A field
+   of several values can take a signal a value: the parts of an ATS param (NAME.r NAME.g NAME.b, or .x .y .z). */
 typedef struct {
     const float *signal, *when;
+    const float *part[DRIVE_PARTS]; /* in place of signal, when it has parts */
     float scale, offset;
     int at, count;
     bool multiply;
@@ -162,6 +166,24 @@ static bool set_field(Reader *r, const char *key, char *rest)
     return true;
 }
 
+/* The signals of a param with parts, for a field of that many values: SIGNAL.r .g .b .a, or SIGNAL.x .y .z .w. */
+static bool drive_parts(Drive *d, const char *signal, int count)
+{
+    static const char *const sets[] = {"rgba", "xyzw"};
+    if (!signal || count < 2 || count > DRIVE_PARTS) return false;
+    for (size_t s = 0; s < SDL_arraysize(sets); s++) {
+        int found = 0;
+        for (; found < count; found++) {
+            char name[96];
+            SDL_snprintf(name, sizeof(name), "%s.%c", signal, sets[s][found]);
+            if (!(d->part[found] = nw_signal_find(name))) break;
+        }
+        if (found == count) return true;
+    }
+    SDL_zeroa(d->part);
+    return false;
+}
+
 /* drive FIELD SIGNAL [scale N] [offset N] [multiply] [when SIGNAL] */
 static bool add_drive(Reader *r, char *rest)
 {
@@ -169,7 +191,8 @@ static bool add_drive(Reader *r, char *rest)
     const NwMaterialField *field = field_of(r->shader, key);
     Drive d = {.scale = 1};
     if (!field || field->choices) return fail(r, "drive: %s has no numeric field %s", r->shader->name, key ? key : "");
-    if (!(d.signal = nw_signal_find(signal))) return fail(r, "drive: no one writes the signal %s", signal ? signal : "");
+    if (!(d.signal = nw_signal_find(signal)) && !drive_parts(&d, signal, field->count))
+        return fail(r, "drive: no one writes the signal %s", signal ? signal : "");
     while ((option = token(&rest)) != NULL) {
         bool ok = true;
         if (!SDL_strcmp(option, "scale")) ok = number(token(&rest), &d.scale);
@@ -409,7 +432,8 @@ const float *nw_lookfile_frame(NwLookFile *file, int look)
         if (d->when && !isfinite(*d->when)) return NULL;
         if (d->when && *d->when <= 0) continue;
         for (int k = d->at; k < d->at + d->count; k++) {
-            float v = *d->signal * d->scale + d->offset;
+            const float *source = d->signal ? d->signal : d->part[k - d->at];
+            float v = *source * d->scale + d->offset;
             if (d->multiply) v = file->frame[k] * v;
             if (!isfinite(v)) return NULL;
             file->frame[k] = v;

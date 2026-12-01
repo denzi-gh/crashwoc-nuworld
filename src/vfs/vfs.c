@@ -286,7 +286,27 @@ static bool nw_vfs_beside_model(const NwVfsMount *disc, const char *key)
     return nw_vfs_lookup(disc, model) != NULL;
 }
 
-/* Validate replacements against the disc and allow additional frontend files under OPENING/, and .LOOKS files. */
+/* An animated-object text file may accompany a level scene or replace its ANM. */
+static bool nw_vfs_level_anim_text(const NwVfsMount *disc, const char *key)
+{
+    char source[NW_VFS_PATH_MAX];
+    size_t n = SDL_strlen(key);
+    if (n <= 11 || n >= sizeof(source) || SDL_strncmp(key, "LEVELS/", 7) != 0 ||
+        SDL_strcmp(key + n - 4, ".AMT") != 0) {
+        return false;
+    }
+
+    size_t stem = n - 4;
+    SDL_memcpy(source, key, stem);
+    SDL_strlcpy(source + stem, ".ANM", sizeof(source) - stem);
+    if (nw_vfs_lookup(disc, source)) {
+        return true;
+    }
+    SDL_strlcpy(source + stem, ".GSC", sizeof(source) - stem);
+    return nw_vfs_lookup(disc, source) != NULL;
+}
+
+/* Validate disc replacements and the frontend, model and level companion files an overlay can add. */
 static bool nw_vfs_check_overlay(const NwVfs *vfs, void (*conflict)(void *user, const char *key), void *user)
 {
     const NwVfsMount *m = &vfs->mounts[NW_VFS_OVERLAY];
@@ -306,7 +326,8 @@ static bool nw_vfs_check_overlay(const NwVfs *vfs, void (*conflict)(void *user, 
             /* Only ATS.DAT and CHARS.DAT entries go through NuDat (src/port/nudat.c); NUSOUND reads SFX.DAT itself. */
             ok = SDL_SetError("%s: the sound driver reads SFX.DAT whole; replace SFX.DAT itself", path);
         } else if (!nw_vfs_lookup(&vfs->mounts[NW_VFS_DISC], key) && SDL_strncmp(key, "OPENING/", 8) != 0 &&
-                   !nw_vfs_beside_model(&vfs->mounts[NW_VFS_DISC], key)) {
+                   !nw_vfs_beside_model(&vfs->mounts[NW_VFS_DISC], key) &&
+                   !nw_vfs_level_anim_text(&vfs->mounts[NW_VFS_DISC], key)) {
             if (!dat_end) {
                 ok = SDL_SetError("%s: not on the disc (an overlay only replaces)", path);
                 break;

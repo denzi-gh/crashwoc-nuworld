@@ -51,6 +51,7 @@ typedef struct StationRigid {
 static StationRigid *rigids;
 static struct numtx_s camera_offset;
 static char clip_path[256];
+static float *station_frame; /* the station shot's cut.NAME.frame signal */
 
 static void swap_shots(ShotSlots *slots)
 {
@@ -88,6 +89,7 @@ static void release_intro(void)
     }
     clip = NULL;
     config = NULL;
+    station_frame = NULL;
     SDL_free(rigids);
     rigids = NULL;
     playing = ready = sound_requested = false;
@@ -96,6 +98,8 @@ static void release_intro(void)
 void CloseCutMovie(s32 all)
 {
     if (cutmovie == 0 && nw_go.phase == NW_GO_HOLDING) nw_opening_keep_station();
+    nw_csp_signals_restore();
+    nw_csp_lens_restore();
     CloseCutMovie__retail(all);
     nw_logos_close();
     release_intro();
@@ -128,6 +132,11 @@ static bool load_files(void)
         io->release(io->context, &file);
     }
     if (!config) SDL_Log("opening: %s: %s", clip_path, error.text);
+    else {
+        extern f32 NuTrigTable[65536];
+        station_frame = nw_csp_events(clip_path, config);
+        NuGCutPCSceneAngleTable(clip, config->engine_angles ? NuTrigTable : NULL);
+    }
     return config && NuGCutPCCameraShown(clip, 1) >= 0;
 }
 
@@ -143,7 +152,7 @@ struct NUGCUTSCENE_s *nw_intro_shot_definition(char **name)
         if (*name != following_cuts[i]) continue;
         char path[sizeof following_cuts[i]];
         shot_csp_path(*name, path, sizeof(path));
-        struct NUGCUTSCENE_s *def = nw_csp_load_intro_shot(path, cast);
+        struct NUGCUTSCENE_s *def = nw_csp_load_intro_shot(path, cast, following[i]);
         if (!def && NuFileSize(*name) <= 0) {
             SDL_Log("opening: no playable definition for %s", path);
             *name = NULL;
@@ -405,6 +414,15 @@ void nw_intro_apply_rate(void)
         const NUGCUTPCCONFIG_s *shot = cutworldix ? following[cutworldix] : config;
         if (shot) CutInst[cutworldix]->speed *= shot->fpsec / 30.0f;
     }
+}
+
+const NUGCUTPCSCENE_s *nw_csp_intro_station(const struct instNUGCUTSCENE_s *scene, float **frame,
+                                            const NUGCUTPCCONFIG_s **txt)
+{
+    if (!playing || cutmovie != 1 || cutworldix != 0 || scene != CutInst[0]) return NULL;
+    *frame = station_frame;
+    *txt = config;
+    return clip;
 }
 
 void nw_opening_sample_intro(struct instNUGCUTSCENE_s *scene)

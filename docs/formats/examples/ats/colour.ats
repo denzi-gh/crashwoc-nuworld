@@ -1,0 +1,20 @@
+;;
+;; Script ATS V2
+;; A colour that moves as one thing: a param with parts.
+;; It writes glow.tint.r, glow.tint.g and glow.tint.b; a .looks line such as
+;;   drive lit glow.tint
+;; gives the three to a material's colour.
+;;
+
+ats 2 glow
+
+time        seconds
+
+param tint {
+	parts       r g b
+	playback    loop
+	duration    4
+	key         0       1 0.2 0.1     smooth
+	key         2       0.2 0.4 1     smooth
+	key         4       1 0.2 0.1
+}

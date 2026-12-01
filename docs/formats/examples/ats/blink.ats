@@ -1,0 +1,19 @@
+;;
+;; Script ATS V2
+;; A blink: now and then the eye shuts and opens again.
+;; From the V1 script CrtxBlnk (ats\cortex\crtxblnk.ats):
+;;   Rate 1 | Tex 0 | Wait 0,180 | Tex 1 | Wait 0,7 | Tex 2 | Tex 0 | loop
+;; Rate 1 keeps an image two frames; the wait on image 1 adds up to six more.
+;;
+
+ats 2 CrtxBlnk
+
+time        frames 60
+
+sequence blink {
+	image       1 2 to 8
+	image       2 2
+	rest        0
+	period      100
+	jitter      9/10 1
+}

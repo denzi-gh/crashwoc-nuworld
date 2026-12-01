@@ -50,6 +50,70 @@ static bool load_transforms(NUCOREPCFILE_s *file, NUGCUTPCSCENE_s *scene)
     return NuAnimPCTransformsLoad(file, &scene->anim);
 }
 
+typedef struct SignalRecord {
+    const char *name;
+    uint32_t curve;
+    const NUANIMPCCURVE_s *track;
+} SignalRecord;
+
+static const NUCOREPCFIELD_s signal_fields[] = {
+    NUCOREPC_FIELD(SignalRecord, name, NUCOREPC_STR, 1, 0),
+    NUCOREPC_FIELD(SignalRecord, curve, NUCOREPC_REF, 1, 0),
+};
+static const NUCOREPCRECORD_s signal_record = NUCOREPC_RECORD("signal", SignalRecord, signal_fields);
+
+static int compare_signals(const void *a, const void *b)
+{
+    const SignalRecord *lhs = a, *rhs = b;
+    return strcmp(lhs->name, rhs->name);
+}
+
+static bool load_signals(NUCOREPCFILE_s *file, NUGCUTPCSCENE_s *scene)
+{
+    void *records;
+    if (!NuCorePCTableRead(file, "SIGS", &signal_record, &records, &scene->signal_count)) return false;
+    SignalRecord *signals = records;
+    for (uint32_t i = 0; i < scene->signal_count; i++) {
+        SignalRecord *s = &signals[i];
+        if (!s->name || !s->name[0]) return NuCorePCFail(file->error, "signal %u: empty name", i);
+        if (!NuAnimPCCurveRef(file, &scene->anim, s->curve, false, s->name, &s->track)) return false;
+    }
+    if (scene->signal_count > 1) qsort(signals, scene->signal_count, sizeof(*signals), compare_signals);
+    for (uint32_t i = 1; i < scene->signal_count; i++) {
+        if (!strcmp(signals[i - 1].name, signals[i].name))
+            return NuCorePCFail(file->error, "duplicate signal %s", signals[i].name);
+    }
+    scene->signals = signals;
+    return true;
+}
+
+uint32_t NuGCutPCSignalCount(const NUGCUTPCSCENE_s *scene)
+{
+    return scene ? scene->signal_count : 0;
+}
+
+const char *NuGCutPCSignalName(const NUGCUTPCSCENE_s *scene, uint32_t index)
+{
+    return index < NuGCutPCSignalCount(scene) ? scene->signals[index].name : NULL;
+}
+
+bool NuGCutPCSignalAt(const NUGCUTPCSCENE_s *scene, uint32_t index, float time, float *out)
+{
+    if (index >= NuGCutPCSignalCount(scene) || !out || !isfinite(time)) return false;
+    *out = NuAnimPCCurveEval(scene->signals[index].track, time);
+    return true;
+}
+
+bool NuGCutPCSignalSample(const NUGCUTPCSCENE_s *scene, const char *name, float time, float *out)
+{
+    if (!scene || !name || !out || !isfinite(time) || !scene->signal_count) return false;
+    SignalRecord key = {.name = name};
+    const SignalRecord *signal = bsearch(&key, scene->signals, scene->signal_count, sizeof(key), compare_signals);
+    if (!signal) return false;
+    *out = NuAnimPCCurveEval(signal->track, time);
+    return true;
+}
+
 /* Each loader may use what those before it loaded: curves, then the transforms made of them, then the parts. */
 typedef bool (*SectionLoader)(NUCOREPCFILE_s *file, NUGCUTPCSCENE_s *scene);
 static const SectionLoader loaders[] = {
@@ -60,6 +124,7 @@ static const SectionLoader loaders[] = {
     NuGCutPCRigidSysLoad,
     NuGCutPCCharacterSysLoad,
     NuGCutPCLocatorSysLoad,
+    load_signals,
 };
 
 NUGCUTPCSCENE_s *NuGCutPCSceneLoad(const void *data, size_t size, NUGCUTPCERROR_s *error)
@@ -91,6 +156,13 @@ void NuGCutPCSceneFree(NUGCUTPCSCENE_s *scene)
 {
     if (scene) {
         NuCorePCArenaDestroy(scene->arena); /* the scene lives in its own arena */
+    }
+}
+
+void NuGCutPCSceneAngleTable(NUGCUTPCSCENE_s *scene, const float *table)
+{
+    if (scene) {
+        scene->angle_table = table;
     }
 }
 

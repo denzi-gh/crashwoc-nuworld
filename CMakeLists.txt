@@ -182,6 +182,7 @@ add_library(nuworld_nuanimpc STATIC
   src/port/nuanimpc/bind.c
   src/port/nuanimpc/clip.c
   src/port/nuanimpc/curve.c
+  src/port/nuanimpc/objects.c
   src/port/nuanimpc/pose.c
   src/port/nuanimpc/transform.c)
 target_link_libraries(nuworld_nuanimpc PUBLIC nuworld_nucorepc)
@@ -276,6 +277,10 @@ add_library(nuworld_vfs STATIC ${NW_VFS_SOURCES})
 target_include_directories(nuworld_vfs PUBLIC src)
 target_compile_options(nuworld_vfs PRIVATE -Wall -Wextra)
 target_link_libraries(nuworld_vfs PUBLIC SDL3::SDL3)
+
+add_executable(nuworld_obj_io EXCLUDE_FROM_ALL tools/obj_io.c)
+target_link_libraries(nuworld_obj_io PRIVATE nuworld_vfs nuworld_nuanimpc)
+target_compile_options(nuworld_obj_io PRIVATE -Wall -Wextra)
 
 add_library(nuworld_gfx STATIC
   src/gfx/gem.c
@@ -389,6 +394,10 @@ if(NUWORLD_TESTS)
   target_link_libraries(nuworld_test_nuanimpc_actions PRIVATE nuworld_nuanimpc)
   target_compile_options(nuworld_test_nuanimpc_actions PRIVATE -Wall -Wextra)
   add_test(NAME nuanimpc-actions COMMAND nuworld_test_nuanimpc_actions)
+  add_executable(nuworld_test_nuanimpc_objects tests/c/test_nuanimpc_objects.c)
+  target_link_libraries(nuworld_test_nuanimpc_objects PRIVATE nuworld_nuanimpc)
+  target_compile_options(nuworld_test_nuanimpc_objects PRIVATE -Wall -Wextra)
+  add_test(NAME nuanimpc-objects COMMAND nuworld_test_nuanimpc_objects)
   add_executable(nuworld_test_gcutpc_txt tests/c/test_gcutpc_txt.c)
   target_link_libraries(nuworld_test_gcutpc_txt PRIVATE nuworld_gcutpc)
   target_compile_options(nuworld_test_gcutpc_txt PRIVATE -Wall -Wextra)

@@ -9,8 +9,8 @@
 #define PI_F 3.14159265f
 #define TWO_PI_F 6.2831853f
 
-/* Integer hash behind the pulse delays; changing it changes every authored pattern. */
-static uint32_t hash32(uint32_t x)
+/* Integer hash behind the seeded delays; changing it changes every authored pattern. */
+uint32_t nw_curve_hash32(uint32_t x)
 {
     x ^= x >> 16; x *= 0x7FEB352Du;
     x ^= x >> 15; x *= 0x846CA68Bu;
@@ -24,6 +24,21 @@ static float keys_value(const NwCurve *c, float t)
     const NwCurveKey *k = c->keys;
     uint32_t i = 0;
     while (i + 1 < c->key_count && k[i + 1].time <= t) i++;
+    if (i + 1 < c->key_count && k[i].bezier && t > k[i].time) {
+        const NwCurveKey *a = &k[i], *b = &k[i + 1];
+        double in_dt = b->bezier ? b->in_dt : -((double)b->time - a->time) / 3;
+        double in_dv = b->bezier ? b->in_dv : -((double)b->value - a->value) / 3;
+        const double xs[4] = {a->time, (double)a->time + a->out_dt, b->time + in_dt, b->time};
+        const double ys[4] = {a->value, (double)a->value + a->out_dv, b->value + in_dv, b->value};
+        double lo = 0, hi = 1; /* the parameter that gives this time, in double as NuAnimPC's */
+        for (int step = 0; step < 30; step++) {
+            double s = (lo + hi) / 2, r = 1 - s;
+            double x = r * r * r * xs[0] + 3 * r * r * s * xs[1] + 3 * r * s * s * xs[2] + s * s * s * xs[3];
+            if (x < t) lo = s; else hi = s;
+        }
+        double s = (lo + hi) / 2, r = 1 - s;
+        return (float)(r * r * r * ys[0] + 3 * r * r * s * ys[1] + 3 * r * s * s * ys[2] + s * s * s * ys[3]);
+    }
     if (i + 1 == c->key_count || !(k[i].linear || k[i].smooth) || t <= k[i].time) return k[i].value;
     if (!k[i].smooth) return k[i].value + (k[i + 1].value - k[i].value) * (t - k[i].time) / (k[i + 1].time - k[i].time);
     float u = (t - k[i].time) / (k[i + 1].time - k[i].time); /* as the opening's nw_smooth, bit for bit */
@@ -42,7 +57,7 @@ static float pulse_shape(const NwCurvePulse *p, int64_t units)
     if (units < 0) return 0;
     int64_t cycle = units / p->period;
     uint64_t latest = (uint64_t)p->period * p->delay_num / p->delay_den;   /* <= period <= INT32_MAX */
-    int64_t delay = hash32((uint32_t)cycle * p->seed) % (uint32_t)(latest + 1);
+    int64_t delay = nw_curve_hash32((uint32_t)cycle * p->seed) % (uint32_t)(latest + 1);
     int64_t at = units % p->period - delay;
     if (at < 0) return 0;
     int64_t pulse = at / p->spacing;

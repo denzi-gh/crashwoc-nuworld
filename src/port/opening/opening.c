@@ -223,9 +223,18 @@ s32 LoadCutMovie(s32 movie)
 
 /* Once a game frame, each cut's camera: the opening's clock. The camera shown replaces the cut's (cutscenecammtx) and
    the rest follows it: the sky, the particles, the skip, the switch to the station, the title's ways out. */
+static void follow_camera(struct instNUGCUTSCENE_s *scene, float time);
+
 void instNuGCutCamSysUpdate(struct instNUGCUTSCENE_s *scene, float time)
 {
+    nw_csp_lens_restore(); /* the opening's own far plane works on the game's lens; the shot's goes over it */
     if (!nw_logos_update_camera(scene, time)) instNuGCutCamSysUpdate__retail(scene, time);
+    follow_camera(scene, time);
+    nw_csp_lens_apply(cutmovie >= 0 && cutworldix >= 0 ? CutInst[cutworldix] : NULL);
+}
+
+static void follow_camera(struct instNUGCUTSCENE_s *scene, float time)
+{
     nw_texanim_scene_cut(scene); /* the scene effects on its time (universal.ats), before its objects are placed */
     if (nw_go.phase >= NW_GO_HOLDING && cutmovie == 1 && scene == CutInst[cutworldix]) {
         nw_opening_reveal();

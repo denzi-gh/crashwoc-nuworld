@@ -10,7 +10,10 @@ struct numtx_s;
 
 struct csc_s;
 struct NUGCUTSCENE_s *nw_intro_shot_definition(char **name);
-struct NUGCUTSCENE_s *nw_csp_load_intro_shot(const char *path, struct csc_s *models);
+struct NUGCUTPCCONFIG_s;
+/* config: the shot's TXT, borrowed for as long as the shot lives; NULL to read the one beside the CSP. */
+struct NUGCUTSCENE_s *nw_csp_load_intro_shot(const char *path, struct csc_s *models,
+                                             const struct NUGCUTPCCONFIG_s *config);
 void nw_csp_release_intro_shots(void);
 
 struct NUGCUTSCENE_s *nw_logos_definition(char **name);
@@ -27,3 +30,17 @@ bool nw_logos_owns(const struct NUGCUTSCENE_s *def);
 bool nw_logos_render(struct instNUGCUTSCENE_s *scene, struct NUGCUTCHAR_s *c, float time);
 char *nw_logos_beside(bool *loop);
 struct NUGCUTSCENE_s *nw_logos_beside_definition(const char *cut);
+
+/* The intro's station clip while scene is that shot and the main one, with its frame signal and TXT; else NULL. */
+const NUGCUTPCSCENE_s *nw_csp_intro_station(const struct instNUGCUTSCENE_s *scene, float **frame,
+                                            const struct NUGCUTPCCONFIG_s **config);
+/* The game camera's own lens back, and the main shot's FOV and clip planes on it. */
+struct SDL_IOStream;
+bool nw_csp_fidelity(const char *csp_path, struct NUGCUTSCENE_s *cut, struct csc_s *models, float step, bool palettes,
+                     bool all, bool angles, float tolerance, struct SDL_IOStream *out, unsigned *cameras,
+                     unsigned *objects, unsigned *poses);
+void nw_csp_lens_restore(void);
+void nw_csp_lens_apply(const struct instNUGCUTSCENE_s *current);
+float *nw_csp_events(const char *csp_path, const struct NUGCUTPCCONFIG_s *config);
+void nw_csp_signals_restore(void);
+void nw_csp_signals_apply(const struct instNUGCUTSCENE_s *current);

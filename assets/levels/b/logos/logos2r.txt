@@ -7,6 +7,8 @@ scene           main    levels\b\intro\spacer.gsc
 play_beside     levels\b\intro2\stationt    looping
 character       levels\b\logos\title.ghg    title
 music           170         ;; GameMusic(0xaa)
-farclip         473.8676
+;; farclip 473.8676: the opening needs at least this far (opening.txt raises a nearer plane). Given here it
+;; would become the shot's far plane and pull the game's 1000 in.
 ptl             levels\b\intro\intror.ptl
 ptl_merge       stuff\general.ptl
+engine_angles           ;; made from the disc's .cut: its rotations in the old engine's angle steps, as it showed them

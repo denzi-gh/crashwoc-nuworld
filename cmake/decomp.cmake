@@ -150,11 +150,11 @@ set(nw_game_sources ${nw_dataimage} src/gfx/dma.c src/gfx/fx2.c src/gfx/nulight.
   src/gfx/numtl.c src/gfx/nutex.c src/gfx/nuwater.c src/gfx/ps2txtr.c src/gfx/ptl.c src/hle/asmmem.c src/hle/asmstrm.c
   src/hle/eefloat.c src/hle/nuanim.c src/hle/nucamvu0.c src/hle/numath.c src/hle/numtxvu0.c src/hle/nuplnvu0.c
   src/hle/nuvecvu0.c src/port/fptrap.c src/port/game.c src/port/gcutscn.c src/port/heap.c src/port/nuanim.c
-  src/port/hz.c src/port/nudat.c src/port/nuerror.c src/port/nufpar.c src/port/nugscn.c src/port/nutexanm.c src/port/rev.c
+  src/port/hz.c src/port/nudat.c src/port/nuerror.c src/port/nufpar.c src/port/nufparpc.c src/port/nugscn.c src/port/nutexanm.c src/port/rev.c
   src/port/nuhgobj.c src/port/level.c src/port/options.c src/port/padscript.c src/port/presence.c
   src/port/capture.c src/port/disc.c src/port/dump.c src/port/ps2video.c src/port/saves.c src/port/scene.c src/port/shadcom.c
   src/port/silhouette.c src/port/signals.c
-  src/port/animpc.c src/port/animpc_tables.c src/port/autosave.c src/port/cloudfx.c src/port/cloudscn.c src/port/crate.c src/port/cutstart.c src/port/cutplay.c src/port/lookfile.c
+  src/port/animpc.c src/port/animpc_objects.c src/port/animpc_tables.c src/port/autosave.c src/port/cloudfx.c src/port/cloudscn.c src/port/crate.c src/port/cutstart.c src/port/cutplay.c src/port/lookfile.c
   src/port/opening/opening.c src/port/opening/camera.c src/port/opening/world.c src/port/opening/flyers.c src/port/opening/intro.c src/port/opening/logos.c
   src/port/opening/particles.c src/port/opening/title.c src/port/opening/config.c src/port/opening/looks.c src/port/font3d.c src/port/menu.c src/port/nameentry.c src/port/names.c src/port/savemenu.c src/port/nubridge.c src/port/terrain.c
   src/port/text.c src/port/subtitles.c src/port/trace.c src/port/wide.c
@@ -176,6 +176,8 @@ add_library(nuworld_game STATIC $<TARGET_OBJECTS:nuworld_decomp> ${nw_game_sourc
 nw_embed_dir(nuworld_game nw_prompt_icons ${CMAKE_CURRENT_SOURCE_DIR}/assets/prompts)
 nw_embed_dir(nuworld_game nw_opening_assets ${CMAKE_CURRENT_SOURCE_DIR}/assets/opening ALL)
 nw_embed_dir(nuworld_game nw_level_assets ${CMAKE_CURRENT_SOURCE_DIR}/assets/levels ALL)
+nw_embed_dir(nuworld_game nw_subtitle_assets ${CMAKE_CURRENT_SOURCE_DIR}/assets/subtitles ALL)
+nw_embed_dir(nuworld_game nw_chars_assets ${CMAKE_CURRENT_SOURCE_DIR}/assets/chars ALL)
 nw_embed(nuworld_game nw_hubgem_toml ${CMAKE_CURRENT_SOURCE_DIR}/assets/hubgem.toml)
 set(nw_title_logo ${nw_gen}/nw_title_logo.ghg)
 add_custom_command(OUTPUT ${nw_title_logo}
@@ -472,6 +474,13 @@ if(NUWORLD_TESTS)
   target_compile_options(nuworld_test_cutplay PRIVATE ${nw_decomp_flags} -Wall -Wextra)
   target_link_libraries(nuworld_test_cutplay PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
   add_test(NAME cutplay-assets COMMAND nuworld_test_cutplay)
+
+  # The fidelity samples of a CSP shot, measured from its CUT (docs/csp-spec.md): a tool, run by hand or the editor.
+  add_executable(nuworld_csp_fidelity src/port/opening/fidelity_main.c)
+  add_dependencies(nuworld_csp_fidelity nuworld_types)
+  target_include_directories(nuworld_csp_fidelity PRIVATE ${nw_decomp_includes} ${nw_gen})
+  target_compile_options(nuworld_csp_fidelity PRIVATE ${nw_decomp_flags} -Wall -Wextra)
+  target_link_libraries(nuworld_csp_fidelity PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
   add_test(NAME cutplay-resident-intro COMMAND nuworld_test_cutplay --resident-intro)
   add_test(NAME cutplay-progressive-intro COMMAND nuworld_test_cutplay --resident-intro)
   set_tests_properties(cutplay-resident-intro PROPERTIES ENVIRONMENT "NUWORLD_INTRO_PROGRESSIVE=0")

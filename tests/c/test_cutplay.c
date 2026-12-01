@@ -6,6 +6,10 @@
 #include "port/cutplay.h"
 #include "port/opening/internal.h"
 #include "port/opening/logos.h"
+#include "port/signals.h"
+#include "port/subtitles.h"
+#include "port/gcutpc/nugcutpc_config.h"
+#include "port/nutexanm.h"
 #include "game/cut.h"
 
 extern volatile unsigned char SOUND_SPUKeyStatus[48];
@@ -164,6 +168,86 @@ static int resident_intro(void)
             CHECK(!CutInst[i + 1]);
         }
         CHECK(!CutInst[10]->chain);
+    }
+    if (getenv("NUWORLD_TEST_CSP_SIGNALS")) {
+        float *value = nw_signal("test.csp.light");
+        CHECK(value);
+        *value = 7;
+        CHECK(nw_signal_event("test.csp.reached", NW_EVENT_REACH, value, 30, 0));
+        const float *reached = nw_signal_find("test.csp.reached");
+        /* SURF.TXT in the fixture: event test.csp.cue 15, on the shot's own frame signal. */
+        const float *cue = nw_signal_find("test.csp.cue"), *frame = nw_signal_find("cut.surf.frame");
+        CHECK(cue && frame && *frame == -1e9f && !nw_signal_happened(cue));
+        cutworldix = 3;
+        CutInst[3]->time = 10;
+        nw_texanim_scene_cut(CutInst[3]);
+        CHECK(*value == 20 && !nw_signal_happened(reached));
+        CHECK(*frame == 10 && !nw_signal_happened(cue));
+        CutInst[3]->time = 20;
+        nw_texanim_scene_cut(CutInst[2]); /* the callback from a different shot */
+        CHECK(*value == 40 && nw_signal_happened(reached));
+        CHECK(*frame == 20 && nw_signal_happened(cue));
+        float when = *cue;
+        CutInst[3]->time = 5; /* a loop: the event has happened once */
+        nw_texanim_scene_cut(CutInst[3]);
+        CutInst[3]->time = 20;
+        nw_texanim_scene_cut(CutInst[3]);
+        CHECK(nw_signal_happened(cue) && *cue == when);
+        cutworldix = 4;
+        CutInst[4]->time = 50; /* another shot's frame is not this one's */
+        nw_texanim_scene_cut(CutInst[4]);
+        CHECK(*value == 7 && *frame == -1e9f && nw_signal_happened(cue));
+        nw_signal_events_reset();
+        nw_texanim_scene_cut(CutInst[4]);
+        CHECK(!nw_signal_happened(cue));
+        CutInst[4]->time = 0;
+        /* The fixture's lens: the SURF camera gives FOV and near plane, its TXT the far plane, 321 then 654 from
+           frame 15; the next shot gives none. */
+        static struct nucamera_s lens_camera;
+        struct nucamera_s *game_camera = pNuCam;
+        pNuCam = &lens_camera;
+        lens_camera.fov = 0.75f, lens_camera.nearclip = 0.15f, lens_camera.farclip = 1000;
+        CutInst[3]->time = 10;
+        nw_csp_lens_apply(CutInst[3]);
+        CHECK(lens_camera.fov == 0.9f && lens_camera.nearclip == 0.25f && lens_camera.farclip == 321);
+        CutInst[3]->time = 20;
+        nw_csp_lens_apply(CutInst[3]);
+        CHECK(lens_camera.fov == 0.9f && lens_camera.nearclip == 0.25f && lens_camera.farclip == 654);
+        nw_csp_lens_apply(CutInst[4]);
+        CHECK(lens_camera.fov == 0.75f && lens_camera.nearclip == 0.15f && lens_camera.farclip == 1000);
+        nw_csp_lens_apply(CutInst[3]);
+        lens_camera.farclip = 0.2f; /* no room for the planes: the game's stay */
+        nw_csp_lens_restore();
+        CHECK(lens_camera.fov == 0.75f && lens_camera.farclip == 1000);
+        pNuCam = game_camera;
+        /* The fixture's subtitle blocks: words from frame 12 to 18, then text 5 of the language from frame 30. */
+        NwSubtitleShown shown;
+        static const char lines[] = "text 5 \"Crash: Per numero\"\n";
+        CHECK(nw_subtitles_read(NW_SUBTITLE_IT, lines, sizeof(lines) - 1, NULL, 0));
+        cutworldix = 3;
+        CutInst[3]->time = 11;
+        CHECK(!nw_csp_subtitle(NW_SUBTITLE_IT, &shown));
+        CutInst[3]->time = 15;
+        CHECK(nw_csp_subtitle(NW_SUBTITLE_EN, &shown) && !strcmp(shown.text, "Coco: Written here"));
+        CHECK(shown.block && shown.block->scale == 1.25f && shown.since == 0.1f && shown.left == 0.1f); /* 30 a second */
+        CutInst[3]->time = 18;
+        CHECK(!nw_csp_subtitle(NW_SUBTITLE_IT, &shown));
+        CutInst[3]->time = 45;
+        CHECK(nw_csp_subtitle(NW_SUBTITLE_IT, &shown) && !strcmp(shown.text, "Crash: Per numero"));
+        CHECK(shown.since == 0.5f && shown.left == INFINITY);
+        CHECK(!nw_csp_subtitle(NW_SUBTITLE_FR, &shown)); /* a language without that number shows nothing */
+        cutworldix = 4;
+        CHECK(!nw_csp_subtitle(NW_SUBTITLE_IT, &shown));
+        cutworldix = 4;
+        CutInst[3]->time = 20;
+        CHECK(nw_subtitles_read(NW_SUBTITLE_IT, "", 0, NULL, 0));
+        cutworldix = 3;
+        nw_texanim_scene_cut(CutInst[3]);
+        CHECK(*value == 40);
+        nw_csp_signals_restore();
+        CHECK(*value == 7);
+        cutworldix = 0;
+        puts("CSP signals, TXT events, lens and subtitles: timeline, secondary callback, loop, shot switch and reset passed");
     }
     if (getenv("NUWORLD_TEST_NATIVE_INTRO_SHOT")) {
         const int shot = 3; /* slot between INCHAMBR and SUNNY */

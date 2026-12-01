@@ -1,0 +1,18 @@
+;;
+;; Script ATS V2
+;; Images one after another, for ever.
+;; From the V1 script ripples (ats\splash\ripples.ats):
+;;   Rate 2 | Tex 0 | Repeat: TexAdj 1,0,31 until the image is 31 | loop
+;; A loop that counts up to an image and starts again needs no branch: it is a loop.
+;; Rate 2 keeps an image three game frames (the one it is set on and two more): step 3.
+;;
+
+ats 2 ripples
+
+time        frames 60
+
+sequence ripples {
+	frames      0..31
+	step        3
+	playback    loop
+}

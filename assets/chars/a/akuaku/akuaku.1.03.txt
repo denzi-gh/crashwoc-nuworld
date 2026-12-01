@@ -1,0 +1,26 @@
+anim {
+	file usaku24
+	action 6
+	levels snow
+}
+anim {
+	file usaku24
+	action 6
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file hubin
+	action 12
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file hubout
+	action 13
+	blend_in 12
+	blend_out 12
+	levels space
+}

@@ -60,3 +60,7 @@ reason = "The new time trial record's relic turns on the results like the pause 
 [[concern]]
 name = "99-anim-txt"
 reason = "A character's animation table from the .TXT beside its model (docs/anp-spec.md): LoadCharacterModels asks the port for it."
+
+[[concern]]
+name = "99-anm-txt"
+reason = "A level's animated objects from NAME.ANM.TXT alone (docs/anm-spec.md): the level loader asks the port whether the text is there."

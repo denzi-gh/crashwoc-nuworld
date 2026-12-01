@@ -1,7 +1,11 @@
+#include <math.h>
+
 #include "game/cut.h"
 #include "port/opening/internal.h"
 #include "port/gcutpc/nugcutpc_config.h"
 #include "port/opening/logos.h"
+#include "port/signals.h"
+#include "port/subtitles.h"
 #include "gfx/interp.h"
 #include "gfx/rndr.h"
 #include "gameplay/gameplay.h"
@@ -10,12 +14,16 @@ typedef struct LogoSkeleton {
     struct NUHGOBJ_s *model;
     NUGCUTPCBONE_s *bones;
     unsigned face_layers;
+    uint64_t rig_signature;
 } LogoSkeleton;
 
 typedef struct NativeShot {
     struct NativeShot *next;
     NUGCUTPCSCENE_s *clip;
     LogoSkeleton *skeletons;
+    float *frame; /* its cut.NAME.frame signal */
+    const NUGCUTPCCONFIG_s *config; /* its TXT, when it has one */
+    NUGCUTPCCONFIG_s *own;          /* config, when the shot read it itself */
     struct NUGCUTSCENE_s definition;
     struct NUGCUTRIGIDSYS_s rigid_sys;
     struct NUGCUTCHARSYS_s char_sys;
@@ -29,7 +37,8 @@ static NUGCUTPCCONFIG_s *config;
 static struct csc_s cast[33];
 static char clip_path[256], next_cut[256], beside_cut[256];
 static char *next_fallback;
-static struct NUGCUTSCENE_s *load_shot(const char *path, struct csc_s *models, NativeShot **list, const char *sequence);
+static struct NUGCUTSCENE_s *load_shot(const char *path, struct csc_s *models, NativeShot **list, const char *sequence,
+                                       const NUGCUTPCCONFIG_s *config);
 
 static void release_shot(NativeShot *shot)
 {
@@ -42,6 +51,7 @@ static void release_shot(NativeShot *shot)
     SDL_free(shot->locator_sys.locators);
     SDL_free(shot->locator_sys.types);
     NuGCutPCSceneFree(shot->clip);
+    NuGCutPCConfigFree(shot->own);
     SDL_zerop(shot);
 }
 
@@ -57,6 +67,8 @@ static void release_shots(NativeShot **list)
 
 void nw_logos_release_clip(void)
 {
+    nw_csp_signals_restore();
+    nw_csp_lens_restore();
     release_shot(&title);
     release_shots(&title_shots);
     awaiting_cast = false;
@@ -95,9 +107,172 @@ static NativeShot *find_shot(const struct NUGCUTSCENE_s *def)
     return NULL;
 }
 
+typedef struct CutSignal {
+    float *output;
+    float previous;
+} CutSignal;
+
+static CutSignal *cut_signals;
+static uint32_t cut_signal_capacity, cut_signal_count;
+
+void nw_csp_signals_restore(void)
+{
+    for (uint32_t i = 0; i < cut_signal_count; i++)
+        *cut_signals[i].output = cut_signals[i].previous;
+    cut_signal_count = 0;
+}
+
+static void publish(float *output, float value)
+{
+    cut_signals[cut_signal_count++] = (CutSignal){output, *output};
+    *output = value;
+}
+
+/* The clip a main shot plays from, with its frame signal and its TXT; NULL for a shot the PS2 cutscenes play. */
+static const NUGCUTPCSCENE_s *main_clip(const struct instNUGCUTSCENE_s *current, float **frame,
+                                        const NUGCUTPCCONFIG_s **txt)
+{
+    NativeShot *shot = find_shot(current->def);
+    *frame = shot ? shot->frame : NULL;
+    *txt = shot ? shot->config : NULL;
+    return shot ? shot->clip : nw_csp_intro_station(current, frame, txt);
+}
+
+void nw_csp_signals_apply(const struct instNUGCUTSCENE_s *current)
+{
+    nw_csp_signals_restore();
+    if (!current) return;
+    float *frame;
+    const NUGCUTPCCONFIG_s *txt;
+    const NUGCUTPCSCENE_s *clip = main_clip(current, &frame, &txt);
+    uint32_t count = NuGCutPCSignalCount(clip);
+    if (count + 1 > cut_signal_capacity) {
+        CutSignal *grown = SDL_realloc(cut_signals, ((size_t)count + 1) * sizeof(*cut_signals));
+        if (!grown) return;
+        cut_signals = grown;
+        cut_signal_capacity = count + 1;
+    }
+    if (frame) publish(frame, current->time);
+    for (uint32_t i = 0; i < count; i++) {
+        float value;
+        if (!NuGCutPCSignalAt(clip, i, current->time, &value) || !isfinite(value)) continue;
+        float *output = nw_signal(NuGCutPCSignalName(clip, i));
+        if (output) publish(output, value);
+    }
+}
+
+/* The game camera's lens while a native shot sets its own. */
+static struct { bool held; float fov, nearclip, farclip; } game_lens;
+
+void nw_csp_lens_restore(void)
+{
+    if (game_lens.held && pNuCam) {
+        pNuCam->fov = game_lens.fov;
+        pNuCam->nearclip = game_lens.nearclip;
+        pNuCam->farclip = game_lens.farclip;
+    }
+    game_lens.held = false;
+}
+
+/* The main shot's lens on the game camera until the next restore. The field of view and the clip planes of the
+   camera shown (CSP) come first; a plane it leaves to the game is the TXT's: the latest settings block the shot has
+   reached that gives it, else the file's own nearclip or farclip. What neither gives stays the game's. */
+void nw_csp_lens_apply(const struct instNUGCUTSCENE_s *current)
+{
+    nw_csp_lens_restore();
+    if (!current || !pNuCam) return;
+    float *frame, fov = 0, nearclip = 0, farclip = 0;
+    const NUGCUTPCCONFIG_s *txt;
+    const NUGCUTPCSCENE_s *clip = main_clip(current, &frame, &txt);
+    if (!clip) return;
+    int camera = NuGCutPCCameraShown(clip, current->time);
+    if (camera >= 0) NuGCutPCCameraLens(clip, (uint32_t)camera, &fov, &nearclip, &farclip);
+    float txt_near = txt ? txt->nearclip : NAN, txt_far = txt ? txt->farclip : NAN;
+    for (uint32_t i = 0; txt && i < txt->settings_count; i++) {
+        const NUGCUTPCSETTINGS_s *s = &txt->settings[i];
+        if (!(s->frame <= current->time)) continue; /* a block without a frame: none */
+        if (!isnan(s->nearclip)) txt_near = s->nearclip;
+        if (!isnan(s->farclip)) txt_far = s->farclip;
+    }
+    if (!(fov > 0 && fov < 3.1f)) fov = pNuCam->fov;
+    if (!(nearclip > 0)) nearclip = txt_near > 0 ? txt_near : pNuCam->nearclip;
+    if (!(farclip > 0)) farclip = txt_far > 0 ? txt_far : pNuCam->farclip;
+    if (!isfinite(nearclip) || !isfinite(farclip) || farclip - nearclip <= 0.01f) return; /* the projection's limit */
+    game_lens.fov = pNuCam->fov;
+    game_lens.nearclip = pNuCam->nearclip;
+    game_lens.farclip = pNuCam->farclip;
+    game_lens.held = true;
+    pNuCam->fov = fov;
+    pNuCam->nearclip = nearclip;
+    pNuCam->farclip = farclip;
+}
+
+/* The line the main shot's TXT shows now (subtitle blocks: frames of the shot; no start is its first frame, no end
+   its last), in the language for a text_id: the port's subtitles draw it when no voice has a line. */
+bool nw_csp_subtitle(int language, NwSubtitleShown *out)
+{
+    const struct instNUGCUTSCENE_s *current = cutmovie >= 0 && cutworldix >= 0 ? CutInst[cutworldix] : NULL;
+    if (!current) return false;
+    float *frame;
+    const NUGCUTPCCONFIG_s *txt;
+    if (!main_clip(current, &frame, &txt) || !txt) return false;
+    for (uint32_t i = 0; i < txt->subtitle_count; i++) {
+        const NUGCUTPCSUBTITLE_s *s = &txt->subtitles[i];
+        if (current->time < s->start_time || current->time >= s->end_time) continue; /* NAN: no bound */
+        const char *text = s->text ? s->text : nw_subtitles_text(language, s->text_id);
+        if (!text || !*text) continue;
+        *out = (NwSubtitleShown){ .text = text, .block = s,
+            .since = isnan(s->start_time) ? INFINITY : (current->time - s->start_time) / txt->fpsec,
+            .left = isnan(s->end_time) ? INFINITY : (s->end_time - current->time) / txt->fpsec };
+        return true;
+    }
+    return false;
+}
+
+/* The TXT beside a CSP, NULL (logged when it does not read) without one. */
+static NUGCUTPCCONFIG_s *read_sidecar(const char *csp_path)
+{
+    const char *dot = SDL_strrchr(csp_path, '.');
+    char txt[256];
+    NwTexAnimFile file;
+    const NwTexAnimIO *io = &nw_opening_io;
+    if (!dot || SDL_snprintf(txt, sizeof(txt), "%.*s.txt", (int)(dot - csp_path), csp_path) >= (int)sizeof(txt) ||
+        !io->read(io->context, txt, &file)) return NULL;
+    NUGCUTPCERROR_s error = {0};
+    NUGCUTPCCONFIG_s *config = NuGCutPCConfigure(file.bytes, file.size, txt, &error);
+    io->release(io->context, &file);
+    if (!config) SDL_Log("opening: %s: %s", txt, error.text);
+    return config;
+}
+
+/* The shot's frame as the signal cut.NAME.frame (NAME: the CSP's file name), written while it is the main shot and
+   below every frame otherwise, and the events of its TXT (config, which may be NULL): each happens when that frame
+   first reaches its own, once until the events are reset. */
+float *nw_csp_events(const char *csp_path, const NUGCUTPCCONFIG_s *config)
+{
+    const char *base = csp_path, *dot = SDL_strrchr(csp_path, '.');
+    for (const char *c = csp_path; *c; c++)
+        if (*c == '\\' || *c == '/') base = c + 1;
+    if (!dot || dot < base) dot = csp_path + SDL_strlen(csp_path);
+    char name[64];
+    if (SDL_snprintf(name, sizeof(name), "cut.%.*s.frame", (int)(dot - base), base) >= (int)sizeof(name)) return NULL;
+    SDL_strlwr(name);
+    bool made = !nw_signal_find(name);
+    float *frame = nw_signal(name);
+    if (!frame) return NULL;
+    if (made) *frame = -1e9f;
+    for (uint32_t i = 0; config && i < config->event_count; i++)
+        if (!nw_signal_event(config->events[i].name, NW_EVENT_REACH, frame, config->events[i].frame, 0))
+            SDL_Log("opening: %s: event %s: %s", csp_path, config->events[i].name, SDL_GetError());
+    return frame;
+}
+
 void nw_logos_close(void)
 {
     nw_logos_release_clip();
+    SDL_free(cut_signals);
+    cut_signals = NULL;
+    cut_signal_capacity = 0;
     /* The shared model and scene caches borrow paths from the TXT until movie close. */
     NuGCutPCConfigFree(config);
     config = NULL;
@@ -131,9 +306,11 @@ static bool bind_scene(NativeShot *shot, struct csc_s *models)
         shot->skeletons[i].face_layers = p.face_layer_count;
         shot->skeletons[i].bones = SDL_calloc(model->num_joints, sizeof(NUGCUTPCBONE_s));
         if (!shot->skeletons[i].bones) return false;
+        const char *names[256];
         for (int j = 0; j < model->num_joints; j++) {
             NUGCUTPCBONE_s *bone = &shot->skeletons[i].bones[j];
             const struct NUJOINTDATA_s *joint = &model->joints[j];
+            names[j] = joint->name;
             unsigned parent = (unsigned char)joint->parent_ix;
             if (parent != 255 && parent >= (unsigned)j) return false;
             bone->parent = parent == 255 ? NUGCUTPC_NO_JOINT : parent;
@@ -143,6 +320,7 @@ static bool bind_scene(NativeShot *shot, struct csc_s *models)
             change_joint_basis(&bone->bind_local);
             SDL_memcpy(&bone->orientation, &joint->orient, sizeof(bone->orientation));
         }
+        shot->skeletons[i].rig_signature = NuGCutPCRigSignature(shot->skeletons[i].bones, names, model->num_joints);
     }
     for (unsigned i = 0; i < shot->locator_sys.count; i++) {
         NUGCUTPCLOCATORPOSE_s pose;
@@ -270,13 +448,191 @@ static bool build_definition(NativeShot *shot)
     return true;
 }
 
+extern f32 NuTrigTable[65536];
+void NuHGobjEvalAnim2__retail(struct NUHGOBJ_s *, struct nuanimdata2_s *, float, int, struct NUJOINTANIM_s *, struct numtx_s *);
+void NuGCutRigidCalcMtx__retail(struct NUGCUTRIGID_s *rigid, float time, struct numtx_s *mtx);
+void NuGCutCharAnimProcess__retail(struct NUGCUTCHAR_s *desc, float time, struct numtx_s *mtx, int *is_visible,
+                                   unsigned int *animix, float *animrate, float *blendframes);
+
+static void write_matrix(SDL_IOStream *out, const float *m)
+{
+    for (int k = 0; k < 16; k++) SDL_IOprintf(out, " %.9g", m[k]);
+}
+
+/* Whether two runs of floats show the same: equal numbers, a zero of either sign. */
+static bool same_floats(const float *a, const float *b, int count)
+{
+    for (int k = 0; k < count; k++)
+        if (a[k] != b[k]) return false;
+    return true;
+}
+
+/* How far two runs of floats are apart, each number by its own size (1 for those smaller than 1). */
+static float floats_apart(const float *a, const float *b, int count)
+{
+    float worst = 0;
+    for (int k = 0; k < count; k++)
+        worst = SDL_max(worst, SDL_fabsf(a[k] - b[k]) / SDL_max(1.0f, SDL_fabsf(a[k])));
+    return worst;
+}
+
+/* The fidelity samples of the CSP at csp_path, measured from the CUT it was made from: each step frames, the
+   matrix of the camera the CSP shows, as the CUT's own curves give it, and, with palettes, the skeleton of every
+   character both have, in the CSP's joint space with its rig's signature. The CSP is played as its TXT says
+   (engine_angles), and a sample is written only where its curves do not already give the CUT's very numbers:
+   with all, everywhere. A skeleton, which is heavy, is also left to the curves when every number of it is within
+   tolerance of the CUT's (0: only when equal). One line a sample:
+
+       camera INDEX TIME 16 values
+       rigid INDEX TIME 16 values          (the objects the CUT animates)
+       palette CHARACTER TIME SIGNATURE JOINTS, then 16 values a joint */
+bool nw_csp_fidelity(const char *csp_path, struct NUGCUTSCENE_s *cut, struct csc_s *models, float step, bool palettes,
+                     bool all, bool angles, float tolerance, SDL_IOStream *out, unsigned *cameras, unsigned *objects,
+                     unsigned *poses)
+{
+    NativeShot *list = NULL;
+    if (!palettes) models = (struct csc_s[]){{0}};
+    const NwTexAnimIO *io = &nw_opening_io;
+    NwTexAnimFile file;
+    if (!io->read(io->context, csp_path, &file)) return false;
+    NUGCUTPCERROR_s error = {0};
+    NUGCUTPCSCENE_s *clip = NuGCutPCSceneLoad(file.bytes, file.size, &error);
+    io->release(io->context, &file);
+    if (!clip) return SDL_SetError("%s: %s", csp_path, error.text);
+    NUGCUTPCCONFIG_s *txt = read_sidecar(csp_path);
+    angles = angles || (txt && txt->engine_angles); /* asked for, or the TXT's own word */
+    NuGCutPCSceneAngleTable(clip, angles ? NuTrigTable : NULL);
+    unsigned seen[3] = {0};
+    float pose_apart = 0;
+    bool ok = true;
+    if (palettes && NuGCutPCCharacterCount(clip) && !load_shot(csp_path, models, &list, "fidelity", NULL))
+        ok = SDL_SetError("%s: its characters do not fit the models", csp_path);
+    if (list) NuGCutPCSceneAngleTable(list->clip, angles ? NuTrigTable : NULL);
+    struct NUGCUTCAMSYS_s *cams = cut->camdef;
+    float duration = SDL_min(NuGCutPCSceneDuration(clip), cut->duration);
+    *cameras = *objects = *poses = 0;
+    enum { REPORTED = 64 };
+    float rigid_off[REPORTED] = {0}, root_off[REPORTED] = {0};
+    unsigned root_hidden[REPORTED] = {0};
+    bool root_seen[REPORTED] = {0}, root_clip[REPORTED] = {0};
+    for (unsigned n = 0; ok; n++) {
+        float t = 1 + n * step;
+        if (t > duration) break;
+        int shown = NuGCutPCCameraShown(clip, t);
+        if (cams && shown >= 0 && (unsigned)shown < cams->ncutcams) {
+            struct NUGCUTCAM_s *camera = &cams->cutcams[shown];
+            struct numtx_s m = camera->mtx;
+            struct nuanimdata2_s *anim = cams->camanim;
+            if ((camera->flags & 1u) && anim && camera->anim_ix < anim->nnodes && t <= anim->time) {
+                struct nuanimtime_s at;
+                NuAnimData2CalcTime(anim, t, &at);
+                NuAnimCurve2SetApplyToMatrix(&anim->curves[anim->ncurves * camera->anim_ix],
+                    &anim->curveflags[anim->ncurves * camera->anim_ix], anim->curvesetflags[camera->anim_ix], &at, &m);
+            }
+            NUGCUTPCMTX_s ours;
+            NuGCutPCCameraMatrix(clip, (uint32_t)shown, t, &ours);
+            seen[0]++;
+            if (all || !same_floats(&m._00, ours.m, 16)) {
+                SDL_IOprintf(out, "camera %d %.9g", shown, t);
+                write_matrix(out, &m._00);
+                SDL_IOprintf(out, "\n");
+                ++*cameras;
+            }
+        }
+        for (unsigned i = 0; list && i < list->char_sys.count; i++) {
+            const LogoSkeleton *skeleton = &list->skeletons[i];
+            struct NUGCUTCHAR_s *theirs = NULL;
+            for (unsigned j = 0; cut->chardef && j < cut->chardef->count; j++)
+                if (cut->chardef->chars[j].name && !SDL_strcmp(cut->chardef->chars[j].name, list->char_sys.chars[i].name))
+                    theirs = &cut->chardef->chars[j];
+            int joints = skeleton->model->num_joints;
+            /* Past the end of its own animation the CUT goes on evaluating it, and shows its last pose. */
+            if (!theirs || !theirs->joint_anim || theirs->joint_anim->nnodes < joints) continue;
+            struct numtx_s pose[256];
+            NuHGobjEvalAnim2__retail(skeleton->model, theirs->joint_anim, t, 0, NULL, pose);
+            NUGCUTPCMTX_s ours[256];
+            float scales[256][3];
+            seen[2]++;
+            bool same = NuGCutPCCharacterPalette(list->clip, i, t, skeleton->bones, joints, skeleton->rig_signature,
+                                                 ours, scales);
+            float apart = 0;
+            for (int j = 0; j < joints; j++) {
+                change_joint_basis((NUGCUTPCMTX_s *)&pose[j]); /* the CSP's joint space */
+                same = same && same_floats(&pose[j]._00, ours[j].m, 16);
+                apart = SDL_max(apart, floats_apart(&pose[j]._00, ours[j].m, 16));
+            }
+            pose_apart = SDL_max(pose_apart, apart);
+            /* A skeleton is heavy: within the tolerance asked for, the curves stand for it. */
+            if (!all && (same || apart <= tolerance)) continue;
+            SDL_IOprintf(out, "palette %u %.9g %016llx %d", i, t, (unsigned long long)skeleton->rig_signature, joints);
+            for (int j = 0; j < joints; j++) write_matrix(out, &pose[j]._00);
+            SDL_IOprintf(out, "\n");
+            ++*poses;
+        }
+        /* What the curves of the CSP give against the CUT, for the report: objects and character roots. */
+        for (unsigned i = 0; i < NuGCutPCRigidCount(clip) && i < REPORTED; i++) {
+            struct NUGCUTRIGID_s *theirs = NULL;
+            for (unsigned j = 0; cut->rigiddef && j < cut->rigiddef->count; j++)
+                if (cut->rigiddef->rigids[j].name && !SDL_strcmp(cut->rigiddef->rigids[j].name, NuGCutPCRigidName(clip, i)))
+                    theirs = &cut->rigiddef->rigids[j];
+            if (!theirs) continue;
+            struct numtx_s m;
+            NUGCUTPCMTX_s ours;
+            NuGCutRigidCalcMtx__retail(theirs, t, &m);
+            NuGCutPCRigidMatrix(clip, i, t, &ours);
+            seen[1] += theirs->anim != NULL;
+            if (theirs->anim && (all || !same_floats(&m._00, ours.m, 16))) { /* a still object is its matrix in both */
+                SDL_IOprintf(out, "rigid %u %.9g", i, t);
+                write_matrix(out, &m._00);
+                SDL_IOprintf(out, "\n");
+                ++*objects;
+            }
+            for (int k = 0; k < 16; k++) rigid_off[i] = SDL_max(rigid_off[i], SDL_fabsf((&m._00)[k] - ours.m[k]));
+        }
+        for (unsigned i = 0; i < NuGCutPCCharacterCount(clip) && i < REPORTED; i++) {
+            NUGCUTPCCHARPOSE_s pose;
+            if (!NuGCutPCCharacterSample(clip, i, t, &pose)) continue;
+            struct NUGCUTCHAR_s *theirs = NULL;
+            for (unsigned j = 0; cut->chardef && j < cut->chardef->count; j++)
+                if (cut->chardef->chars[j].name && !SDL_strcmp(cut->chardef->chars[j].name, pose.name))
+                    theirs = &cut->chardef->chars[j];
+            if (!theirs) continue;
+            struct numtx_s m;
+            int visible = 0;
+            unsigned animix = 255;
+            float rate = 0, blend = 0;
+            NuGCutCharAnimProcess__retail(theirs, t, &m, &visible, &animix, &rate, &blend);
+            root_seen[i] |= visible != 0;
+            root_clip[i] |= visible && animix != 255;
+            root_hidden[i] += (visible != 0) != pose.visible;
+            if (!visible || !pose.visible) continue;
+            for (int k = 0; k < 16; k++) root_off[i] = SDL_max(root_off[i], SDL_fabsf((&m._00)[k] - pose.matrix.m[k]));
+        }
+    }
+    for (unsigned i = 0; ok && i < NuGCutPCRigidCount(clip) && i < REPORTED; i++)
+        if (rigid_off[i] > 1e-6f) SDL_Log("report: object %s: curves off by %.3g", NuGCutPCRigidName(clip, i), rigid_off[i]);
+    for (unsigned i = 0; ok && i < NuGCutPCCharacterCount(clip) && i < REPORTED; i++) {
+        NUGCUTPCCHARPOSE_s pose;
+        if (!NuGCutPCCharacterSample(clip, i, 1, &pose) || !root_seen[i]) continue;
+        SDL_Log("report: character %s: root off by %.3g, visibility differs at %u times%s", pose.name, root_off[i],
+                root_hidden[i], root_clip[i] ? ", plays a game animation clip" : "");
+    }
+    SDL_Log("report: the curves%s already give the CUT's numbers for %u of %u camera, %u of %u object and %u of %u "
+            "skeleton samples (the skeletons at most %.3g apart, tolerance %.3g)", angles ? " (engine_angles)" : "",
+            seen[0] - *cameras, seen[0], seen[1] - *objects, seen[1], seen[2] - *poses, seen[2], pose_apart, tolerance);
+    NuGCutPCConfigFree(txt);
+    release_shots(&list);
+    NuGCutPCSceneFree(clip);
+    return ok;
+}
+
 /* Only the descriptor supplied below resolves to this definition. Other shots use their own loaders. */
 struct NUGCUTSCENE_s *nw_logos_definition(char **name)
 {
     if (*name == next_cut && next_fallback) {
         char path[sizeof next_cut];
         shot_csp_path(next_cut, path, sizeof(path));
-        struct NUGCUTSCENE_s *def = load_shot(path, cast, &title_shots, "title");
+        struct NUGCUTSCENE_s *def = load_shot(path, cast, &title_shots, "title", NULL);
         if (!def && NuFileSize(next_cut) <= 0) *name = next_fallback;
         return def;
     }
@@ -292,7 +648,8 @@ struct NUGCUTSCENE_s *nw_logos_definition(char **name)
     return NULL;
 }
 
-static struct NUGCUTSCENE_s *load_shot(const char *path, struct csc_s *models, NativeShot **list, const char *sequence)
+static struct NUGCUTSCENE_s *load_shot(const char *path, struct csc_s *models, NativeShot **list, const char *sequence,
+                                       const NUGCUTPCCONFIG_s *config)
 {
     const NwTexAnimIO *io = &nw_opening_io;
     NwTexAnimFile file;
@@ -302,6 +659,9 @@ static struct NUGCUTSCENE_s *load_shot(const char *path, struct csc_s *models, N
     if (shot) shot->clip = NuGCutPCSceneLoad(file.bytes, file.size, &error);
     io->release(io->context, &file);
     if (shot && shot->clip && build_definition(shot) && bind_scene(shot, models)) {
+        shot->config = config ? config : (shot->own = read_sidecar(path));
+        NuGCutPCSceneAngleTable(shot->clip, shot->config && shot->config->engine_angles ? NuTrigTable : NULL);
+        shot->frame = nw_csp_events(path, shot->config);
         shot->next = *list;
         *list = shot;
         SDL_Log("opening: native %s shot %s with %u GHG skeletons", sequence, path, shot->char_sys.count);
@@ -315,16 +675,16 @@ static struct NUGCUTSCENE_s *load_shot(const char *path, struct csc_s *models, N
     return NULL;
 }
 
-struct NUGCUTSCENE_s *nw_csp_load_intro_shot(const char *path, struct csc_s *models)
+struct NUGCUTSCENE_s *nw_csp_load_intro_shot(const char *path, struct csc_s *models, const NUGCUTPCCONFIG_s *config)
 {
-    return load_shot(path, models, &intro_shots, "intro");
+    return load_shot(path, models, &intro_shots, "intro", config);
 }
 
 struct NUGCUTSCENE_s *nw_logos_beside_definition(const char *cut)
 {
     char path[sizeof beside_cut];
     shot_csp_path(cut, path, sizeof(path));
-    return load_shot(path, cast, &title_shots, "title");
+    return load_shot(path, cast, &title_shots, "title", NULL);
 }
 
 s32 LoadCutComponents(struct cutscenedesc_s *shots, struct csc_s *characters)
@@ -332,6 +692,9 @@ s32 LoadCutComponents(struct cutscenedesc_s *shots, struct csc_s *characters)
     if (!title.clip && cutmovie == 0 && nw_opening_on() && !nw_profile.title_menu && shots[0].cutname &&
         !SDL_strcasecmp(shots[0].cutname, "levels\\b\\logos\\logos1.cut")) {
         if (read_title() && build_definition(&title)) {
+            title.config = config;
+            NuGCutPCSceneAngleTable(title.clip, config->engine_angles ? NuTrigTable : NULL);
+            title.frame = nw_csp_events(clip_path, config);
             awaiting_cast = true;
             struct cutscenedesc_s native[] = {
                 {(char *)config->scenes[0].path, clip_path, config->sfx_count ? config->sfx[0].id : -1, config->render_group},
@@ -404,7 +767,7 @@ bool nw_logos_palette(struct NUGCUTCHAR_s *character, float time, struct numtx_s
     int joints = skeleton->model->num_joints;
     NUGCUTPCMTX_s palette[256];
     float scales[256][3];
-    if (!NuGCutPCCharacterPalette(shot->clip, index, time, skeleton->bones, joints, palette, scales)) return false;
+    if (!NuGCutPCCharacterPalette(shot->clip, index, time, skeleton->bones, joints, skeleton->rig_signature, palette, scales)) return false;
     for (int j = 0; j < joints; j++) change_joint_basis(&palette[j]);
     SDL_memcpy(out, palette, joints * sizeof(*out));
     return true;

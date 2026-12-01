@@ -1,16 +1,19 @@
-/* Named float signals (port/signals.h): a fixed table, so storage never moves. */
+/* Named float signals (port/signals.h): kept in blocks that are never moved or freed, so a signal's storage
+   stays where it is; as many blocks as the names ask for. */
 #include "port/signals.h"
 #include <SDL3/SDL.h>
 
-enum { SIGNALS = 256, NAME = 64 };
-static struct {
+enum { BLOCK = 256, BLOCKS = 256, NAME = 64 };
+typedef struct {
     char name[NAME];
     float *value; /* own, or the engine's */
     float own;
-} signals[SIGNALS];
+} Signal;
+static Signal *blocks[BLOCKS];
 static int signal_count;
+#define signals(i) (blocks[(i) / BLOCK][(i) % BLOCK])
 
-enum { EVENTS = 32 };
+enum { EVENTS = 256 };
 #define NOT_YET 1e9f
 static struct {
     float *time;
@@ -25,7 +28,7 @@ static float events_now; /* the clock of the latest update */
 static int lookup(const char *name)
 {
     for (int i = 0; name && i < signal_count; i++)
-        if (!SDL_strcmp(signals[i].name, name)) return i;
+        if (!SDL_strcmp(signals(i).name, name)) return i;
     return -1;
 }
 
@@ -35,21 +38,22 @@ static int add(const char *name)
         SDL_SetError("signal name too long: %s", name ? name : "(none)");
         return -1;
     }
-    if (signal_count == SIGNALS) {
-        SDL_SetError("more than %d signals", SIGNALS);
+    int block = signal_count / BLOCK;
+    if (block == BLOCKS || (!blocks[block] && !(blocks[block] = SDL_calloc(BLOCK, sizeof(Signal))))) {
+        SDL_SetError("no room for the signal %s", name);
         return -1;
     }
-    SDL_strlcpy(signals[signal_count].name, name, NAME);
-    signals[signal_count].value = &signals[signal_count].own;
+    SDL_strlcpy(signals(signal_count).name, name, NAME);
+    signals(signal_count).value = &signals(signal_count).own;
     return signal_count++;
 }
 
 bool nw_signal_bind(const char *name, float *storage)
 {
     int i = lookup(name);
-    if (i >= 0) return signals[i].value == storage || SDL_SetError("signal %s is already in use", name);
+    if (i >= 0) return signals(i).value == storage || SDL_SetError("signal %s is already in use", name);
     if ((i = add(name)) < 0) return false;
-    signals[i].value = storage;
+    signals(i).value = storage;
     return true;
 }
 
@@ -57,13 +61,13 @@ float *nw_signal(const char *name)
 {
     int i = lookup(name);
     if (i < 0) i = add(name);
-    return i < 0 ? NULL : signals[i].value;
+    return i < 0 ? NULL : signals(i).value;
 }
 
 const float *nw_signal_find(const char *name)
 {
     int i = lookup(name);
-    return i < 0 ? NULL : signals[i].value;
+    return i < 0 ? NULL : signals(i).value;
 }
 
 float *nw_signal_of(const char *effect, const char *track)
@@ -160,6 +164,11 @@ void nw_signal_events_update(float now)
             *events[i].time = (events[i].kind == NW_EVENT_AFTER ? *events[i].source : now) + events[i].after;
         }
     }
+}
+
+bool nw_signal_is_event(const float *signal)
+{
+    return event_of(signal) >= 0;
 }
 
 bool nw_signal_happened(const float *event)

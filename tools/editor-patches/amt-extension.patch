@@ -1,0 +1,86 @@
+--- a/anm_txt.py
++++ b/anm_txt.py
+@@ -1,13 +1,13 @@
+ #!/usr/bin/env python3
+-"""A level's animated objects as text: NAME.ANM.TXT, in place of the game's NAME.ANM
++"""A level's animated objects as text: NAME.AMT, in place of the game's NAME.ANM
+ (crashwoc-nuworld/docs/anm-spec.md).
+ 
+ A .ANM has no curves: for each object of the scene that moves (a "special") it says what starts its animation,
+ which particles and sounds go with it, and how a platform springs. The curves are in the scene (.gsc). The text
+ says the same, without the binary's fixed sizes (names of 16 and 20 bytes) and with nothing left unsaid.
+ 
+-    anm_txt.py to-txt <file.anm> [-o <file.anm.txt>]      a .ANM as text
+-    anm_txt.py to-anm <file.anm.txt> -o <file.anm>        the text as a version 4 .ANM, for the game as it is
++    anm_txt.py to-txt <file.anm> [-o <file.amt>]      a .ANM as text
++    anm_txt.py to-anm <file.amt> -o <file.anm>        the text as a version 4 .ANM, for the game as it is
+     anm_txt.py check <folder>                             every .ANM under the folder through the text and back
+ """
+ from __future__ import annotations
+@@ -232,7 +232,7 @@
+     to_txt.add_argument("-o", "--output", type=Path)
+     to_txt.set_defaults(run=_to_txt)
+     back = commands.add_parser("to-anm")
+-    back.add_argument("input", type=Path, metavar="file.anm.txt")
++    back.add_argument("input", type=Path, metavar="file.amt")
+     back.add_argument("-o", "--output", type=Path, required=True)
+     back.set_defaults(run=_to_anm)
+     check = commands.add_parser("check")
+--- a/pc_tab.py
++++ b/pc_tab.py
+@@ -2,7 +2,7 @@
+ 
+     🏃 Clip .anp          an animation clip, shown as text; made from a .ani and a .bsa; to glTF and back
+     🧍 Azioni .txt        a character's actions (which clip, speed, blends, levels, events): edited as text
+-    🧩 Oggetti .anm.txt   a level's animated objects: edited as text; made from a .anm, written back as one
++    🧩 Oggetti .amt   a level's animated objects: edited as text; made from a .anm, written back as one
+     🎞 Effetti .ats v2    a material effect of the new kind ("ats 2 NAME"): edited as text, its tracks drawn
+                          over time under it (ats2_tracks)
+     🎬 Filmati .csp       a cutscene of the new format: what it holds, and its .txt (the editing) as text
+@@ -204,6 +204,7 @@
+     """A format that is text: opened, edited here, checked with its reader, saved."""
+ 
+     editable = True
++    EXTENSION = ".txt"
+     FILES = [("Testo", "*.txt"), ("Tutti i file", "*.*")]
+ 
+     def buttons(self) -> None:
+@@ -235,7 +236,7 @@
+     def save(self) -> None:
+         if not self.check():
+             return
+-        out = self.ask_save(self.FILES, ".txt", self.path.name if self.path else "")
++        out = self.ask_save(self.FILES, self.EXTENSION, self.path.name if self.path else "")
+         if out:
+             out.write_text(self.written(), encoding="utf-8")
+             self.path = out
+@@ -254,8 +255,10 @@
+ 
+ 
+ class ObjectsPage(TextFormatPage):
+-    title = "Oggetti .anm.txt"
++    title = "Oggetti .amt"
+     entries = "oggetti"
++    EXTENSION = ".amt"
++    FILES = [("Oggetti animati PC", "*.amt")]
+     ANM = [("Oggetti animati del gioco", "*.anm"), ("Tutti i file", "*.*")]
+ 
+     def hint(self) -> str:
+@@ -272,7 +275,7 @@
+     def from_anm(self) -> None:
+         path = self.ask_open(self.ANM)
+         if path:
+-            self.path = path.with_name(path.name + ".txt")
++            self.path = path.with_suffix(self.EXTENSION)
+             self.show(anm_txt.write(anm_txt.from_anm(path.read_bytes())))
+             self.status.set(f"{path.name} convertito in testo")
+ 
+@@ -487,7 +490,7 @@
+     return "\n".join(lines) + "\n"
+ 
+ 
+-PAGES = (("🏃 Clip .anp", ClipPage), ("🧍 Azioni .txt", ActionsPage), ("🧩 Oggetti .anm.txt", ObjectsPage),
++PAGES = (("🏃 Clip .anp", ClipPage), ("🧍 Azioni .txt", ActionsPage), ("🧩 Oggetti .amt", ObjectsPage),
+          ("🎞 Effetti .ats v2", EffectsPage), ("🎬 Filmati .csp", CutscenePage))
+ 
+ 

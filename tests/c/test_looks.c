@@ -117,6 +117,35 @@ static void test_shipped(const char *dir)
 }
 
 /* Each wrong file is refused, naming its line. */
+/* A field of several values driven by a param with parts: a signal a value. */
+static void test_drive_parts(void)
+{
+    float *r = nw_signal("fx.tint.r"), *g = nw_signal("fx.tint.g"), *b = nw_signal("fx.tint.b");
+    float *x = nw_signal("fx.way.x"), *y = nw_signal("fx.way.y"), *one = nw_signal("fx.one");
+    CHECK(r && g && b && x && y && one);
+    static const char text[] = "looks 1\nmaterial a gloss {\n\tlit .5 .5 .5\n\tdrive lit fx.tint\n}\n"
+                               "material b gloss {\n\tlit .5 .5 .5\n\tdrive lit fx.tint multiply scale 2\n}\n"
+                               "material c gloss {\n\tlit .5 .5 .5\n\tdrive lit fx.one\n}\n"
+                               "material d vortex {\n\tdrain 0 0\n\tdrive drain fx.way\n}\n";
+    NwLookFile *file = nw_lookfile_read("parts", text, sizeof(text) - 1);
+    CHECK(file);
+    if (!file) { fprintf(stderr, "%s\n", SDL_GetError()); return; }
+    *r = .25f; *g = .5f; *b = 1; *x = 3; *y = -4; *one = .75f;
+    const float *lit = nw_lookfile_frame(file, nw_lookfile_find(file, "a"));
+    CHECK(lit && lit[4] == .25f && lit[5] == .5f && lit[6] == 1);        /* each value its own signal */
+    lit = nw_lookfile_frame(file, nw_lookfile_find(file, "b"));
+    CHECK(lit && lit[4] == .25f && lit[5] == .5f && lit[6] == 1);        /* .5 * (part * 2) */
+    lit = nw_lookfile_frame(file, nw_lookfile_find(file, "c"));
+    CHECK(lit && lit[4] == .75f && lit[5] == .75f && lit[6] == .75f);    /* one signal still fills the field */
+    CHECK(nw_lookfile_frame(file, nw_lookfile_find(file, "d")) != NULL); /* two values: .x .y */
+    nw_lookfile_free(file);
+    /* Parts that do not cover the field are not a signal for it. */
+    static const char few[] = "looks 1\nmaterial a gloss {\n\tdrive lit fx.way\n}\n";
+    file = nw_lookfile_read("x", few, sizeof(few) - 1);
+    CHECK(!file && strstr(SDL_GetError(), "x:3: drive: no one writes the signal fx.way"));
+    nw_lookfile_free(file);
+}
+
 static void test_errors(void)
 {
     static const struct { const char *text, *error; } cases[] = {
@@ -300,6 +329,7 @@ int main(int argc, char **argv)
     }
     make_signals();
     test_shipped(argv[1]);
+    test_drive_parts();
     test_errors();
     test_signals();
     test_events();

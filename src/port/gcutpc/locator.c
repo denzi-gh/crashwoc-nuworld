@@ -83,6 +83,7 @@ uint32_t NuGCutPCLocatorCount(const NUGCUTPCSCENE_s *scene)
 
 bool NuGCutPCLocatorSample(const NUGCUTPCSCENE_s *scene, uint32_t locator, float time, NUGCUTPCLOCATORPOSE_s *out)
 {
+    NuAnimPCAngleTable(scene->angle_table);
     if (locator >= scene->locator_count || !out) {
         return false;
     }
@@ -109,6 +110,7 @@ bool NuGCutPCLocatorSample(const NUGCUTPCSCENE_s *scene, uint32_t locator, float
 bool NuGCutPCLocatorMatrix(const NUGCUTPCSCENE_s *scene, uint32_t locator, float time, const NUGCUTPCMTX_s *joints,
                            uint32_t joint_count, bool apply_pivot, NUGCUTPCMTX_s *out)
 {
+    NuAnimPCAngleTable(scene->angle_table);
     NUGCUTPCLOCATORPOSE_s l;
     if (!out || !NuGCutPCLocatorSample(scene, locator, time, &l)) {
         return false;

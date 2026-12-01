@@ -1,0 +1,40 @@
+;;
+;; Script ATS V2
+;; A character's eye: it blinks, stays shut while the player is dead, and blinks another
+;; way while the player is an angel.
+;; From the V1 script RightEye (ats\crash\righteye.ats), which does this with On 1, Off 1,
+;; On 5, Off 5 and calls the left eye with XRef. The left eye is this same file under its
+;; own name: the same seeds keep the two together.
+;; V1: Wait 0,180 | Tex 0, 2, 3 | Wait 0,7 | back through 2, 1, 0. Rate 1 keeps an image two
+;; frames, and the eye stays shut up to six frames more.
+;; A later track covers an earlier one: the blink is the plain state, the angel covers it
+;; and the dead eye covers both.
+;;
+
+ats 2 RightEye
+
+time        frames 60
+
+sequence blink {
+	image       2 2
+	image       3 2 to 8
+	image       2 2
+	image       1 2
+	rest        0
+	period      110
+	jitter      4/5 7
+}
+
+sequence angel {
+	image       4 2 to 8
+	rest        0
+	period      70
+	jitter      4/5 9
+	while       game.signal.1
+}
+
+sequence dead {
+	frames      3..3
+	step        1
+	while       game.signal.5
+}

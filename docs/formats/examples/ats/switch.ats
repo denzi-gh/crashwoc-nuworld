@@ -1,0 +1,22 @@
+;;
+;; Script ATS V2
+;; An image for as long as the game says so.
+;; From the V1 script akuaku (ats\akuaku\akuaku.ats): On 2 -> Tex 1, Off 2 -> Tex 0.
+;; game.signal.2 is 1 while the player's mask is the golden one.
+;; The plain image is written first; the golden one, written after, covers it while it plays.
+;;
+
+ats 2 akuaku
+
+time        frames 60
+
+sequence plain {
+	frames      0..0
+	step        1
+}
+
+sequence gold {
+	frames      1..1
+	step        1
+	while       game.signal.2
+}

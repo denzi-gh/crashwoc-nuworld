@@ -3,6 +3,7 @@
    with '}' on a line of its own. One dispatcher for every vocabulary: unknown words, words given twice, values left
    over and unclosed blocks are refused here, with the file and line, and nowhere else. */
 #include <errno.h>
+#include <fenv.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -211,7 +212,12 @@ bool NuCorePCTxtFloat(NUCOREPCTXT_s *txt, float *out)
     if (!next_word(txt, &word)) {
         return false;
     }
+    /* A number means the same whatever the caller is doing: the game's thread rounds towards zero, as the PS2 does,
+       and there "1.6" would read as the float below 1.6. */
+    int rounding = fegetround();
+    fesetround(FE_TONEAREST);
     *out = strtof(word, &end);
+    fesetround(rounding);
     return (*word && *end == '\0') || NuCorePCTxtFail(txt, "%s: '%s' is not a number", txt->words[0], word);
 }
 

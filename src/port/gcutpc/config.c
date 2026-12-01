@@ -187,6 +187,7 @@ static bool word_light(NUCOREPCTXT_s *txt, void *t)
 }
 
 FLAG(super_widescreen, super_widescreen)
+FLAG(engine_angles, engine_angles)
 
 /* Effects */
 VALUE(ptl, NuCorePCTxtString, CONFIG, ptl)
@@ -240,9 +241,18 @@ VALUE(sub_end_time, NuCorePCTxtFloat, SUBTITLE, end_time)
 VALUE(sub_scale, NuCorePCTxtFloat, SUBTITLE, scale)
 VALUE(sub_fade_time, NuCorePCTxtFloat, SUBTITLE, fade_time)
 
+static const char *const text_colours[] = { "orange", "red", "gold", "blue", "green" };
+
 static bool word_sub_colour(NUCOREPCTXT_s *txt, void *t)
 {
-    return read_floats(txt, SUBTITLE(t)->colour, 4);
+    return NuCorePCTxtChoice(txt, text_colours, (int)(sizeof(text_colours) / sizeof(*text_colours)),
+                             &SUBTITLE(t)->colour);
+}
+
+static bool word_sub_speaker_colour(NUCOREPCTXT_s *txt, void *t)
+{
+    return NuCorePCTxtChoice(txt, text_colours, (int)(sizeof(text_colours) / sizeof(*text_colours)),
+                             &SUBTITLE(t)->speaker);
 }
 
 static bool word_sub_pos(NUCOREPCTXT_s *txt, void *t)
@@ -259,6 +269,7 @@ static const NUCOREPCWORD_s subtitle_words[] = {
     BLOCK_WORD(text_id, sub_text_id), BLOCK_WORD(text, sub_text), BLOCK_WORD(start_time, sub_start_time),
     BLOCK_WORD(end_time, sub_end_time), BLOCK_WORD(colour, sub_colour), BLOCK_WORD(align, sub_align),
     BLOCK_WORD(pos, sub_pos), BLOCK_WORD(scale, sub_scale), BLOCK_WORD(fade_time, sub_fade_time),
+    BLOCK_WORD(speaker_colour, sub_speaker_colour),
 };
 static const NUCOREPCVOCABULARY_s subtitle_vocabulary = VOCABULARY(subtitle_words);
 
@@ -269,9 +280,9 @@ static void *open_subtitle(NUCOREPCTXT_s *txt, void *t)
     if (!s) {
         return NULL;
     }
-    s->text_id = s->align = NUGCUTPC_NOT_GIVEN;
+    s->text_id = s->align = s->colour = s->speaker = NUGCUTPC_NOT_GIVEN;
     s->start_time = s->end_time = s->scale = s->fade_time = NAN;
-    s->colour[0] = s->colour[1] = s->colour[2] = s->colour[3] = s->pos[0] = s->pos[1] = NAN;
+    s->pos[0] = s->pos[1] = NAN;
     return s;
 }
 
@@ -307,7 +318,7 @@ static const NUCOREPCWORD_s config_words[] = {
     REPEATED(sfx), WORD(music), WORD(holdaudio),
     WORD(farclip), WORD(nearclip), WORD(top_backr), WORD(top_backg), WORD(top_backb), WORD(bottom_backr),
     WORD(bottom_backg), WORD(bottom_backb), BLOCK(settings, settings_vocabulary), WORD(ambient),
-    REPEATED(light), WORD(super_widescreen),
+    REPEATED(light), WORD(super_widescreen), WORD(engine_angles),
     WORD(ptl), REPEATED(ptl_merge), WORD(ats), REPEATED(tex_anim), WORD(render_group),
     BLOCK(subtitle, subtitle_vocabulary),
     REPEATED(event), WORD(next_cut_scene), WORD(on_end),

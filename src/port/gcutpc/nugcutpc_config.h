@@ -64,11 +64,18 @@ typedef struct NUGCUTPCTEXANIM_s {
     bool on;
 } NUGCUTPCTEXANIM_s;
 
+/* The colours the game's own font has, in the order of its Text3D colours. */
+typedef enum NuGCutPCTextColour {
+    NUGCUTPC_TEXT_ORANGE, NUGCUTPC_TEXT_RED, NUGCUTPC_TEXT_GOLD, NUGCUTPC_TEXT_BLUE, NUGCUTPC_TEXT_GREEN
+} NuGCutPCTextColour;
+
 typedef struct NUGCUTPCSUBTITLE_s {
     int32_t text_id; /* NUGCUTPC_NOT_GIVEN with a text */
     const char *text;
     float start_time, end_time, scale, fade_time; /* NAN: not given */
-    float colour[4], pos[2];                      /* NAN: not given */
+    float pos[2];                                 /* NAN: not given */
+    int32_t colour, speaker;                      /* an NuGCutPCTextColour: the words, and speaker_colour, the
+                                                     "Name:" before them; NUGCUTPC_NOT_GIVEN: not given */
     int32_t align;                                /* an NuGCutPCAlign, NUGCUTPC_NOT_GIVEN: not given */
 } NUGCUTPCSUBTITLE_s;
 
@@ -107,6 +114,7 @@ typedef struct NUGCUTPCCONFIG_s {
     const NUGCUTPCLIGHT_s *lights;
     uint32_t light_count;
     bool super_widescreen;
+    bool engine_angles; /* the rotations in the old engine's angle steps: for a CSP made from one of its .cut */
     /* Effects */
     const char *ptl;
     const char **ptl_merge;

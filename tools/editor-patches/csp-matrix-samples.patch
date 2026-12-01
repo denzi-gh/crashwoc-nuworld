@@ -1,0 +1,390 @@
+--- a/csp_doc.py
++++ b/csp_doc.py
+@@ -9,12 +9,15 @@
+ """
+ from __future__ import annotations
+ 
++import hashlib
+ import json
++import math
++import struct
+ 
+ import csp_file
+ import csp_format as fmt
+ from csp_schema import (CspError, StringReader, StringTable, decode_records, decode_schema, encode_records,
+-                        encode_schema)
++                        encode_schema, unf32)
+ 
+ PARTS = ("cameras", "rigids", "characters", "locators", "signals", "triggers", "bounds", "legacy")
+ TYPE_ORDER = list(fmt.TYPES)  # a record type's index in SCHM
+@@ -29,6 +32,7 @@
+ # Writing.
+ 
+ def to_bytes(doc: dict) -> bytes:
++    doc = _drop_stale_samples(doc)
+     errors = validate(doc)
+     if errors:
+         raise CspError("; ".join(errors[:5]) + (f" (and {len(errors) - 5} more)" if len(errors) > 5 else ""))
+@@ -39,12 +43,90 @@
+         if data is not None:
+             sections.append(csp_file.Section(sid, fmt.SECTION_VERSION, data))
+     sections = [_with_strings(s, strings) for s in sections]
+-    return csp_file.pack(sections)
++    minor = 2 if _has_matrix_samples(doc) else csp_file.MINOR
++    return csp_file.pack(sections, minor=minor)
++
++
++def rig_signature(bones: list[dict]) -> str:
++    """Sign the bones in the model order and in the CSP pose evaluator's coordinate basis."""
++    data = bytearray(struct.pack("<I", len(bones)))
++
++    def floats(values: list) -> bytes:
++        numbers = [unf32(value) for value in values]
++        return struct.pack(f"<{len(numbers)}f", *(x if x else 0.0 for x in numbers))
++
++    for bone in bones:
++        name = bone.get("name") or ""
++        raw_name = name.encode("latin-1")
++        if b"\0" in raw_name:
++            raise CspError("rig signature: bone name contains NUL")
++        parent = bone["parent"]
++        data.extend(raw_name + b"\0" + struct.pack("<I", 0xFFFFFFFF if parent is None else parent))
++        data.extend(floats(bone["bind_local"]))
++        orientation = bone["orientation"]
++        data.extend(floats([orientation[row * 4 + col] for row in range(3) for col in range(3)]))
++        pivot = bone.get("pivot")
++        data.append(pivot is not None)
++        if pivot is not None:
++            data.extend(floats(pivot))
++
++    hash_ = 14695981039346656037
++    for byte in data:
++        hash_ = ((hash_ ^ byte) * 1099511628211) & 0xFFFFFFFFFFFFFFFF
++    return f"{hash_ or 1:016x}"
++
++
++def _source_digest(doc: dict, kind: str, index: int) -> str:
++    if kind == "camera":
++        track = doc["cameras"]["cameras"][index]
++        refs = [track["transform"]]
++    else:
++        track = doc["characters"][index]
++        refs = [joint["transform"] for joint in track["joints"]]
++    data = [doc["meta"]["duration"], track]
++    for ref in refs:
++        if ref is not None:
++            transform = doc["transforms"][ref]
++            data.append([transform, [doc["curves"][ch] for ch in transform["channels"]]])
++    return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
++
++
++def _drop_stale_samples(doc: dict) -> dict:
++    out = dict(doc)
++    cameras = doc["cameras"]
++    for kind, owner, key, index_key in (
++            ("camera", cameras or {}, "samples", "camera"), ("palette", doc, "palette_samples", "character")):
++        if not owner.get(key):
++            continue
++        kept, sources = [], {}
++        for sample in owner[key]:
++            if "source_digest" not in sample:
++                kept.append(sample)  # newly supplied by the sample exporter
++                continue
++            index = sample[index_key]
++            if index not in sources:
++                try:
++                    sources[index] = _source_digest(doc, kind, index) if index >= 0 else None
++                except (IndexError, KeyError, TypeError):
++                    sources[index] = None
++            if sources[index] == sample["source_digest"]:
++                kept.append(sample)
++        if kind == "camera":
++            out["cameras"] = {**cameras, key: kept}
++        else:
++            out[key] = kept
++    return out
++
++
++def _has_matrix_samples(doc: dict) -> bool:
++    return bool((doc["cameras"] or {}).get("samples") or doc.get("palette_samples"))
+ 
+ 
+ def _section_bytes(sid: str, doc: dict, strings: StringTable) -> bytes | None:
+     if sid == fmt.SCHM:
+-        return encode_schema(list(fmt.TYPES.values()))
++        sample_types = {"camera_sample", "palette_sample", "palette_matrix"}
++        with_samples = _has_matrix_samples(doc)
++        return encode_schema([rec for name, rec in fmt.TYPES.items() if name not in sample_types or with_samples])
+     if sid == fmt.STRS:
+         return b""  # filled in once every table has been encoded
+     if sid == fmt.CUT1:
+@@ -95,7 +177,10 @@
+     if cams is None:
+         return None
+     system = {"initial": cams["initial"], "switches": cams["switches"]}
+-    return [("camera_system", [system]), ("camera", cams["cameras"])]
++    tables = [("camera_system", [system]), ("camera", cams["cameras"])]
++    if cams.get("samples"):
++        tables.append(("camera_sample", cams["samples"]))
++    return tables
+ 
+ 
+ def _rigids_out(doc: dict) -> list | None:
+@@ -112,7 +197,16 @@
+                       "first_extra_face": len(faces), "extra_face_count": len(extra)})
+         faces.extend({"transform": t} for t in extra)
+         joints.extend(c["joints"])
+-    return [("character", chars), ("joint", joints), ("face_layer", faces)]
++    tables = [("character", chars), ("joint", joints), ("face_layer", faces)]
++    if doc.get("palette_samples"):
++        samples, matrices = [], []
++        for sample in doc["palette_samples"]:
++            rig = int(sample["rig_signature"], 16)
++            samples.append({"character": sample["character"], "time": sample["time"], "first_matrix": len(matrices),
++                            "rig_lo": rig & 0xFFFFFFFF, "rig_hi": rig >> 32})
++            matrices.extend({"m": matrix} for matrix in sample["matrices"])
++        tables += [("palette_sample", samples), ("palette_matrix", matrices)]
++    return tables
+ 
+ 
+ def _locators_out(doc: dict) -> list | None:
+@@ -160,6 +254,15 @@
+             reader(doc, _tables(sections[sid], written, strings))
+     if fmt.CUT1 in sections:
+         doc["legacy"] = json.loads(sections[fmt.CUT1].data.decode())
++    for kind, samples, index_key in (
++            ("camera", (doc["cameras"] or {}).get("samples", []), "camera"),
++            ("palette", doc.get("palette_samples", []), "character")):
++        sources = {}
++        for sample in samples:
++            index = sample[index_key]
++            if index not in sources:
++                sources[index] = _source_digest(doc, kind, index)
++            sample["source_digest"] = sources[index]
+     return doc
+ 
+ 
+@@ -204,6 +307,8 @@
+     system = (tables.get("camera_system") or [{"initial": -1, "switches": None}])[0]
+     doc["cameras"] = {"initial": system["initial"], "switches": system["switches"],
+                       "cameras": tables.get("camera", [])}
++    if tables.get("camera_sample"):
++        doc["cameras"]["samples"] = tables["camera_sample"]
+ 
+ 
+ def _rigids_in(doc: dict, tables: dict) -> None:
+@@ -220,6 +325,19 @@
+             c["extra_faces"] = [layer["transform"] for layer in extra]
+         chars.append({**c, "joints": _slice(joints, first, count, "joint")})
+     doc["characters"] = chars
++    if tables.get("palette_sample"):
++        samples = []
++        for row in tables["palette_sample"]:
++            index = row["character"]
++            if not 0 <= index < len(chars):
++                raise CspError(f"palette sample: invalid character {index}")
++            count = len(chars[index]["joints"])
++            matrices = _slice(tables.get("palette_matrix", []), row["first_matrix"], count, "palette matrix")
++            rig = (row["rig_hi"] << 32) | row["rig_lo"]
++            if rig:
++                samples.append({"character": index, "time": row["time"], "matrices": [r["m"] for r in matrices],
++                                "rig_signature": f"{rig:016x}"})
++        doc["palette_samples"] = samples
+ 
+ 
+ def _locators_in(doc: dict, tables: dict) -> None:
+@@ -274,7 +392,7 @@
+             errors.append(f"{what}: {value!r} is not an index below {limit}")
+ 
+     for i, curve in enumerate(doc["curves"]):
+-        _check_curve(curve, f"curves[{i}]", errors)
++        check_curve(curve, f"curves[{i}]", errors)
+     for i, t in enumerate(doc["transforms"]):
+         if t["kind"] not in fmt.CHANNELS:
+             errors.append(f"transforms[{i}]: kind {t['kind']!r}")
+@@ -285,6 +403,24 @@
+         ref(cams["switches"], ncurves, "cameras.switches")
+         for i, cam in enumerate(cams["cameras"]):
+             ref(cam["transform"], ntransforms, f"cameras[{i}].transform")
++        previous = (-1, 0)
++        duration = unf32(doc["meta"]["duration"])
++        samples = cams.get("samples", [])
++        for i, sample in enumerate(samples):
++            where = f"cameras.samples[{i}]"
++            camera = sample["camera"]
++            ref(camera, len(cams["cameras"]), where, optional=False)
++            time = struct.unpack("<f", struct.pack("<f", unf32(sample["time"])))[0]
++            if not isinstance(camera, int) or not 1 <= time <= duration or (camera, time) <= previous:
++                errors.append(f"{where}: invalid camera or ordered time")
++            else:
++                previous = camera, time
++            blend = sample.get("blend_next", 0)
++            if blend not in (0, 1) or (blend and (i + 1 == len(samples) or samples[i + 1]["camera"] != camera)):
++                errors.append(f"{where}: invalid interpolation segment")
++            matrix = sample["matrix"]
++            if len(matrix) != fmt.MATRIX or not all(math.isfinite(unf32(v)) for v in matrix):
++                errors.append(f"{where}: expected 16 finite matrix values")
+     for i, rigid in enumerate(doc["rigids"] or []):
+         ref(rigid["transform"], ntransforms, f"rigids[{i}].transform")
+         ref(rigid["visibility"], ncurves, f"rigids[{i}].visibility")
+@@ -298,6 +434,27 @@
+                 errors.append(f"{where}: expected a face transform")
+         for joint in char["joints"]:
+             ref(joint["transform"], ntransforms, f"characters[{i}].joints")
++    chars = doc["characters"] or []
++    previous = (-1, 0)
++    duration = unf32(doc["meta"]["duration"])
++    for i, sample in enumerate(doc.get("palette_samples", [])):
++        where = f"palette_samples[{i}]"
++        index = sample["character"]
++        if not isinstance(index, int) or not 0 <= index < len(chars):
++            errors.append(f"{where}: invalid character")
++            continue
++        time = struct.unpack("<f", struct.pack("<f", unf32(sample["time"])))[0]
++        if not 1 <= time <= duration or (index, time) <= previous:
++            errors.append(f"{where}: invalid or unordered time")
++        previous = index, time
++        signature = sample.get("rig_signature")
++        if (not isinstance(signature, str) or len(signature) != 16 or signature == "0" * 16 or
++                any(c not in "0123456789abcdefABCDEF" for c in signature)):
++            errors.append(f"{where}: expected a nonzero 64-bit rig signature in hex")
++        matrices = sample["matrices"]
++        if not matrices or len(matrices) != len(chars[index]["joints"]) or any(
++                len(m) != fmt.MATRIX or not all(math.isfinite(unf32(v)) for v in m) for m in matrices):
++            errors.append(f"{where}: expected one finite matrix for every joint")
+     _check_locators(doc, ref, errors)
+     for i, signal in enumerate(doc["signals"] or []):
+         ref(signal["curve"], ncurves, f"signals[{i}].curve", optional=False)
+@@ -306,7 +463,8 @@
+     return errors
+ 
+ 
+-def _check_curve(curve: dict, where: str, errors: list[str]) -> None:
++def check_curve(curve: dict, where: str, errors: list[str]) -> None:
++    """A curve's kind and the fields of its keys (ANP documents hold the same curves and use this too)."""
+     kind = curve.get("kind")
+     if kind not in fmt.KEY_KINDS:
+         errors.append(f"{where}: kind {kind!r}")
+--- a/csp_format.py
++++ b/csp_format.py
+@@ -86,6 +86,11 @@
+     _type("trigger", Field("ix", "i32"), Field("name", "str"), Field("enable", "ref")),
+ 
+     _type("bounds", _f32("min", 3), _f32("max", 3)),
++    _type("camera_sample", Field("camera", "u32"), _f32("time"), _f32("matrix", MATRIX),
++          Field("blend_next", "u8")),
++    _type("palette_sample", Field("character", "u32"), _f32("time"), Field("first_matrix", "u32"),
++          Field("rig_lo", "u32"), Field("rig_hi", "u32")),
++    _type("palette_matrix", _f32("m", MATRIX)),
+ )}
+ 
+ # Which tables each section holds, in order.
+@@ -93,9 +98,9 @@
+     META: ("meta",),
+     CURV: ("curve", "key_step", "key_linear", "key_hermite", "key_bezier"),
+     XFRM: ("transform", "channel"),
+-    CAMS: ("camera_system", "camera"),
++    CAMS: ("camera_system", "camera", "camera_sample"),
+     RIGS: ("rigid",),
+-    CHRS: ("character", "joint", "face_layer"),
++    CHRS: ("character", "joint", "face_layer", "palette_sample", "palette_matrix"),
+     LOCS: ("locator_type", "locator"),
+     SIGS: ("signal",),
+     TRGS: ("trigger_system", "trigger"),
+--- a/csp_eval.py
++++ b/csp_eval.py
+@@ -12,6 +12,7 @@
+ import math
+ 
+ import csp_format as fmt
++from cut_bones import cross, quat_of, rot_of, slerp
+ from csp_schema import unf32
+ 
+ BEZIER_STEPS = 40  # bisection steps for a Bézier segment's parameter: far below a float's precision
+@@ -81,12 +82,45 @@
+             [cx * sy * cz + sx * sz, cx * sy * sz - sx * cz, cx * cy]]
+ 
+ 
++def _affine_pose(matrix):
++    if [matrix[i] for i in (3, 7, 11, 15)] != [0, 0, 0, 1]:
++        return None
++    rows = [matrix[i:i + 3] for i in (0, 4, 8)]
++    scale = [math.sqrt(sum(v * v for v in row)) for row in rows]
++    if min(scale) <= 1e-12:
++        return None
++    rows = [[v / length for v in row] for row, length in zip(rows, scale)]
++    if any(abs(sum(x * y for x, y in zip(rows[i], rows[j]))) > 1e-3
++           for i in range(3) for j in range(i + 1, 3)):
++        return None
++    if sum(x * y for x, y in zip(rows[0], cross(rows[1], rows[2]))) < 0:
++        scale[0] = -scale[0]
++        rows[0] = [-v for v in rows[0]]
++    return quat_of(sum(rows, [])), scale
++
++
++def _blend_camera(a, b, t):
++    qa, qb = _affine_pose(a), _affine_pose(b)
++    if qa is None or qb is None or (qa[1][0] < 0) != (qb[1][0] < 0):
++        return None
++    rot = rot_of(slerp(qa[0], qb[0], t))
++    scales = [x + (y - x) * t for x, y in zip(qa[1], qb[1])]
++    result = []
++    for row, scale in enumerate(scales):
++        result.extend([v * scale for v in rot[3 * row:3 * row + 3]] + [0.0])
++    return result + [x + (y - x) * t for x, y in zip(a[12:15], b[12:15])] + [1.0]
++
++
+ class Scene:
+     """A CSP document, sampled at any time."""
+ 
+     def __init__(self, doc: dict):
+         self.doc = doc
+         self.curves = [Curve(c) for c in doc["curves"]]
++        self.camera_samples = {}
++        for sample in (doc["cameras"] or {}).get("samples", []):
++            self.camera_samples.setdefault(sample["camera"], []).append(
++                (unf32(sample["time"]), [unf32(v) for v in sample["matrix"]], sample.get("blend_next", 0)))
+ 
+     def curve_value(self, index: int, t: float) -> float:
+         return self.curves[index].value(t)
+@@ -116,6 +150,16 @@
+         return index if 0 <= index < len(cams["cameras"]) else None
+ 
+     def camera_matrix(self, index: int, t: float) -> list[float]:
++        samples = self.camera_samples.get(index, ())
++        i = bisect.bisect_left(samples, t, key=lambda row: row[0])
++        if i < len(samples) and samples[i][0] == t:
++            return samples[i][1]
++        if 0 < i < len(samples) and samples[i - 1][2]:
++            start, a, _ = samples[i - 1]
++            end, b, _ = samples[i]
++            matrix = _blend_camera(a, b, (t - start) / (end - start))
++            if matrix is not None:
++                return matrix
+         cam = self.doc["cameras"]["cameras"][index]
+         if cam["transform"] is None:
+             return [unf32(v) for v in cam["matrix"]]
+--- a/csp_cut.py
++++ b/csp_cut.py
+@@ -48,6 +48,8 @@
+ 
+ 
+ def to_cut(doc: dict) -> dict:
++    if (doc["cameras"] or {}).get("samples") or doc.get("palette_samples"):
++        raise CspError("matrix samples cannot be written to CUT")
+     cut = _ToCut(doc).cut()
+     legacy = doc.get("legacy")
+     if legacy is not None:
+--- a/csp_file.py
++++ b/csp_file.py
+@@ -39,8 +39,8 @@
+     data: bytes
+ 
+ 
+-def pack(sections: list[Section]) -> bytes:
+-    out = bytearray(HEADER.pack(MAGIC, MAJOR, MINOR, len(sections), 0))
++def pack(sections: list[Section], *, minor: int = MINOR) -> bytes:
++    out = bytearray(HEADER.pack(MAGIC, MAJOR, minor, len(sections), 0))
+     table_at = len(out)
+     out += bytes(SECTION.size * len(sections))
+     for i, section in enumerate(sections):

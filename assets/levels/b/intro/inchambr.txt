@@ -2,3 +2,4 @@ scene           main    levels\b\intro\chamber.gsc
 render_group    3
 next_cut_scene  levels\b\intro2\surf
 on_end          next
+engine_angles           ;; made from the disc's .cut: its rotations in the old engine's angle steps, as it showed them

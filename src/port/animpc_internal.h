@@ -6,6 +6,9 @@
 #include <stdbool.h>
 #include <stddef.h>
 
+/* Whether the game's own data drives it and the PC data is only compared (NUWORLD_ANIMPC=compare). */
+bool nw_animpc_comparing(void);
+
 /* A loose file of the data folder or of an overlay, by its game path ("chars\a\crash\crash.txt"): its bytes, to
    be given back with SDL_free, or NULL when there is none. */
 void *nw_animpc_read(const char *path, size_t *size);

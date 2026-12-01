@@ -137,27 +137,29 @@ static float segment_hermite(const NUANIMPCKEY_s *k0, const NUANIMPCKEY_s *k1, f
     return ((u * (2 * a + b + c) - 3 * a - 2 * b - c) * u + b) * u + k0->v;
 }
 
-static float cubic(const float p[4], float s)
+static double cubic(const double p[4], double s)
 {
-    float r = 1 - s;
+    double r = 1 - s;
     return r * r * r * p[0] + 3 * r * r * s * p[1] + 3 * r * s * s * p[2] + s * s * s * p[3];
 }
 
 /* The Bézier through k0, its out handle, k1's in handle and k1, at the parameter that gives this time. */
 static float segment_bezier(const NUANIMPCKEY_s *k0, const NUANIMPCKEY_s *k1, float time)
 {
-    const float xs[4] = { k0->t, k0->t + k0->out_dt, k1->t + k1->in_dt, k1->t };
-    const float ys[4] = { k0->v, k0->v + k0->out_dv, k1->v + k1->in_dv, k1->v };
-    float lo = 0, hi = 1;
+    /* In double: where two long handles make time nearly stand still along the curve, a float's error in the
+       parameter shows in the value (2.5e-3 on a curve from Blender, against 5e-6). */
+    const double xs[4] = { k0->t, (double)k0->t + k0->out_dt, (double)k1->t + k1->in_dt, k1->t };
+    const double ys[4] = { k0->v, (double)k0->v + k0->out_dv, (double)k1->v + k1->in_dv, k1->v };
+    double lo = 0, hi = 1;
     for (int i = 0; i < BEZIER_STEPS; i++) {
-        float mid = (lo + hi) / 2;
+        double mid = (lo + hi) / 2;
         if (cubic(xs, mid) < time) {
             lo = mid;
         } else {
             hi = mid;
         }
     }
-    return cubic(ys, (lo + hi) / 2);
+    return (float)cubic(ys, (lo + hi) / 2);
 }
 
 /* The last key at or before the time; the caller has checked that the first one is. */

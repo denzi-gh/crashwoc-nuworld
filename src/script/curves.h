@@ -14,6 +14,11 @@ typedef struct {
     float time, value;
     bool linear;
     bool smooth; /* towards the next key along u*u*(3 - 2u), u the fraction of the way */
+    /* bezier: towards the next key along the cubic through this key's out handle and the next key's in handle,
+       as a CSP's bezier keys and Blender's F-curves; the handles are relative to their key. A next key that is not
+       bezier is reached straight (its in handle a third of the way back along the chord). */
+    bool bezier;
+    float in_dt, in_dv, out_dt, out_dv;
 } NwCurveKey;
 
 /* Groups of half-sine pulses, repeated every period after a seeded random delay.
@@ -68,6 +73,9 @@ typedef struct {
 } NwCurveTime;
 
 float nw_curve_sample(const NwCurve *curve, NwCurveTime time);
+/* The integer hash behind every seeded delay (a pulse's, an ATS sequence's): the same seed gives the same
+   pattern everywhere. */
+uint32_t nw_curve_hash32(uint32_t x);
 
 /* Host signal table: name -> storage. Curve outputs are named EFFECT.TRACK. */
 typedef struct {
