@@ -95,7 +95,7 @@ typedef struct NwOpeningState {
     float time;                   /* of this update */
     struct {
         float seconds, strike;                    /* the engine's signals: sky.seconds, bolt.first */
-        const float *uis_in, *uis_out;            /* the ATS signals universal.in and universal.out */
+        const float *uis_flat;                    /* universal.ats's flat: the text in its hold, its shadow shown */
         const float *earth_mix, *clouds;          /* earth.mix, clouds.form */
         const float *earth_start, *station_switch, *skip_open; /* events of earth.ats and logos.ats */
     } signals;
@@ -116,7 +116,6 @@ typedef struct NwOpeningState {
     bool have_station_cam;
     struct numtx_s real;          /* the camera shown, in the station's world */
     struct nugscn_s *logos_scene; /* the scene, while the logos play in it (NULL in the intro) */
-    float saved_farclip;          /* the camera's, restored for the intro; 0 none saved */
     short sky[160];               /* SPACER.GSC's sky domes' instances (skyDome*) */
     int nsky;
     short cloud[21];              /* its cloud shells' (cloudIn*, then cloudOut*) */

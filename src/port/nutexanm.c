@@ -5,6 +5,7 @@
 #include "port/nufparpc.h"
 #include "port/heap.h"
 #include "port/signals.h"
+#include "port/atspc.h"
 #include "gfx/rndr.h"
 #include "nu3d/numtl.h"
 #include "nu3d/nutexanm.h"
@@ -18,10 +19,12 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { TRACK_GATES = 8, TRACK_IMAGES = 256 };
+#define IR_BUDGET ((size_t)64 << 20) /* the most memory one effect may take: against a broken file, not a format limit */
 #define AT_REST (-2) /* a track's time outside a play, when it has a rest image; -1 is restored */
 /* An "image N TIME [to TIME]" row: the image, its time in ticks, and the most a seeded hold adds to it. */
 typedef struct { int image; int64_t ticks, spread; } ListImage;
+/* A while/unless row: the signal, and whether the track plays while it is not positive. */
+typedef struct { char signal[32]; bool unless; } GateRow;
 typedef struct { int64_t time; double value[2]; } UVKey;
 typedef struct { NwBurst recipe; bool session; int chance; /* of a burst in a slot, 0-100; -1: not given */ } Burst;
 typedef struct {
@@ -45,11 +48,11 @@ typedef struct {
     Burst *burst;
     bool seeded; /* an image row has a seeded hold */
     /* "image" rows, in place of frames and step: the images in the order written, each for its own time. */
-    ListImage images[TRACK_IMAGES];
-    int image_count;
+    const ListImage *images; /* its rows, in the program's pool (set once the program is laid out) */
+    int image_first, image_count;
     /* "while SIGNAL" / "unless SIGNAL" rows: the track plays while every one of them lets it. */
-    struct { char signal[32]; bool unless; } gates[TRACK_GATES];
-    int gate_count;
+    const GateRow *gates;    /* its rows, in the program's pool */
+    int gate_first, gate_count;
     char on[32]; /* "on SIGNAL": what the track starts from; empty: its clock */
 } Track;
 typedef struct {
@@ -69,14 +72,62 @@ typedef struct {
     int curve_count, curve_capacity, curve_key_count, curve_key_capacity;
     float curve_keys_last;   /* Time of the latest key in the current param block. */
     bool cut_clock;          /* "clock cut": the owning cutscene's time instead of the game's. */
+    bool script;             /* the file is a legacy_script track: the game's interpreter assembles and runs it */
     char start[32];          /* "start EVENT after SECONDS": what the effect's param tracks start from */
     float start_after;
-    NwCurveEvent events[8];  /* "event NAME frame F" / "event NAME after EVENT": the file's own events */
-    int event_count;
+    NwCurveEvent *events;    /* "event NAME frame F" / "event NAME after EVENT": the file's own events */
+    int event_count, event_capacity;
+    ListImage *images;       /* every track's image rows, one after another */
+    int image_total, image_capacity;
+    GateRow *gates;          /* every track's while/unless rows */
+    int gate_total, gate_capacity;
+    void *heaps[3];          /* while measuring, the rows above grow here; laid out, they are in the program */
     int64_t unit;
     Track primary, uv_primary;
 } Compile;
 
+static bool fail(Compile *c, const char *reason);
+
+/* A row more in one of the compile's pools. While measuring the pool grows on the heap; laid out, it is the
+   program's own and holds what was measured, no more. */
+static void *pool_row(Compile *c, int which, void **pool, int *total, int *capacity, size_t size)
+{
+    if (*total == *capacity) {
+        if (*pool && *pool != c->heaps[which]) { fail(c,"row layout changed"); return NULL; }
+        int more = *capacity ? *capacity * 2 : 16;
+        if ((size_t)more * size > IR_BUDGET) { fail(c,"track/key IR budget exceeded"); return NULL; }
+        void *grown = SDL_realloc(c->heaps[which], (size_t)more * size);
+        if (!grown) { fail(c,"cannot allocate the effect's rows"); return NULL; }
+        c->heaps[which] = *pool = grown;
+        *capacity = more;
+    }
+    return (char *)*pool + (size_t)(*total)++ * size;
+}
+static ListImage *image_pool_row(Compile *c)
+{
+    return pool_row(c, 0, (void **)&c->images, &c->image_total, &c->image_capacity, sizeof(ListImage));
+}
+static GateRow *gate_pool_row(Compile *c)
+{
+    return pool_row(c, 1, (void **)&c->gates, &c->gate_total, &c->gate_capacity, sizeof(GateRow));
+}
+static NwCurveEvent *event_pool_row(Compile *c)
+{
+    return pool_row(c, 2, (void **)&c->events, &c->event_count, &c->event_capacity, sizeof(NwCurveEvent));
+}
+/* The heaps measuring grew: given back once the compile is over. */
+static void compile_free(Compile *c)
+{
+    for (int k = 0; k < 3; k++) {
+        SDL_free(c->heaps[k]);
+        c->heaps[k] = NULL;
+    }
+}
+/* A track's image rows as the compile holds them (the track's own pointer is set once the program is laid out). */
+static const ListImage *rows_of(const Compile *c, const Track *t)
+{
+    return c->images + t->image_first;
+}
 static bool fail(Compile *c, const char *reason)
 {
     if (c->error) {
@@ -263,18 +314,21 @@ static int control(Compile *c, int count)
     }
     return 1;
 }
-/* while SIGNAL, unless SIGNAL, on SIGNAL: what a track of any kind listens to. 1 for such a row, 0 for another,
-   -1 for one that is wrong. */
-static int listen_row(Compile *c, Track *t, int count)
+/* while SIGNAL, unless SIGNAL, on SIGNAL: what a track listens to. 1 for such a row, 0 for another, -1 for one
+   that is wrong. starts: on is taken (a burst's own "on" is how long its flashes are lit). */
+static int listen_row(Compile *c, Track *t, int count, bool starts)
 {
     if (!strcmp(c->words[0],"while") || !strcmp(c->words[0],"unless")) {
-        if (t->gate_count==TRACK_GATES || count!=2 || !name(t->gates[t->gate_count].signal,c->words[1])) {
-            fail(c,"expected while SIGNAL or unless SIGNAL, at most eight a track"); return -1;
-        }
-        t->gates[t->gate_count++].unless=c->words[0][0]=='u';
+        GateRow gate={.unless=c->words[0][0]=='u'};
+        if (count!=2 || !name(gate.signal,c->words[1])) { fail(c,"expected while SIGNAL or unless SIGNAL"); return -1; }
+        if (!t->gate_count) t->gate_first=c->gate_total;
+        GateRow *row=gate_pool_row(c);
+        if (!row) return -1;
+        *row=gate;
+        t->gate_count++;
         return 1;
     }
-    if (!strcmp(c->words[0],"on")) {
+    if (starts && !strcmp(c->words[0],"on")) {
         if (t->on[0] || count!=2 || !name(t->on,c->words[1])) { fail(c,"expected a single on SIGNAL"); return -1; }
         return 1;
     }
@@ -314,7 +368,7 @@ static bool uv_read(Compile *c, Track *t)
         int ctl=control(c,count);
         if (ctl<0) return false;
         if (ctl) continue;
-        if ((ctl=listen_row(c,t,count))<0 || (!ctl && (ctl=uv_period_row(c,&t->sequence,count))<0)) return false;
+        if ((ctl=listen_row(c,t,count,true))<0 || (!ctl && (ctl=uv_period_row(c,&t->sequence,count))<0)) return false;
         if (ctl) continue;
         const char *p = c->words[0];
         int axis = !strcmp(p,"offset") ? 0 : !strcmp(p,"scale") ? 1 : !strcmp(p,"rotation") ? 2 :
@@ -347,7 +401,7 @@ static bool uv_read(Compile *c, Track *t)
                 return fail(c,"UV keys must increase and fit the exact clock");
             previous = key.time;
             if (key.time>u->last_key) u->last_key=key.time;
-            if ((size_t)u->total >= (8u<<20)/sizeof(UVKey) || (u->keys && u->total >= u->capacity)) return fail(c,"UV IR budget exceeded");
+            if ((size_t)u->total >= IR_BUDGET/sizeof(UVKey) || (u->keys && u->total >= u->capacity)) return fail(c,"UV IR budget exceeded");
             if (u->keys) u->keys[u->total] = key;
             u->total++; u->count[axis]++;
         }
@@ -373,7 +427,7 @@ static bool burst_read(Compile *c, Track *t)
         }
         if (!strcmp(c->words[0],"playback") || !strcmp(c->words[0],"finish") || !strcmp(c->words[0],"duration"))
             return fail(c,"burst requires explicit clock or stop, not finite playback controls");
-        int listens=listen_row(c,t,count);
+        int listens=listen_row(c,t,count,false);
         if (listens<0) return false;
         if (listens) continue;
         if (!strcmp(c->words[0],"chance")) {
@@ -439,7 +493,7 @@ static const unsigned param_required[] = {
     [NW_CURVE_WAVE] = PARAM_BIT(PARAM_WAVE) | PARAM_BIT(PARAM_RANGE),
     [NW_CURVE_PULSE] = PARAM_BIT(PARAM_PULSE) | PARAM_BIT(PARAM_PERIOD) | PARAM_BIT(PARAM_RANGE),
 };
-#define PARAM_KEY_BUDGET ((8u << 20) / sizeof(NwCurveKey))
+#define PARAM_KEY_BUDGET (IR_BUDGET / sizeof(NwCurveKey))
 
 static int param_field(const char *word)
 {
@@ -724,7 +778,7 @@ static bool finish_track(Compile *c, Track *t, int64_t unit, int64_t rate_num, i
         if (s->playback==NW_TEXANIM_PINGPONG && n>1) n=2*(n-1);
         if (!t->image_count && !multiply(n,s->step_ticks,&s->duration_ticks)) return fail(c,"image period overflow");
         for (int k=0; k<t->image_count; k++) { /* a list: the longest one play can be */
-            const ListImage *e=&t->images[k];
+            const ListImage *e=&rows_of(c,t)[k];
             if (!k) s->duration_ticks=0;
             if (e->ticks>INT64_MAX-e->spread || s->duration_ticks>INT64_MAX-e->ticks-e->spread)
                 return fail(c,"image period overflow");
@@ -763,8 +817,7 @@ static bool image_row(Compile *c, Track *t, int count)
 {
     const char *word=c->words[1];
     int64_t n,longest=0;
-    ListImage *e=&t->images[t->image_count];
-    if (t->image_count==TRACK_IMAGES) return fail(c,"more than 256 image rows in one sequence");
+    ListImage row={0}, *e=&row;
     if ((count!=3 && (count!=5 || strcmp(c->words[3],"to"))) || !digits(&word,&n) || *word || n>INT_MAX ||
         !row_time(c,c->words[2],&e->ticks) || (count==5 && !row_time(c,c->words[4],&longest)))
         return fail(c,"expected image N TIME [to TIME]");
@@ -772,6 +825,10 @@ static bool image_row(Compile *c, Track *t, int count)
     e->image=(int)n;
     e->spread=count==5 ? longest-e->ticks : 0;
     if (count==5) t->seeded=true;
+    if (!t->image_count) t->image_first=c->image_total;
+    ListImage *kept=image_pool_row(c);
+    if (!kept) return false;
+    *kept=row;
     t->image_count++;
     return true;
 }
@@ -790,7 +847,7 @@ static bool sequence_read(Compile *c, Track *t)
                 return fail(c,"expected a single source resource ID");
             seen|=4; continue;
         }
-        if ((ctl=listen_row(c,t,count))<0) return false;
+        if ((ctl=listen_row(c,t,count,true))<0) return false;
         if (ctl) continue;
         if (!strcmp(c->words[0],"image")) {
             if (!image_row(c,t,count)) return false;
@@ -833,22 +890,122 @@ static bool sequence_read(Compile *c, Track *t)
         if (t->seeded && !(seen&16)) return fail(c,"a seeded image time needs a period and a jitter, for its seed");
         if (s->source[0]) return fail(c,"image rows are of the model's list, not of a resource");
         u->time[0][0]=1; /* its step: one unit of the file, the grain of a jitter and of a seeded time */
-        s->first=s->last=t->images[0].image;
+        const ListImage *images=rows_of(c,t);
+        s->first=s->last=images[0].image;
         for (int k=1; k<t->image_count; k++) {
-            s->first=SDL_min(s->first,t->images[k].image);
-            s->last=SDL_max(s->last,t->images[k].image);
+            s->first=SDL_min(s->first,images[k].image);
+            s->last=SDL_max(s->last,images[k].image);
         }
     }
     if ((seen&16) && !(seen&8)) return fail(c,"jitter needs a period");
     if (s->source[0] && (s->first || s->last)) return fail(c,"external image requires frames 0..0");
     return true;
 }
+/* ---- a legacy_script track: the original game's language, for what has to behave as the original does ---- */
+
+/* A script's commands (nu3d/nutexanm.c, nutexanimcomtab) and how many values each takes. In a V2 file they are
+   checked: a word the interpreter would skip, a missing value, a jump to nowhere are errors, with their line. */
+typedef struct { const char *word; int least, most; bool jumps; } ScriptCommand;
+static const ScriptCommand script_commands[] = {
+    {"scriptname", 1, 1, false}, {"tex", 1, 1, false}, {"texadj", 3, 3, false}, {"rate", 1, 2, false},
+    {"wait", 1, 2, false}, {"repeat", 0, 2, false}, {"repend", 0, 0, false}, {"untiltex", 2, 2, false},
+    {"btex", 3, 3, true}, {"goto", 1, 1, true}, {"gosub", 1, 1, true}, {"ret", 0, 0, false},
+    {"label", 1, 1, false}, {"end", 0, 0, false}, {"on", 1, 1, false}, {"off", 1, 1, false},
+    {"xdef", 1, 1, false}, {"xref", 1, 1, false},
+};
+enum { SCRIPT_LABELS = 64 }; /* the interpreter's own table */
+typedef struct { char names[SCRIPT_LABELS][32], wanted[SCRIPT_LABELS][32]; int count, wanted_count, wanted_line[SCRIPT_LABELS]; } ScriptLabels;
+
+static bool script_whole(const char *text)
+{
+    if (*text == '-') text++;
+    int64_t n;
+    return digits(&text, &n) && !*text && n <= INT_MAX;
+}
+
+static bool script_label(Compile *c, ScriptLabels *labels, const char *text, size_t length)
+{
+    if (!length || length >= sizeof(labels->names[0])) return fail(c, "a label is 1 to 31 characters");
+    for (int k = 0; k < labels->count; k++)
+        if (!SDL_strncasecmp(labels->names[k], text, length) && !labels->names[k][length]) return fail(c, "duplicate label");
+    if (labels->count == SCRIPT_LABELS) return fail(c, "more than 64 labels in one script");
+    memcpy(labels->names[labels->count], text, length);
+    labels->names[labels->count++][length] = 0;
+    return true;
+}
+
+/* One row of a script: a label ("name:" or label NAME) or a command with its values. */
+static bool script_row(Compile *c, int count, ScriptLabels *labels, const char *effect, bool *named)
+{
+    const char *word = c->words[0];
+    size_t length = strlen(word);
+    if (count == 1 && length > 1 && word[length - 1] == ':') return script_label(c, labels, word, length - 1);
+    const ScriptCommand *command = NULL;
+    for (size_t k = 0; k < SDL_arraysize(script_commands); k++)
+        if (!SDL_strcasecmp(word, script_commands[k].word)) command = &script_commands[k];
+    if (!command) return fail(c, "unknown script command");
+    if (count - 1 < command->least || count - 1 > command->most) return fail(c, "a script command with too few or too many values");
+    int target = command->jumps ? count - 1 : 0; /* the word that names where it goes */
+    if (!SDL_strcasecmp(word, "label")) return script_label(c, labels, c->words[1], strlen(c->words[1]));
+    if (!SDL_strcasecmp(word, "scriptname")) {
+        if (*named || SDL_strcasecmp(c->words[1], effect)) return fail(c, "scriptname is the effect's name, once");
+        *named = true;
+        return true;
+    }
+    if (!SDL_strcasecmp(word, "xdef") || !SDL_strcasecmp(word, "xref"))
+        return name((char[32]){0}, c->words[1]) || fail(c, "a shared entry's name is 1 to 31 characters");
+    if (!SDL_strcasecmp(word, "untiltex") || !SDL_strcasecmp(word, "btex")) {
+        static const char *const conditions[] = {"=", "<", ">", "<=", ">=", "<>", "!="};
+        bool known = false;
+        for (size_t k = 0; k < SDL_arraysize(conditions); k++) known = known || !strcmp(c->words[1], conditions[k]);
+        if (!known) return fail(c, "expected a condition: = < > <= >= <> !=");
+    }
+    for (int k = 1; k < count; k++) {
+        bool condition = k == 1 && (!SDL_strcasecmp(word, "untiltex") || !SDL_strcasecmp(word, "btex"));
+        if (k == target || condition) continue;
+        if (!script_whole(c->words[k])) return fail(c, "a script command's value is a whole number");
+    }
+    if ((!SDL_strcasecmp(word, "on") || !SDL_strcasecmp(word, "off")) && SDL_atoi(c->words[1]) > 31)
+        return fail(c, "the game's signals are 0 to 31");
+    if (target) {
+        if (labels->wanted_count == SCRIPT_LABELS) return fail(c, "more than 64 jumps in one script");
+        if (!name(labels->wanted[labels->wanted_count], c->words[target])) return fail(c, "a label is 1 to 31 characters");
+        labels->wanted_line[labels->wanted_count++] = c->parser->line_num + 1;
+    }
+    return true;
+}
+
+/* legacy_script { ... }: checked here, then assembled and run by the game's interpreter from the same file, which skips
+   the rows that are not its commands. The header row is already read. */
+static bool script_read(Compile *c, const char *effect)
+{
+    static ScriptLabels labels; /* large: not on the game thread's stack */
+    SDL_zero(labels);
+    bool named = false;
+    int count;
+    while ((count = row(c)) > 0 && strcmp(c->words[0], "}"))
+        if (!script_row(c, count, &labels, effect, &named)) return false;
+    if (count < 0) return false;
+    if (count != 1) return fail(c, "incomplete script");
+    if (!named) return fail(c, "a script names itself: scriptname and the effect's name");
+    for (int k = 0; k < labels.wanted_count; k++) {
+        bool found = false;
+        for (int j = 0; j < labels.count; j++) found = found || !SDL_strcasecmp(labels.names[j], labels.wanted[k]);
+        if (!found) {
+            c->parser->line_num = labels.wanted_line[k] - 1;
+            return fail(c, "a jump to a label the script does not have");
+        }
+    }
+    return true;
+}
+
 /* In a file's head: event NAME frame F [after SECONDS] (clock cut: its cutscene's frame), or
    event NAME after EVENT [SECONDS]. */
 static bool file_event(Compile *c, int count)
 {
-    if ((size_t)c->event_count == SDL_arraysize(c->events)) return fail(c, "more than 8 events in one file");
-    NwCurveEvent *e = &c->events[c->event_count++];
+    NwCurveEvent *e = event_pool_row(c);
+    if (!e) return false;
+    *e = (NwCurveEvent){0};
     double at = 0, after = 0;
     bool frame = count >= 4 && !strcmp(c->words[2], "frame"), ok = name(e->name, c->words[1]);
     if (frame) ok = ok && number(c->words[3], &at) && at >= 0 && (count == 4 || (count == 6 &&
@@ -871,6 +1028,7 @@ static bool compile(Compile *c, NwTexAnimSequence *sequence)
     int count=row(c);
     bool render=false,mips=false;
     c->track_count=c->sequence_count=c->uv_count=c->key_count=c->burst_count=0;
+    c->image_total=c->gate_total=0;
     c->curve_count=c->curve_key_count=0;
     if (count<0) return false;
     if (count!=3 || strcmp(c->words[0],"ats") || strcmp(c->words[1],"2") || !name(base.effect,c->words[2]))
@@ -910,8 +1068,22 @@ static bool compile(Compile *c, NwTexAnimSequence *sequence)
         if (!file_event(c,count)) return false;
     c->primary=(Track){.sequence=base};
     c->uv_primary=(Track){0};
+    c->script=false;
+    if (count>0 && !strcmp(c->words[0],"legacy_script")) {
+        /* The interpreter steps once a game frame and knows nothing of clocks, events or other tracks. */
+        if (count!=2 || strcmp(c->words[1],"{")) return fail(c,"expected legacy_script {");
+        if (rate_num!=60 || rate_den!=1 || c->cut_clock || c->start[0] || c->event_count || render ||
+            base.sharing!=NW_TEXANIM_SHARED)
+            return fail(c,"a legacy_script's head is ats 2 NAME and time frames 60: it counts the game's frames");
+        if (!script_read(c,base.effect)) return false;
+        if ((count=row(c))!=0) return count<0 ? false : fail(c,"a legacy_script is its effect's only track");
+        c->script=true;
+        *sequence=base;
+        return true;
+    }
     /* Measure first, then fill the single owned allocation using the common clock. */
     while (count>0) {
+        if (!strcmp(c->words[0],"legacy_script")) return fail(c,"a legacy_script is its effect's only track");
         if (!strcmp(c->words[0],"param")) {
             if (count!=3 || strcmp(c->words[2],"{")) return fail(c,"expected param NAME {");
             if (!param_read(c,rate_num,rate_den)) return false;
@@ -943,7 +1115,7 @@ static bool compile(Compile *c, NwTexAnimSequence *sequence)
         c->key_count=t.uv.total;
         if (image && !c->sequence_count++) c->primary=t;
         if (!image && !c->uv_count++) c->uv_primary=t;
-        if ((size_t)c->track_count>=(8u<<20)/sizeof(Track) || (c->tracks && c->track_count>=c->track_capacity)) return fail(c,"track IR budget exceeded");
+        if ((size_t)c->track_count>=IR_BUDGET/sizeof(Track) || (c->tracks && c->track_count>=c->track_capacity)) return fail(c,"track IR budget exceeded");
         if (c->tracks) {
             c->tracks[c->track_count]=t;
             c->tracks[c->track_count].uv.timing=&c->tracks[c->track_count].sequence;
@@ -995,6 +1167,7 @@ bool nw_texanim_read_sequence(const char *path, NwTexAnimSequence *output, NwTex
     if (!ok && error && !error->message[0]) fail(&c,"read_sequence requires one sequence and at most one UV track");
     if (ok) *output = sequence;
     NuFParPCDestroy(c.parser);
+    compile_free(&c);
     return ok;
 }
 
@@ -1115,7 +1288,7 @@ typedef struct {
     bool cut_clock;    /* Autonomous environments follow their cutscene's time. */
     char start[32];    /* The event the param tracks start from ("start"), "" none; start_after seconds later. */
     float start_after;
-    NwCurveEvent events[8]; /* The file's own events. */
+    NwCurveEvent *events; /* The file's own events, in the program's memory. */
     int event_count;
     unsigned refs;
     bool registered;
@@ -1437,9 +1610,11 @@ static struct nutexanimprog_s *register_sequence(Compile *c, const NwTexAnimSequ
     unsigned slots=2;
     while (slots<2u*(unsigned)c->track_count) slots*=2;
     size_t curve_bytes=(size_t)c->curve_count*sizeof(NwCurve)+(size_t)c->curve_key_count*sizeof(NwCurveKey);
+    size_t row_bytes=(size_t)c->image_total*sizeof(ListImage)+(size_t)c->event_count*sizeof(NwCurveEvent)+
+                     (size_t)c->gate_total*sizeof(GateRow);
     size_t bytes=sizeof(HostProgram)+(size_t)c->track_count*sizeof(Track)+slots*sizeof(uint32_t)+(size_t)u->total*sizeof(UVKey)+
-                 curve_bytes+(size_t)c->burst_count*sizeof(Burst);
-    if (bytes>(8u<<20)) { reject(path,"track/key IR budget exceeded"); return NULL; }
+                 curve_bytes+(size_t)c->burst_count*sizeof(Burst)+row_bytes;
+    if (bytes>IR_BUDGET) { reject(path,"track/key IR budget exceeded"); return NULL; }
     HostProgram *p=NuMemAllocFn((int)bytes,__FILE__,__LINE__);
     if (!p) { reject(path,"cannot allocate ATS V2"); return NULL; }
     memset(p,0,bytes);
@@ -1455,12 +1630,20 @@ static struct nutexanimprog_s *register_sequence(Compile *c, const NwTexAnimSequ
     c->keys=(UVKey *)(p->index+slots);
     c->key_capacity=u->total;
     /* 8-byte aligned after the UV keys: curves, their keys, then the 4-byte aligned bursts. */
-    c->curves=(NwCurve *)(c->keys+u->total);
+    int images=c->image_total, gates=c->gate_total, events=c->event_count;
+    compile_free(c); /* what measuring grew: laid out below, the program's own */
+    c->images=(ListImage *)(c->keys+u->total); /* 8-byte aligned, as the keys */
+    c->image_capacity=images;
+    c->curves=(NwCurve *)(c->images+images);
     c->curve_capacity=c->curve_count;
     c->curve_keys=(NwCurveKey *)(c->curves+c->curve_count);
     c->curve_key_capacity=c->curve_key_count;
-    c->bursts=(Burst *)(c->curve_keys+c->curve_key_count);
+    c->events=(NwCurveEvent *)(c->curve_keys+c->curve_key_count);
+    c->event_capacity=events;
+    c->bursts=(Burst *)(c->events+events);
     c->burst_capacity=c->burst_count;
+    c->gates=(GateRow *)(c->bursts+c->burst_count);
+    c->gate_capacity=gates;
     NwTexAnimSequence clock={0};
     if (!rewind_parser(c,start) || !compile(c,&clock) || c->track_count!=p->track_count) { free_program(p); return NULL; }
     p->sequence_count=c->sequence_count;
@@ -1470,10 +1653,12 @@ static struct nutexanimprog_s *register_sequence(Compile *c, const NwTexAnimSequ
     p->cut_clock=c->cut_clock;
     memcpy(p->start,c->start,sizeof(p->start));
     p->start_after=c->start_after;
-    memcpy(p->events,c->events,sizeof(p->events));
+    p->events=c->events;
     p->event_count=c->event_count;
     for (int j=0; j<p->track_count; j++) {
         Track *t=&p->tracks[j];
+        t->images=t->image_count ? c->images+t->image_first : NULL;
+        t->gates=t->gate_count ? c->gates+t->gate_first : NULL;
         unsigned slot=track_slot(p,t->sequence.track);
         if (p->index[slot]) { reject(path,"duplicate track name"); free_program(p); return NULL; }
         p->index[slot]=(unsigned)j+1;
@@ -1520,13 +1705,33 @@ struct nutexanimprog_s *nw_texanim_from_memory_resolved(const char *path, const 
     if (!memory_parser(&c,text,size)) return NULL;
     NwTexAnimSequence sequence = {0}; UVPlan u={0}; struct nufparpos_s start;
     bool ok = measure_program(&c,&sequence,&u,&start);
+    /* A script is assembled by the game from its file where the game asks for it: not from a list or memory. */
+    if (ok && c.script) ok = fail(&c,"a legacy_script effect is read from its own file, in place of the original");
     struct nutexanimprog_s *p = ok ? register_sequence(&c,&sequence,&u,&start,path,resolve,context) : NULL;
     NuFParPCDestroy(c.parser);
+    compile_free(&c);
+    return p;
+}
+
+/* The PC effect that takes the place of the script at that path (port/atspc.h), NULL when there is none or it
+   does not read: the reason is logged and the game's own script is read. An effect already playing under that
+   name is found through the script, as a listed one is. */
+static struct nutexanimprog_s *pc_effect(const char *path)
+{
+    size_t size = 0;
+    char *text = nw_atspc_enabled() ? nw_atspc_read(path, &size) : NULL;
+    if (!text) return NULL;
+    struct nutexanimprog_s *p = nw_texanim_from_memory(path, text, size);
+    SDL_free(text);
+    if (p) SDL_Log("atspc: %s: the PC effect %s plays in its place", path, p->name);
+    else if (!strstr(last_error.message, "already loaded")) SDL_Log("atspc: %s", last_error.message);
     return p;
 }
 
 struct nutexanimprog_s *NuTexAnimProgReadScript(union variptr_u *buffer, char *path)
 {
+    struct nutexanimprog_s *pc = pc_effect(path);
+    if (pc) return pc;
     last_error = (NwTexAnimError){0};
     Compile c = {.path = path, .error = &last_error, .parser = NuFParPCCreate(path)};
     if (!c.parser) { reject(path, "cannot open ATS parser"); return NULL; }
@@ -1545,10 +1750,14 @@ struct nutexanimprog_s *NuTexAnimProgReadScript(union variptr_u *buffer, char *p
     struct nutexanimprog_s *compiled = NULL;
     if (marked && !error && rewind_parser(&c,&start)) {
         NwTexAnimSequence sequence={0}; UVPlan u={0};
-        if (measure_program(&c,&sequence,&u,&start)) compiled=register_sequence(&c,&sequence,&u,&start,path,NULL,NULL);
+        bool read = measure_program(&c,&sequence,&u,&start);
+        /* A script track, checked: the game's interpreter assembles it from the same file, as an original. */
+        if (read && c.script) marked = false;
+        else if (read) compiled=register_sequence(&c,&sequence,&u,&start,path,NULL,NULL);
     }
     bool ok = error ? fail(&c,error) : !marked || compiled != NULL;
     NuFParPCDestroy(c.parser);
+    compile_free(&c);
     if (!ok) return NULL;
     if (!marked) {
         union variptr_u cursor = {.voidptr = buffer ? buffer->voidptr : NULL};
@@ -1707,7 +1916,7 @@ struct NwTexAnimInstance {
     int count, frame;
     int64_t ticks;
     bool stopped, completed;
-    const float *gates[TRACK_GATES]; /* its track's while/unless signals */
+    const float **gates; /* its track's while/unless signals, a pointer each */
     bool open;         /* they let it play */
     bool shut;         /* they do not, now: the track has no say on the material */
     int64_t opened;    /* when they last began to: the track's time counts from there */
@@ -1771,8 +1980,12 @@ NwTexAnimInstance *nw_texanim_instance_track(struct nutexanimprog_s *program, co
         nw_texanim_release(program); NuMemFreeFn(i,__FILE__,__LINE__);
         reject(NULL,"no room for the track's on signal"); return NULL;
     }
-    for (int g=0; g<t->gate_count; g++) if (!(i->gates[g]=nw_signal(t->gates[g].signal))) {
+    if (t->gate_count && !(i->gates=SDL_calloc((size_t)t->gate_count,sizeof(*i->gates)))) {
         nw_texanim_release(program); NuMemFreeFn(i,__FILE__,__LINE__);
+        reject(NULL,"cannot allocate the track's signals"); return NULL;
+    }
+    for (int g=0; g<t->gate_count; g++) if (!(i->gates[g]=nw_signal(t->gates[g].signal))) {
+        SDL_free(i->gates); nw_texanim_release(program); NuMemFreeFn(i,__FILE__,__LINE__);
         reject(NULL,"no room for the track's while/unless signal"); return NULL;
     }
     nw_texanim_instance_time(i,config.origin);
@@ -1780,7 +1993,9 @@ NwTexAnimInstance *nw_texanim_instance_track(struct nutexanimprog_s *program, co
 }
 void nw_texanim_instance_drop(NwTexAnimInstance *i)
 {
-    if (i && !--i->refs) { nw_texture_release(i->image); nw_texanim_release(i->program); NuMemFreeFn(i,__FILE__,__LINE__); }
+    if (i && !--i->refs) {
+        nw_texture_release(i->image); nw_texanim_release(i->program); SDL_free(i->gates); NuMemFreeFn(i,__FILE__,__LINE__);
+    }
 }
 bool nw_texanim_instance_inputs(NwTexAnimInstance *i, NwTexAnimInputs inputs)
 {
@@ -1800,16 +2015,15 @@ static bool gate_time(NwTexAnimInstance *i, int64_t *ticks)
     if (open) *ticks=*ticks<i->opened ? 0 : *ticks-i->opened;
     return open;
 }
-/* A track with "on": whether what it starts from has come, and its time, which counts from then: when the event
-   happened, or when the signal was first positive. It does not go back: a signal that turns off leaves the track
-   playing. */
-static bool begin_time(NwTexAnimInstance *i, int64_t *ticks)
+/* A track with "on": whether what it starts from has come: the event has happened, or the signal has been
+   positive once. It does not go back: a signal that turns off leaves the track started. Seen at every sample,
+   also while while/unless rows keep the track shut. */
+static bool begun(NwTexAnimInstance *i, int64_t ticks)
 {
     if (!i->begun && (nw_signal_is_event(i->on) ? nw_signal_happened(i->on) : *i->on>0)) {
         i->begun=true;
-        i->begun_at=*ticks;
+        i->begun_at=ticks;
     }
-    if (i->begun) *ticks=*ticks<i->begun_at ? 0 : *ticks-i->begun_at;
     return i->begun;
 }
 bool nw_texanim_instance_time(NwTexAnimInstance *i, int64_t ticks)
@@ -1820,12 +2034,16 @@ bool nw_texanim_instance_time(NwTexAnimInstance *i, int64_t ticks)
     const Track *t=i->track;
     const NwTexAnimSequence *s=&t->sequence;
     int frame=-1;
+    /* Its time: from when its rows last let it play; else from what it starts on; else the clock's. */
+    bool started=!i->on || begun(i,ticks);
+    int64_t since=i->on && i->begun ? i->begun_at : 0;
     i->shut=t->gate_count && !gate_time(i,&ticks);
     if (i->shut) {
         i->ticks=ticks; i->frame=-1; i->stopped=i->completed=false;
         return true;
     }
-    if (i->on && !begin_time(i,&ticks)) ticks=-1; /* before its start, whatever that is */
+    if (!started) ticks=-1; /* before its start, whatever that is */
+    else if (!t->gate_count) ticks=ticks<since ? 0 : ticks-since;
     if (t->burst) {
         if (i->inputs.enabled && !(ticks<s->start_ticks && s->before_restore)) {
             bool on=false;
@@ -2073,6 +2291,13 @@ static bool auto_start(AutoEnv *a, HostProgram *p)
     NwTexAnimConfig config = {.clock = p->cut_clock ? CLOCK_CUT : CLOCK_GAME, .channel = channel, .variant = auto_variant};
     for (int j = 0; j < p->track_count; j++) {
         NwTexAnimInstance *i = nw_texanim_instance_track(&p->base, p->tracks[j].sequence.track, a->anim, config, NULL);
+        if (!i && strstr(last_error.message, "does not cover")) {
+            /* An effect worn by models with different lists: a track that asks this model for images it does not
+               have plays nothing here, and the others play. */
+            SDL_Log("ATS %s on %s: the track %s asks for images this model does not have: left out", p->base.name,
+                    a->anim->ntaname ? a->anim->ntaname : "?", p->tracks[j].sequence.track);
+            continue;
+        }
         if (!i) return false;
         a->tracks[a->track_count++] = i;
         if (!nw_texanim_instance_array(i, NULL)) return false;
@@ -2168,7 +2393,7 @@ static bool auto_frame(const struct nutexanim_s *anim, HostProgram *p, NwMtlBind
 int nw_texanim_env_frame(const struct nutexanimenv_s *env)
 {
     const AutoEnv *a = auto_find(env);
-    for (int k = 0; a && k < a->track_count; k++) {
+    for (int k = a ? a->track_count : 0; k-- > 0;) { /* the last written of those playing: it covers the others */
         int frame = nw_texanim_instance_frame(a->tracks[k]);
         if (frame >= 0) return frame;
     }

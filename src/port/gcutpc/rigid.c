@@ -130,7 +130,6 @@ bool NuGCutPCRigidVisible(const NUGCUTPCSCENE_s *scene, uint32_t rigid, float ti
 
 void NuGCutPCRigidMatrix(const NUGCUTPCSCENE_s *scene, uint32_t rigid, float time, NUGCUTPCMTX_s *out)
 {
-    NuAnimPCAngleTable(scene->angle_table);
     const NUGCUTPCRIGID_s *r = &scene->rigids.rigids[rigid];
     /* A sample at this very time is the matrix; between two of a continuous segment, their blend. */
     uint32_t first = 0, end = r->sample_count;

@@ -113,7 +113,7 @@ schema = 1
 "gamelib/edanim" = { treatment = "editor", runtime = ["edanimUpdateObjects", "edanimDetermineNearestAnim",
     "edanimSoundDestroy", "edanimParticleDestroy", "edanimFileLoad", "edanimLookupInstanceIndex",
     "edanimRegisterBaseScene", "edanimLookupSpecial", "edanimParamReset"], drop = ["edanimcb*MCTB*"],
-    # edanimFileLoad: a level's NAME.ANM.TXT fills the table instead (src/port/animpc_objects.c)
+    # edanimFileLoad: a level's AMT supplies its animated objects (src/port/animpc_objects.c)
     wrap = ["edanimFileLoad"] }
 "gamelib/edbits" = { treatment = "compile", wrap = ["edbitsSoundPlay"] }
 "gamelib/edfile" = { treatment = "compile", drop = ["EdFile*MemCard"] }

@@ -4,6 +4,7 @@
    are SPACER.GSC's own (tools: scenery_data.py). */
 #include "port/opening/internal.h"
 #include "port/opening/logos.h"
+#include "port/gcutpc/nugcutpc_config.h"
 
 NwIntro nw_intro;
 
@@ -52,9 +53,11 @@ void nw_opening_load_station(void)
     CutScene[ix] = def;
     CutInst[ix] = inst;
     CutAudio[ix] = -1;
-    cutdebgroups[ix] = 173;
+    /* A native station plays as its TXT says (STATIONT.TXT: fpsec, render_group); the old cut as it always did. */
+    const NUGCUTPCCONFIG_s *txt = nw_logos_shot_config(def);
+    cutdebgroups[ix] = txt && txt->render_group != NUGCUTPC_NOT_GIVEN ? txt->render_group : 173;
     instNuGCutSceneStart(inst);
-    inst->speed = NW_CUT_RATE;
+    inst->speed = txt ? NW_CUT_RATE * (txt->fpsec / 30.0f) : NW_CUT_RATE;
     if (loop) inst->flags |= NUGCUTSCENE_LOOP;
     nw_op.station = ix;
     nw_op.station_scene = scn;
@@ -385,10 +388,6 @@ void nw_opening_intro_frame(void)
         static const NwSky off = { 0 };
         nw_packet_sky(&off);
         nw_intro.on = false;
-        if (nw_op.saved_farclip > 0 && pNuCam) {
-            pNuCam->farclip = nw_op.saved_farclip;
-            nw_op.saved_farclip = 0;
-        }
         return;
     }
     nw_op.real = cutscenecammtx;
@@ -398,8 +397,4 @@ void nw_opening_intro_frame(void)
         sc->instances[nw_op.glow].flagword &= ~0x1; /* the renderer's halo stands for the glow sprite */
     }
     nw_opening_sky();
-    if (pNuCam && pNuCam->farclip < nw_opening.farclip) {
-        nw_op.saved_farclip = pNuCam->farclip;
-        pNuCam->farclip = nw_opening.farclip;
-    }
 }

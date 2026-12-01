@@ -13,16 +13,16 @@ static Signal *blocks[BLOCKS];
 static int signal_count;
 #define signals(i) (blocks[(i) / BLOCK][(i) % BLOCK])
 
-enum { EVENTS = 256 };
 #define NOT_YET 1e9f
-static struct {
+typedef struct {
     float *time;
     NwEventKind kind;
     const float *source;
     float at, after;
     bool armed, happened; /* armed: BELOW's source has reached its value */
-} events[EVENTS];
-static int event_count;
+} Event;
+static Event *events; /* as many as are declared */
+static int event_count, event_capacity;
 static float events_now; /* the clock of the latest update */
 
 static int lookup(const char *name)
@@ -94,7 +94,7 @@ bool nw_signal_player(NwCurvePlayer *player, NwCurveSet set)
         SDL_snprintf(name, sizeof(name), "%s.%s", set.effect, set.curves[i].name);
         int k = nw_signal(name) ? lookup(name) : -1;
         ok = k >= 0;
-        if (ok) outputs[i] = (NwCurveOutput){signals[k].name, signals[k].value};
+        if (ok) outputs[i] = (NwCurveOutput){signals(k).name, signals(k).value};
     }
     if (!ok) SDL_snprintf(player->error, sizeof(player->error), "%s", SDL_GetError());
     bool made = ok = ok && nw_curve_player_init(player, set, outputs, set.count, NULL, NULL);
@@ -130,7 +130,13 @@ bool nw_signal_event(const char *name, NwEventKind kind, const float *source, fl
     if (!time || !source) return false;
     int i = event_of(time);
     if (i < 0) {
-        if (event_count == EVENTS) return SDL_SetError("more than %d events", EVENTS);
+        if (event_count == event_capacity) {
+            int capacity = event_capacity ? event_capacity * 2 : 32;
+            Event *more = SDL_realloc(events, (size_t)capacity * sizeof(*more));
+            if (!more) return SDL_SetError("no room for the event %s", name);
+            events = more;
+            event_capacity = capacity;
+        }
         i = event_count++;
         events[i].time = time;
         events[i].armed = events[i].happened = false;

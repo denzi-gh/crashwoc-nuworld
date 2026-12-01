@@ -122,32 +122,10 @@ float NuAnimPCChannelValue(const NUANIMPCTRANSFORM_s *t, uint32_t index, float t
     return NuAnimPCCurveEval(t->channels[index], fminf(time, t->length));
 }
 
-static const float *angle_table;
-
-void NuAnimPCAngleTable(const float *table)
-{
-    angle_table = table;
-}
-
-void NuAnimPCSinCos(float angle, float *sine, float *cosine)
-{
-    if (angle_table) {
-        int step = (int)(angle * 10430.378f); /* 65536 steps a turn, towards zero */
-        *sine = angle_table[step & 0xFFFF];
-        *cosine = angle_table[(step + 0x4000) & 0xFFFF];
-    } else {
-        *sine = sinf(angle);
-        *cosine = cosf(angle);
-    }
-}
-
 /* The rows of the rotation for rx ry rz (radians), as docs/csp-spec.md writes them. */
 static void rotation(float rx, float ry, float rz, float r[3][3])
 {
-    float sx, cx, sy, cy, sz, cz;
-    NuAnimPCSinCos(rx, &sx, &cx);
-    NuAnimPCSinCos(ry, &sy, &cy);
-    NuAnimPCSinCos(rz, &sz, &cz);
+    float sx = sinf(rx), cx = cosf(rx), sy = sinf(ry), cy = cosf(ry), sz = sinf(rz), cz = cosf(rz);
     r[0][0] = cy * cz;                r[0][1] = cy * sz;                r[0][2] = -sy;
     r[1][0] = sx * sy * cz - cx * sz; r[1][1] = sx * sy * sz + cx * cz; r[1][2] = sx * cy;
     r[2][0] = cx * sy * cz + sx * sz; r[2][1] = cx * sy * sz - sx * cz; r[2][2] = cx * cy;

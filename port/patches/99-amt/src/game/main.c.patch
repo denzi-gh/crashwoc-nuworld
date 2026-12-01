@@ -4,7 +4,7 @@
  extern void edobjFileLoadObjects(char *name);
  extern void edanimParamReset(void);
  extern int edanimFileLoad(char *name);
-+/* A level's animated objects as text (NAME.ANM.TXT) are enough on the host: the .anm need not be there. */
++/* A level's animated objects can come from AMT when the retail ANM is absent. */
 +#ifdef NW_HOST
 +int nw_animpc_has_objects(const char *anm);
 +#define NW_LEVEL_HAS_OBJECTS(name) (NuFileSize(name) > 0 || nw_animpc_has_objects(name))

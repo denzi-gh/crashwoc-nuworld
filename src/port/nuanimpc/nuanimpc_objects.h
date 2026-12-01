@@ -32,6 +32,7 @@ typedef struct NUANIMPCSOUND_s {
     float timing;
     float pos[3];
     bool has_every, has_at; /* which of the two words the block gave */
+    int32_t direction, clock; /* OBT: forward/both, path/level */
 } NUANIMPCSOUND_s;
 
 typedef struct NUANIMPCOBJECT_s {
@@ -44,16 +45,22 @@ typedef struct NUANIMPCOBJECT_s {
     NUANIMPCSOUND_s *sounds;
     uint32_t sound_count;
     float bounce[3];    /* player gravity, tension, damping */
+    const char *scene, *path, *instance, *collision;
+    int32_t legacy_record;
+    bool has_motion, has_origin, repeats, oscillates;
+    float origin[3], speed, start_offset, pause, contact_hold, initial_contact_hold;
 } NUANIMPCOBJECT_s;
 
 typedef struct NUANIMPCOBJECTS_s {
     NUANIMPCOBJECT_s *objects; /* in the file's order */
     uint32_t count;
+    int32_t version, source_hz;
     struct NUCOREPCARENA_s *arena; /* where all of the above lives */
 } NUANIMPCOBJECTS_s;
 
 /* The text of a .AMT (size bytes, not kept), or NULL with the reason in error: where names the file in it. */
 NUANIMPCOBJECTS_s *NuAnimPCObjectsRead(const char *text, size_t size, const char *where, NUCOREPCERROR_s *error);
+NUANIMPCOBJECTS_s *NuAnimPCObjectsReadOBT(const char *text, size_t size, const char *where, NUCOREPCERROR_s *error);
 void NuAnimPCObjectsFree(NUANIMPCOBJECTS_s *objects);
 
 #endif /* NUANIMPC_OBJECTS_H */

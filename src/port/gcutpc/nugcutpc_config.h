@@ -114,7 +114,6 @@ typedef struct NUGCUTPCCONFIG_s {
     const NUGCUTPCLIGHT_s *lights;
     uint32_t light_count;
     bool super_widescreen;
-    bool engine_angles; /* the rotations in the old engine's angle steps: for a CSP made from one of its .cut */
     /* Effects */
     const char *ptl;
     const char **ptl_merge;

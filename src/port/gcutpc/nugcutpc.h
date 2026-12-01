@@ -29,10 +29,6 @@ typedef struct instNUGCUTPCSCENE_s instNUGCUTPCSCENE_s; /* a definition being pl
 /* The CSP in data (size bytes, which the definition does not keep), or NULL with the reason in error. */
 NUGCUTPCSCENE_s *NuGCutPCSceneLoad(const void *data, size_t size, NUGCUTPCERROR_s *error);
 void NuGCutPCSceneFree(NUGCUTPCSCENE_s *scene);
-/* The scene's rotations through a sine table of 65536 steps a turn (NuAnimPCAngleTable), or, with NULL, through
-   sinf and cosf as a scene is loaded. A scene made from a cutscene of the old engine shows that engine's own
-   matrices when given its table; the table is borrowed and must outlive the scene. */
-void NuGCutPCSceneAngleTable(NUGCUTPCSCENE_s *scene, const float *table);
 
 const char *NuGCutPCSceneName(const NUGCUTPCSCENE_s *scene); /* NULL when the file has none */
 float NuGCutPCSceneDuration(const NUGCUTPCSCENE_s *scene);   /* its last frame; the first is 1 */

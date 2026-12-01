@@ -29,6 +29,14 @@ bool nw_logos_update_camera(struct instNUGCUTSCENE_s *scene, float time);
 bool nw_logos_owns(const struct NUGCUTSCENE_s *def);
 bool nw_logos_render(struct instNUGCUTSCENE_s *scene, struct NUGCUTCHAR_s *c, float time);
 char *nw_logos_beside(bool *loop);
+/* The TXT of a shot the native player loaded (NULL for another), for how it is played: rate, render group. */
+struct NUGCUTPCCONFIG_s;
+const struct NUGCUTPCCONFIG_s *nw_logos_shot_config(const struct NUGCUTSCENE_s *def);
+/* LoadCutMovie(0) is loading the titles: the native title takes their first load (its shots from MOVIES.TXT). */
+void nw_logos_title_loading(bool on);
+/* The skip line of the title's TXT (skip on|off [to FRAME] [hint SECONDS]); false when the title is not played from
+   a TXT that has one. to and hint are NAN when the line leaves them out. */
+bool nw_logos_skip(bool *on, float *to, float *hint);
 struct NUGCUTSCENE_s *nw_logos_beside_definition(const char *cut);
 
 /* The intro's station clip while scene is that shot and the main one, with its frame signal and TXT; else NULL. */
@@ -37,7 +45,7 @@ const NUGCUTPCSCENE_s *nw_csp_intro_station(const struct instNUGCUTSCENE_s *scen
 /* The game camera's own lens back, and the main shot's FOV and clip planes on it. */
 struct SDL_IOStream;
 bool nw_csp_fidelity(const char *csp_path, struct NUGCUTSCENE_s *cut, struct csc_s *models, float step, bool palettes,
-                     bool all, bool angles, float tolerance, struct SDL_IOStream *out, unsigned *cameras,
+                     bool all, float tolerance, struct SDL_IOStream *out, unsigned *cameras,
                      unsigned *objects, unsigned *poses);
 void nw_csp_lens_restore(void);
 void nw_csp_lens_apply(const struct instNUGCUTSCENE_s *current);

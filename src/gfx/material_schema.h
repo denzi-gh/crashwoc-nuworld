@@ -30,6 +30,9 @@ static const NwMaterialField nw_gloss_fields[] = {
     {"height", 1, 1}, {"flip", 1, 1}, {"highlight", 2, 1}, {"power", 3, 1}, {"lit", 4, 3}, {"rim", 7, 1},
     {"shade", 8, 3}, {"mode", 11, 1, nw_gloss_modes}, {"lamp", 11, 1}, {"sides", 12, 3}, {"reveal", 12, 1},
     {"flash", 13, 1}, {"glow", 12, 3}, {"width", 15, 1}, {"motion", 15, 1}, {"pulse", 15, 1},
+    /* mode ring: the object bent round a vertical ring (vu.vert.glsl fx_ring), its front ring_front before the
+       axis, ring_distance out, curving ring_bend (1 / radius, 0 flat), its run ring_run of its width */
+    {"ring_distance", 12, 1}, {"ring_bend", 13, 1}, {"ring_front", 14, 1}, {"ring_run", 15, 1},
 };
 /* metal: the ring and the tubes, with the panel's electricity. */
 static const NwMaterialField nw_metal_fields[] = {

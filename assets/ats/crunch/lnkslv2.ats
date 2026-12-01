@@ -1,0 +1,30 @@
+;;
+;; Script ATS V2
+;; Crunch's linked lights
+;; Lit while the weather boss's timer runs, and going out through two images when it stops.
+;; In place of the original script lnkSlv2 (ats\crunch\lnkslv2.ats), which lnkMstr drove.
+;;
+
+ats 2 lnkSlv2
+
+time        frames 60
+
+sequence plain {
+	frames      0..0
+	step        1
+}
+
+sequence off {
+	image       2 2
+	image       3 2
+	before      restore
+	finish      restore
+	on          game.signal.8
+	unless      game.signal.8
+}
+
+sequence lit {
+	frames      1..1
+	step        1
+	while       game.signal.8
+}

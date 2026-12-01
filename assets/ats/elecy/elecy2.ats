@@ -1,0 +1,20 @@
+;;
+;; Script ATS V2
+;; Electricity
+;; A crackle that hardly rests.
+;; In place of the original script Elecy2 (ats\elecy\elecy2.ats).
+;;
+
+ats 2 Elecy2
+
+time        frames 60
+
+sequence glow {
+	image       1 3 to 4
+	image       2 2
+	image       3 2
+	image       4 2
+	rest        0
+	period      13
+	jitter      3/13 54
+}

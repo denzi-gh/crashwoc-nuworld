@@ -1469,7 +1469,7 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     return nw_boot_exit(state == NW_GAME_FATAL ? 1 : 0, parked);
 }
 
-static int nw_capture(const char *data_dir, const char *list, const char *dir, bool hardware_speed)
+static int nw_capture(const char *data_dir, const char *list, const char *dir, const char *audio, bool hardware_speed)
 {
     char *root = nw_data_root(data_dir);
     char *out = dir ? nw_paths_dir(dir, NULL, true) : root ? nw_paths_dir(root, NW_PATHS_CAPTURES, true) : NULL;
@@ -1488,15 +1488,22 @@ static int nw_capture(const char *data_dir, const char *list, const char *dir, b
     SDL_HideWindow(platform.window);
     SDL_GL_SetSwapInterval(0);
     nw_stub_set_continue(true);
+    if (audio && !nw_capture_audio_start(audio)) {
+        fprintf(stderr, NW_APP_NAME ": capture audio: %s\n", SDL_GetError());
+        nw_window_close(&platform);
+        SDL_free(out);
+        return 1;
+    }
     if (!nw_game_start(nw_game_main, 1, nw_game_argv)) {
         fprintf(stderr, NW_APP_NAME ": no game thread: %s\n", SDL_GetError());
+        nw_capture_audio_stop();
         nw_window_close(&platform);
         SDL_free(out);
         return 1;
     }
     uint64_t start = SDL_GetTicks();
     bool saved = true;
-    while (!nw_capture_finished() && nw_game_state() == NW_GAME_RUNNING &&
+    while (!nw_capture_finished() && !nw_capture_failed() && nw_game_state() == NW_GAME_RUNNING &&
            SDL_GetTicks() - start < NW_CAPTURE_MS) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
@@ -1505,7 +1512,7 @@ static int nw_capture(const char *data_dir, const char *list, const char *dir, b
         SDL_GetWindowSizeInPixels(platform.window, &width, &height);
         const NwPacket *p = nw_backend_frame(width, height, -1.0);
         uint64_t seq = nw_capture_wanted(&vblank);
-        if (seq && p && p->seq == seq) {
+        if (seq && p && p->seq == seq && vblank >= 0) {
             char *path = NULL;
             SDL_asprintf(&path, "%s%d.png", out, vblank);
             if (!path || !nw_backend_save(path)) {
@@ -1513,13 +1520,19 @@ static int nw_capture(const char *data_dir, const char *list, const char *dir, b
                 saved = false;
             }
             SDL_free(path);
+        }
+        if (seq && p && p->seq == seq) {
             nw_capture_release();
         }
         SDL_GL_SwapWindow(platform.window);
     }
-    bool finished = nw_capture_finished();
+    bool finished = nw_capture_finished() && !nw_capture_failed();
     bool parked = nw_game_parked();
     NwGameState state = nw_game_state();
+    if (!nw_capture_audio_stop()) {
+        fprintf(stderr, NW_APP_NAME ": capture audio: write failed\n");
+        saved = false;
+    }
     fflush(stderr);
     nw_print_stub_hits("capture", state);
     if (state == NW_GAME_FATAL) {
@@ -1782,7 +1795,7 @@ int main(int argc, char *argv[])
     int max_frames = 0; /* 0 = run until the window is closed */
     const char *import = NULL, *import_save = NULL, *data_dir = NULL, *scene = NULL, *scene_check = NULL;
     const char *export_card = NULL, *export_slots = NULL;
-    const char *capture = NULL, *capture_dir = NULL;
+    const char *capture = NULL, *capture_dir = NULL, *capture_audio = NULL;
     const char *dump = NULL, *dump_dir = NULL;
     const char *poke = NULL;
     const char *cut = NULL; /* --cut <shot>: the intro from that shot (port/cutstart.h) */
@@ -1807,7 +1820,8 @@ int main(int argc, char *argv[])
         if ((strcmp(argv[i], "--import") == 0 || strcmp(argv[i], "--import-save") == 0 ||
              strcmp(argv[i], "--data-dir") == 0 ||
              strcmp(argv[i], "--scene-check") == 0 || strcmp(argv[i], "--capture") == 0 ||
-             strcmp(argv[i], "--capture-dir") == 0 || strcmp(argv[i], "--hardware-speed") == 0 ||
+             strcmp(argv[i], "--capture-dir") == 0 || strcmp(argv[i], "--capture-audio") == 0 ||
+             strcmp(argv[i], "--hardware-speed") == 0 ||
              strcmp(argv[i], "--dump") == 0 || strcmp(argv[i], "--dump-dir") == 0 ||
              strcmp(argv[i], "--poke") == 0 || strcmp(argv[i], "--dump-after") == 0 ||
              strcmp(argv[i], "--level") == 0 || strcmp(argv[i], "--cut") == 0 ||
@@ -1871,6 +1885,8 @@ int main(int argc, char *argv[])
             capture = argv[++i];
         } else if (strcmp(argv[i], "--capture-dir") == 0) {
             capture_dir = argv[++i];
+        } else if (strcmp(argv[i], "--capture-audio") == 0) {
+            capture_audio = argv[++i];
         } else if (strcmp(argv[i], "--dump") == 0) {
             dump = argv[++i];
         } else if (strcmp(argv[i], "--dump-dir") == 0) {
@@ -1940,9 +1956,13 @@ int main(int argc, char *argv[])
         nw_crash_test(crash_test);
     }
     /* The checks, tests and comparisons read the retail disc. */
-    if (nw_overlay_count && (boot_check || capture || dump || check_data || check_scenes || check_disc || check_canon ||
+    if (nw_overlay_count && (boot_check || dump || check_data || check_scenes || check_disc || check_canon ||
                              scene || scene_check || verify || import || import_save || export_card)) {
-        fprintf(stderr, NW_APP_NAME ": --overlay is for the game window only\n");
+        fprintf(stderr, NW_APP_NAME ": --overlay requires a game window or --capture\n");
+        return 2;
+    }
+    if (capture_audio && !capture) {
+        fprintf(stderr, NW_APP_NAME ": --capture-audio requires --capture\n");
         return 2;
     }
     if (import) {
@@ -2011,7 +2031,7 @@ int main(int argc, char *argv[])
         nw_wide_set(aspect, 16.0f / 9.0f);
     }
     if (capture) {
-        return nw_capture(data_dir, capture, capture_dir, speed > 0);
+        return nw_capture(data_dir, capture, capture_dir, capture_audio, speed > 0);
     }
     if (dump) {
         return nw_dump_run(data_dir, dump, dump_dir, dump_heap, speed > 0);

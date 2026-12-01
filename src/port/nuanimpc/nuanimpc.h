@@ -190,11 +190,4 @@ bool NuAnimPCBindPalette(const NUANIMPCBIND_s *bind, float time, const NUANIMPCB
    were written (the layer's shapes, at most capacity). */
 uint32_t NuAnimPCBindWeights(const NUANIMPCBIND_s *bind, uint32_t layer, float time, float *out, uint32_t capacity);
 
-/* Angles. Rotations use sinf and cosf, unless the host gives a sine table of 65536 steps a turn: then every
-   angle is taken to a whole step (towards zero) and looked up there, with the cosine a quarter turn on. The PS2
-   engine built its rotations so, with its own table: given that table, a clip made from one of its animations
-   shows the engine's own matrices. NULL (the default) puts sinf and cosf back. The table is borrowed. */
-void NuAnimPCAngleTable(const float *table);
-void NuAnimPCSinCos(float angle, float *sine, float *cosine);
-
 #endif /* NUANIMPC_H */

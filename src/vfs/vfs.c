@@ -286,20 +286,25 @@ static bool nw_vfs_beside_model(const NwVfsMount *disc, const char *key)
     return nw_vfs_lookup(disc, model) != NULL;
 }
 
-/* An animated-object text file may accompany a level scene or replace its ANM. */
-static bool nw_vfs_level_anim_text(const NwVfsMount *disc, const char *key)
+/* PC object data may accompany a scene or replace its matching retail level file. */
+static bool nw_vfs_level_object_data(const NwVfsMount *disc, const char *key)
 {
     char source[NW_VFS_PATH_MAX];
     size_t n = SDL_strlen(key);
-    if (n <= 11 || n >= sizeof(source) || SDL_strncmp(key, "LEVELS/", 7) != 0 ||
-        SDL_strcmp(key + n - 4, ".AMT") != 0) {
+    if (n <= 11 || n >= sizeof(source) || SDL_strncmp(key, "LEVELS/", 7) != 0) {
+        return false;
+    }
+    const char *extension = key + n - 4;
+    bool amt = SDL_strcmp(extension, ".AMT") == 0;
+    bool gsp = SDL_strcmp(extension, ".GSP") == 0;
+    if (!amt && !gsp && SDL_strcmp(extension, ".OBT") != 0 && SDL_strcmp(extension, ".OBP") != 0) {
         return false;
     }
 
     size_t stem = n - 4;
     SDL_memcpy(source, key, stem);
-    SDL_strlcpy(source + stem, ".ANM", sizeof(source) - stem);
-    if (nw_vfs_lookup(disc, source)) {
+    SDL_strlcpy(source + stem, amt ? ".ANM" : ".OBJ", sizeof(source) - stem);
+    if (!gsp && nw_vfs_lookup(disc, source)) {
         return true;
     }
     SDL_strlcpy(source + stem, ".GSC", sizeof(source) - stem);
@@ -327,7 +332,7 @@ static bool nw_vfs_check_overlay(const NwVfs *vfs, void (*conflict)(void *user, 
             ok = SDL_SetError("%s: the sound driver reads SFX.DAT whole; replace SFX.DAT itself", path);
         } else if (!nw_vfs_lookup(&vfs->mounts[NW_VFS_DISC], key) && SDL_strncmp(key, "OPENING/", 8) != 0 &&
                    !nw_vfs_beside_model(&vfs->mounts[NW_VFS_DISC], key) &&
-                   !nw_vfs_level_anim_text(&vfs->mounts[NW_VFS_DISC], key)) {
+                   !nw_vfs_level_object_data(&vfs->mounts[NW_VFS_DISC], key)) {
             if (!dat_end) {
                 ok = SDL_SetError("%s: not on the disc (an overlay only replaces)", path);
                 break;

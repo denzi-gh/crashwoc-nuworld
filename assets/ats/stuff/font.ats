@@ -1,0 +1,28 @@
+;;
+;; Script ATS V2
+;; The font
+;; Its second image once the game has asked for it, its first while the game asks for that.
+;; In place of the original script font (ats\stuff\font.ats).
+;;
+
+ats 2 font
+
+time        frames 60
+
+sequence plain {
+	frames      0..0
+	step        1
+}
+
+sequence second {
+	frames      1..1
+	step        1
+	before      restore
+	on          game.signal.3
+}
+
+sequence first {
+	frames      0..0
+	step        1
+	while       game.signal.2
+}

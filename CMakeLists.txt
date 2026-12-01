@@ -183,6 +183,7 @@ add_library(nuworld_nuanimpc STATIC
   src/port/nuanimpc/clip.c
   src/port/nuanimpc/curve.c
   src/port/nuanimpc/objects.c
+  src/port/nuanimpc/paths.c
   src/port/nuanimpc/pose.c
   src/port/nuanimpc/transform.c)
 target_link_libraries(nuworld_nuanimpc PUBLIC nuworld_nucorepc)

@@ -1,0 +1,23 @@
+;;
+;; Script ATS V2
+;; A splash
+;; At rest on its last image; while the game says so it plays once and stays there.
+;; In place of the original script Splash (ats\splash\splash.ats).
+;;
+
+ats 2 Splash
+
+time        frames 60
+
+sequence rest {
+	frames      3..3
+	step        1
+}
+
+sequence splash {
+	image       0 22
+	image       1 2
+	image       2 2
+	image       3 1
+	while       game.signal.0
+}

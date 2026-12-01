@@ -187,7 +187,6 @@ static bool word_light(NUCOREPCTXT_s *txt, void *t)
 }
 
 FLAG(super_widescreen, super_widescreen)
-FLAG(engine_angles, engine_angles)
 
 /* Effects */
 VALUE(ptl, NuCorePCTxtString, CONFIG, ptl)
@@ -318,7 +317,7 @@ static const NUCOREPCWORD_s config_words[] = {
     REPEATED(sfx), WORD(music), WORD(holdaudio),
     WORD(farclip), WORD(nearclip), WORD(top_backr), WORD(top_backg), WORD(top_backb), WORD(bottom_backr),
     WORD(bottom_backg), WORD(bottom_backb), BLOCK(settings, settings_vocabulary), WORD(ambient),
-    REPEATED(light), WORD(super_widescreen), WORD(engine_angles),
+    REPEATED(light), WORD(super_widescreen),
     WORD(ptl), REPEATED(ptl_merge), WORD(ats), REPEATED(tex_anim), WORD(render_group),
     BLOCK(subtitle, subtitle_vocabulary),
     REPEATED(event), WORD(next_cut_scene), WORD(on_end),

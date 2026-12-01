@@ -64,7 +64,6 @@ struct NUGCUTPCSCENE_s {
     NUCOREPCARENA_s *arena;
     const char *name;
     float duration, units;
-    const float *angle_table; /* NuGCutPCSceneAngleTable: borrowed, NULL for sinf and cosf */
     NUANIMPCSET_s anim; /* the file's curves and transforms, cited by the parts below */
     NUGCUTPCCAMSYS_s cameras;
     NUGCUTPCRIGIDSYS_s rigids;

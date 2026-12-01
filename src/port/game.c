@@ -125,6 +125,11 @@ uint64_t nw_game_edges(void)
     return nw_clock_edges(&nw_game.clock);
 }
 
+double nw_game_tick_seconds(void)
+{
+    return (double)(uint32_t)nw_game.clock.timing.period / 1000000000.0;
+}
+
 double nw_game_edge_time(void)
 {
     return nw_clock_time(&nw_game.clock);

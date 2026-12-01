@@ -1,0 +1,106 @@
+--- a/src/gamelib/edanim.c
++++ b/src/gamelib/edanim.c
+@@ -311,10 +311,15 @@
+ extern struct edanimparam_s AnimParams[64];
+ extern struct nuvec_s edanim_cam_pos;
+ 
+-static inline float edanimParamDistance(int param)
++extern void nw_animpc_amt_reset(void);
++extern int nw_animpc_amt_count(void);
++extern struct edanimparam_s *nw_animpc_amt_entry(int index);
++extern _Bool nw_animpc_amt_effects(int index, int tick, float dt, struct nugscn_s *scene);
++
++static inline float edanimParamDistance(int special)
+ {
+     if (edmainQueryLocVec() != 0) {
+-        return NuVecDist((struct nuvec_s *)&edanim_base_scene->specials[AnimParams[param].id].mtx._30,
++        return NuVecDist((struct nuvec_s *)&edanim_base_scene->specials[special].mtx._30,
+                          edmainQueryLocVec(), 0);
+     }
+     return 0.0f;
+@@ -337,25 +342,27 @@
+     if (edanim_base_scene == 0) {
+         return;
+     }
+-    for (i = 0; i < 64; i++) {
+-        if (AnimParams[i].id == -1) {
++    int count = nw_animpc_amt_count();
++    for (i = 0; i < count; i++) {
++        struct edanimparam_s *entry = nw_animpc_amt_entry(i);
++        if (entry->id == -1) {
+             continue;
+         }
+-        instance = edanim_base_scene->specials[AnimParams[i].id].instance;
++        instance = edanim_base_scene->specials[entry->id].instance;
+         instanim = instance->anim;
+         if (instanim != 0) {
+-            switch (AnimParams[i].switch_type) {
++            switch (entry->switch_type) {
+             case 0:
+                 break;
+             case 1:
+                 instanim->playing = 0;
+-                if (AnimParams[i].switch_id != -1 && object_switches[AnimParams[i].switch_id] != 0) {
++                if (entry->switch_id != -1 && object_switches[entry->switch_id] != 0) {
+                     instanim->playing = 1;
+                 }
+                 break;
+             case 2:
+                 instanim->repeating = 0;
+-                if (AnimParams[i].switch_id != -1 && object_switches[AnimParams[i].switch_id] != 0
++                if (entry->switch_id != -1 && object_switches[entry->switch_id] != 0
+                     && !instanim->playing) {
+                     instanim->ltime = 1.0f;
+                     instanim->playing = 1;
+@@ -365,12 +372,12 @@
+                 break;
+             case 3:
+                 instanim->repeating = 1;
+-                if (AnimParams[i].switch_id != -1 && object_switches[AnimParams[i].switch_id] != 0) {
++                if (entry->switch_id != -1 && object_switches[entry->switch_id] != 0) {
+                     instanim->playing = 1;
+                 }
+                 break;
+             case 4:
+-                if (edanimParamDistance(i) < AnimParams[i].switch_var) {
++                if (edanimParamDistance(entry->id) < entry->switch_var) {
+                     instanim->playing = 1;
+                 } else {
+                     instanim->playing = 0;
+@@ -378,7 +385,7 @@
+                 break;
+             case 5:
+                 instanim->repeating = 0;
+-                if (edanimParamDistance(i) < AnimParams[i].switch_var && !instanim->playing) {
++                if (edanimParamDistance(entry->id) < entry->switch_var && !instanim->playing) {
+                     instanim->playing = 1;
+                     instanim->ltime = 1.0f;
+                     instanim->waiting = 0;
+@@ -387,7 +394,7 @@
+                 break;
+             case 6:
+                 instanim->repeating = 1;
+-                if (edanimParamDistance(i) < AnimParams[i].switch_var) {
++                if (edanimParamDistance(entry->id) < entry->switch_var) {
+                     instanim->playing = 1;
+                 }
+                 break;
+@@ -410,6 +417,9 @@
+             if (i == edanim_nearest_param_id && (edanim_particle_mode || edanim_sound_mode)) {
+                 instanim->ltime = 1.0f;
+             }
++        }
++        if (nw_animpc_amt_effects(i, localframecount, dt, edanim_base_scene)) {
++            continue;
+         }
+         for (j = 0; j < (int)dt; j++) {
+             for (k = 0; k < AnimParams[i].particle_count; k++) {
+@@ -1940,6 +1950,8 @@
+ {
+     int i;
+ 
++    nw_animpc_amt_reset();
++
+     for (i = 0; i < 64; i++) {
+         AnimParams[i].id = -1;
+     }

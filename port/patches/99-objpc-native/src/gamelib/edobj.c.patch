@@ -1,0 +1,18 @@
+--- a/src/gamelib/edobj.c
++++ b/src/gamelib/edobj.c
+@@ -180,6 +180,7 @@
+ extern struct edobject_s ObjectPath[64];
+ extern _Bool nw_objpc_begin(const char *obj);
+ extern void nw_objpc_reset(void);
++extern void nw_objpc_native_update(float dt);
+ extern void nw_objpc_apply(int record, const char *name, struct edobject_s *retail);
+ extern void nw_objpc_note_platform(int record);
+ extern float nw_objpc_contact_hold(int record);
+@@ -393,6 +394,7 @@
+     int k;
+ 
+     platinst = PlatImpactInfo(&impact_norm, &impact_info0, &impact_info1);
++    nw_objpc_native_update(dt);
+     for (i = 0; i < 64; i++) {
+         t = 1.0f;
+         inst = &ObjectInstance[i];

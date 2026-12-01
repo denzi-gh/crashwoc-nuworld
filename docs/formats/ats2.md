@@ -36,7 +36,10 @@ editor with a validator and, ideally, a timeline preview.
 - `a..b` is an inclusive range of whole numbers.
 - Words are lower case. Unknown words, duplicates and wrong argument counts
   are errors.
-- At most 8 words on a line, 255 characters a word, 31 characters a name.
+- At most 24 words on a line, 255 characters a word, 31 characters a name.
+- A file has no ceiling on its tracks, image rows, conditions or events: the
+  reader grows them as the file asks. The only bound is 64 MB of memory an
+  effect, against a broken file. A `param` has at most four parts.
 
 ## The head
 
@@ -50,7 +53,7 @@ The head lines come **in this order**. Only the first two are required.
 | `mipmaps off` \| `generated` | for images: build the mip chain, or force level 0 |
 | `sharing shared` \| `independent` | whether several materials share one state (default) or each has its own |
 | `start EVENT [after S]` | the `param` tracks start from an event, `S` seconds later |
-| `event ...` | up to 8 events of the file's own, see [Events](#events) |
+| `event ...` | the file's own events, as many as it needs, see [Events](#events) |
 
 Then the tracks, in any order. A file may have events and no tracks.
 
@@ -101,8 +104,9 @@ param tint {
 }
 ```
 
-Each key gives a value a part, then `step`, `linear` or `smooth` (no Bézier
-handles). The track writes one signal a part, `EFFECT.TRACK.PART`. It takes
+Each key gives a value a part, then `step`, `linear` or `smooth`, or `bezier`
+followed by four handle numbers a part (`IN_DT IN_DV OUT_DT OUT_DV`, as a plain
+Bézier key). The track writes one signal a part, `EFFECT.TRACK.PART`. It takes
 `playback`, `duration` and `start`, not `wave`, `pulse` or `event`. A `.looks`
 drive given `EFFECT.TRACK` takes the parts `r g b a` or `x y z w` for a field of
 that many values. In a `clock cut` file no track may be called `frame`: that signal is the
@@ -124,7 +128,7 @@ sequence fill {
 |---|---|
 | `frames A..B` | indices into the model's list, shown in order |
 | `step S` | above 0. How long one frame shows, in the file's units. `frames` and `step` come together |
-| `image N TIME [to TIME]` | in place of `frames` and `step`: the next image of a list, for its own time. Up to 32 rows |
+| `image N TIME [to TIME]` | in place of `frames` and `step`: the next image of a list, for its own time, as many rows as it needs |
 | `rest N` | the image between plays: before the start, around a period's play, after a `once` |
 | `on SIGNAL` | the track starts when that event happens, or when that signal is first positive; it does not stop |
 | `start T` | when it starts |
@@ -134,7 +138,7 @@ sequence fill {
 | `source resource FILE.png` | a PNG beside the `.ats` instead of the model's list; needs `frames 0..0` |
 | `period P` | the images play **once in each period** of `P` units instead of once in all. With `playback once` or `pingpong`, not `loop`. At least as long as one play |
 | `jitter FRACTION SEED` | with `period`: each play first waits a random number of whole steps, up to that fraction of the period (at most 1, and the wait plus one play must fit the period). The seed fixes the pattern |
-| `while SIGNAL`, `unless SIGNAL` | the track plays only while the signal is positive (`while`) or is not (`unless`). Up to four rows; all of them have to agree |
+| `while SIGNAL`, `unless SIGNAL` | the track plays only while the signal is positive (`while`) or is not (`unless`). As many rows as it needs; all of them have to agree |
 
 A sequence with a period is how something happens now and then, such as a
 blink:
@@ -190,6 +194,9 @@ sequence lid {
   `before restore` and `finish restore` still restore.
 
 A track with `on SIGNAL` waits for that signal: until it comes the track is
+(note: "as before its start" means its first image, unless it has `rest` or
+`before restore`; a track that should show nothing while it waits says
+`before restore`)
 as before its start, and then its time counts from there. For an event that
 is when it happens; for any other signal, the first time it is positive. It
 does not go back when the signal turns off, which is how V1's `On` without an
@@ -244,6 +251,8 @@ uv flow {
 | `pivot U V` | the centre of scale and rotation, a constant between 0 and 1 (default 0.5 0.5) |
 | `address repeat\|clamp\|mirror` | what happens outside 0..1 |
 | `start`, `duration`, `playback`, `before`, `finish` | as for sequences. `playback` other than `once`, and `finish restore`, need a `duration`, which must reach the last key |
+| `while SIGNAL`, `unless SIGNAL`, `on SIGNAL` | as for sequences. A track its signals shut has no say on the material |
+| `period P`, `jitter FRACTION SEED` | as for sequences, with a `duration`: the track plays once in each period (`playback once`), after a seeded wait of whole units |
 
 Keys increase strictly; a curve needs at least one. Two tracks of one file,
 other than `param` tracks, cannot share a name.
@@ -274,6 +283,53 @@ burst flashes {
   mixes in a value chosen by the game.
 - `start` and `before` are allowed; `playback`, `duration` and `finish` are
   not: a burst has no last frame.
+- `chance N`, 0 to 100, is how likely a burst is in each slot (100 when not
+  given).
+- `while SIGNAL` and `unless SIGNAL` switch the track as they do a sequence. A
+  burst has no `on SIGNAL`: `on` is its own word, how long a flash is lit.
+
+### `legacy_script`: the original language
+
+A script track holds a program in the game's original scripting language,
+the one V1 files are written in. It is a bridge, kept while effects are being
+rewritten as sequences: it is for effects that have to behave
+exactly as an original script: the game's own interpreter runs it, so it
+shows the same images on the same frames and draws the same random numbers.
+
+```text
+ats 2 CrtxBlnk
+
+time        frames 60
+
+legacy_script {
+	scriptname CrtxBlnk
+Start:
+	rate 1 0
+	tex 0
+BlinkLoop:
+	wait 0 180
+	tex 1
+	wait 0 7
+	tex 2
+	tex 0
+	goto BlinkLoop
+}
+```
+
+- A script is its file's **only track**, and the head is `ats 2 NAME` and
+  `time frames 60` with nothing else: the interpreter steps once a game frame
+  and knows nothing of clocks, events or other tracks.
+- The commands are those listed under [Converting V1 scripts](#converting-v1-scripts),
+  in any case, with their values **apart by spaces**. `scriptname` repeats the
+  effect's name. A row of one word ending in `:` is a label.
+- Unlike the original reader, this one checks: an unknown command, a missing
+  or extra value, a value that is not a whole number, a jump to a label the
+  script does not have, a label written twice are errors, with their line.
+- A script file takes the place of the original at the same path: the game
+  reads it where it reads its scripts. It cannot be named in `ats.txt` or a
+  cutscene's `ats` word, and it is not reloaded while the game runs.
+- What it cannot do is what the other tracks can: be sampled at any instant,
+  follow a cutscene's clock, move UVs, write signals.
 
 ## Events
 
@@ -324,7 +380,15 @@ advances by itself.
 **Per scene.** An effect with only `param` tracks or only events needs no
 model: it lives with the scene that lists it.
 
-An effect is listed in one of two places:
+**In place of an original script.** With `NUWORLD_ATSPC=on`, when the game asks
+for one of its scripts (`ATS\CRASH\RIGHTEYE.ATS`) it reads the V2 effect at
+that same path instead: a loose file of the data folder or of a mod, else the
+one NuWorld ships in `assets/ats`. The effect plays in the levels the game
+loads that script in. A path without an effect, or whose effect does not
+read, is left to the original script, and the log says why. The bridge is
+`src/port/atspc.c`.
+
+Otherwise an effect is listed in one of two places:
 
 - the `ats` word of a cutscene's `.TXT` ([csp.md](csp.md#the-text-nametxt));
 - `ats.txt`, where `cut N` and `level N` open a section and the indented lines
@@ -397,8 +461,33 @@ be refused. A validator worth having:
 
 ## Converting V1 scripts
 
-There is no automatic converter: V1 scripts keep running, and the ones on the
-disc are few enough to rewrite by hand. This section says how.
+There are two ways, and V1 files keep loading meanwhile.
+
+**As a `legacy_script` track, by a program.** Every V1 script converts without a
+person: its commands go into a `legacy_script` block under the V2 head. Nothing is
+approximated, since the same interpreter runs them. The rules:
+
+1. The head is `ats 2 NAME` (the name the script gives with `Scriptname`) and
+   `time frames 60`.
+2. Values are written apart by spaces (V1 also took commas).
+3. What the original interpreter skipped in silence is left out: a word that
+   is no command, values past a command's own, the rest of a line after a
+   label. A label written twice keeps its last place, as it did.
+4. A value that is not written, which the original read as 0, is written 0.
+
+All 34 scripts of the disc convert this way; two had a label written twice.
+
+Checked in the game: with the 34 converted files in place of the originals,
+39 levels were played to frame 900 and 15 frames of each compared with the
+original scripts'. In 34 levels every frame is the same picture, pixel for
+pixel. The other five (`volcano`, `water`, `fire_r`, `fire_b`, `seashell`)
+do not give the same pictures twice with the original scripts either, so
+they say nothing. No converted file was refused.
+
+**As sequences, by hand.** Rewriting a script with `sequence` tracks gives an
+effect that can be sampled at any instant, follows a cutscene, reloads while
+the game runs. It is not the same frames where the original uses random
+numbers. The rest of this section says how.
 
 For reference, V1 is a list of commands (any case; values separated by spaces,
 tabs or commas), run once per game frame, 60 ticks a second at 60 Hz:
@@ -466,9 +555,35 @@ differences:
 | an image on and off for random times both ways (`blink2`, `blink_01`): only with a fixed on time | 2 |
 | waiting for signals 0, 3 or 4, which the game never turns on (`splash`, `jeepbrk`, `jeepind`, `font`): a still image | 4 |
 
-Every script has a V2 form. None has been swapped into the game yet: a V2
-effect replaces a V1 script only when a scene lists it, and each one should be
-looked at on screen first.
+**All 34 are written this way** in `assets/ats`, each at its script's path,
+and play in the game with `NUWORLD_ATSPC=on`. Each was compared with its
+script over 40,000 frames, the two run side by side with the signals the game
+sends (the original language run by an interpreter of it, the effect by a
+sampler that follows the game's):
+
+| | Effects |
+|---|---|
+| the same image on every frame | 14 |
+| the same images, for the same share of the time (within 3%), in as many plays: random waits | 16 |
+| different on purpose | 4 |
+
+The four are the eyes of Crash and Coco. In the original, once the player
+has died the eye no longer blinks (the script ends after reopening it) until
+the player has been an angel; the effect's eye goes on blinking. Leaving
+that signal out, they are the same look too.
+
+An effect may be worn by models whose texture lists differ. A track that asks
+a model for an image it does not have is left out for that model, with a line
+in the log, and the effect's other tracks play (in the original, such a
+command read past the end of the list).
+
+In the running game the effects were played in the 39 levels to frame 900
+with no effect refused. They have not been looked at on screen one by one.
+
+Two things the comparison found on the way, worth knowing when writing one:
+a track that waits with `on` shows its first image unless it says
+`before restore`; and a `period` a frame too long makes an effect that
+hardly rests visibly slower.
 
 **Mind the rate.** After `Tex`, V1 waits `r` more frames: under `Rate r` an
 image stays `r + 1` game frames (`Rate 1` is two frames an image, what the
@@ -483,7 +598,6 @@ twice as fast, which is how the rule above was found.
 
 ## Known gaps
 
-- A burst's probability and enable inputs cannot be written in the file.
 - Lists of PNGs as a sequence and texture atlases are not supported.
 - Material recipes are applied by the remade opening only, not yet to every
   model that has a `.looks` file.

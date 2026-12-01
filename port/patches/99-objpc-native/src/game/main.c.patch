@@ -1,0 +1,19 @@
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -249,6 +249,7 @@
+ extern void edppRestartAllEffectsInLevel(void);
+ extern void edobjObjectReset(void);
+ extern void edobjFileLoadObjects(char *name);
++extern _Bool nw_objpc_load_native(const char *obj, struct nugscn_s *scene);
+ extern void edanimParamReset(void);
+ extern int edanimFileLoad(char *name);
+ /* A level's animated objects can come from AMT when the retail ANM is absent. */
+@@ -585,7 +586,7 @@
+ 
+     LOAD_MESSAGE("loading .obj file");
+     sprintf(tbuf, "%s.obj", LevelFileName);
+-    if (NuFileSize(tbuf) > 0) {
++    if (!nw_objpc_load_native(tbuf, world_scene[0]) && NuFileSize(tbuf) > 0) {
+         edobjFileLoadObjects(tbuf);
+     }
+ 

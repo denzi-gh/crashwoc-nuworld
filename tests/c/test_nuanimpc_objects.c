@@ -112,6 +112,34 @@ static void test_refused(void)
     refused("object {\n name a\n", "not closed");
 }
 
+static void test_obt(void)
+{
+    const char text[] =
+        "obj 1\nsource_hz 50\nobject {\n scene main\n legacy_record 1\n legacy_special lift\n"
+        " motion path path_1\n origin 1 2 3\n trigger terrain_once\n delay .1\n"
+        " playback ping_pong once\n speed  .2\n start_offset -.02\n pause .4\n bounce -.1 .2 .3\n"
+        " particle {\n  name dust\n  rate -2\n  only_moving\n }\n"
+        " sound {\n  name clank\n  at .125\n  direction both\n }\n}\n";
+    NUCOREPCERROR_s error;
+    NUANIMPCOBJECTS_s *objects = NuAnimPCObjectsReadOBT(text, sizeof(text) - 1, "LEVEL.OBT", &error);
+    CHECK(objects && objects->source_hz == 50 && objects->count == 1);
+    if (objects) {
+        const NUANIMPCOBJECT_s *o = &objects->objects[0];
+        CHECK(o->legacy_record == 1 && strcmp(o->path, "path_1") == 0 && o->origin[2] == 3);
+        CHECK(o->trigger == NUANIMPC_TRIGGER_TERRAIN_ONCE && o->delay == .1f && o->pause == .4f);
+        CHECK(o->oscillates && !o->repeats && o->start_offset == -.02f && o->bounce[1] == .2f);
+        CHECK(o->particle_count == 1 && o->particles[0].rate == -2 && o->particles[0].only_moving);
+        CHECK(o->sound_count == 1 && o->sounds[0].timing == .125f && o->sounds[0].direction == 1);
+    }
+    NuAnimPCObjectsFree(objects);
+    char bad[sizeof(text)];
+    memcpy(bad, text, sizeof(text));
+    memcpy(strstr(bad, "speed  .2") + 6, "nan", 3);
+    objects = NuAnimPCObjectsReadOBT(bad, sizeof(bad) - 1, "LEVEL.OBT", &error);
+    CHECK(!objects && strstr(error.text, "OBT object"));
+    NuAnimPCObjectsFree(objects);
+}
+
 static int read_file(const char *path)
 {
     FILE *f = fopen(path, "rb");
@@ -136,6 +164,7 @@ int main(int argc, char **argv)
 {
     test_words();
     test_refused();
+    test_obt();
     for (int i = 1; i < argc; i++) {
         failures += read_file(argv[i]);
     }

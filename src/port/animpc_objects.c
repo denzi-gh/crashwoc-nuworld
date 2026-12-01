@@ -2,11 +2,16 @@
 
    The game loads a level's .ANM with edanimFileLoad (gamelib/edanim.c), which fills its table of animated
    objects. That is wrapped here: when the text is there beside the .ANM (in the game, in the data folder or in
-   an overlay) the table is filled from it instead, and the game goes on as it always did. The table is the
-   game's, with its sizes: more objects, particles or sounds than it holds are refused with the reason. */
+   an overlay), the game uses its controls. Files that exceed the retail table use host-owned arrays. */
 #include <SDL3/SDL.h>
+#include <limits.h>
+#include <math.h>
 
 #include "gamelib/terrain.h"
+#include "nu3d/nuanim.h"
+#include "nu3d/nugscn.h"
+#include "numath/numtx.h"
+#include "numath/nuvec.h"
 #include "platform/log.h"
 #include "port/animpc.h"
 #include "port/animpc_internal.h"
@@ -42,20 +47,43 @@ extern int edanim_next_param;
 int edanimFileLoad__retail(char *filename);
 int edanimLookupSpecial(char *name);
 int edanimLookupInstanceIndex(int special);
+extern struct numtx_s numtx_identity;
+extern int LookupDebrisEffect(char *name);
+extern int edbitsLookupSoundFX(char *name);
+extern void edbitsSoundPlay(struct nuvec_s *pos, int id);
+extern void AddVariableShotDebrisEffectMtx2(int effect, struct nuvec_s *pos, int count,
+                                          struct numtx_s *orientation, struct numtx_s *unused);
+
+static NUANIMPCOBJECTS_s *dynamic_amt;
+static struct edanimparam_s *dynamic_entries;
+
+void nw_animpc_amt_reset(void)
+{
+    NuAnimPCObjectsFree(dynamic_amt);
+    SDL_free(dynamic_entries);
+    dynamic_amt = NULL;
+    dynamic_entries = NULL;
+}
+
+int nw_animpc_amt_count(void)
+{
+    return dynamic_amt ? (int)dynamic_amt->count : TABLE_OBJECTS;
+}
+
+struct edanimparam_s *nw_animpc_amt_entry(int index)
+{
+    return dynamic_amt ? &dynamic_entries[index] : &AnimParams[index];
+}
 
 /* What the game's table cannot hold; the reason in the log. */
-static bool fits(const NUANIMPCOBJECTS_s *objects, const char *txt)
+static bool fits(const NUANIMPCOBJECTS_s *objects)
 {
     if (objects->count > TABLE_OBJECTS) {
-        nw_log_warn(NW_LOG_LOAD, "animpc: %s: %u objects, the game's table holds %d", txt, objects->count,
-                    TABLE_OBJECTS);
         return false;
     }
     for (uint32_t i = 0; i < objects->count; i++) {
         const NUANIMPCOBJECT_s *object = &objects->objects[i];
         if (object->particle_count > TABLE_EFFECTS || object->sound_count > TABLE_EFFECTS) {
-            nw_log_warn(NW_LOG_LOAD, "animpc: %s: %s has more than %d particles or sounds, which the game's table holds",
-                        txt, object->name, TABLE_EFFECTS);
             return false;
         }
     }
@@ -83,7 +111,7 @@ static void set_sound(struct edanimparam_s *entry, int slot, const NUANIMPCSOUND
 }
 
 /* One entry of the game's table, as edanimFileLoad fills it. */
-static void set_entry(struct edanimparam_s *entry, const NUANIMPCOBJECT_s *object)
+static void set_controls(struct edanimparam_s *entry, const NUANIMPCOBJECT_s *object)
 {
     SDL_memset(entry, 0, sizeof(*entry));
     entry->id = edanimLookupSpecial((char *)object->name);
@@ -93,20 +121,112 @@ static void set_entry(struct edanimparam_s *entry, const NUANIMPCOBJECT_s *objec
     entry->switch_id = object->switch_number;
     entry->switch_var = object->distance;
     entry->switch_delay = object->delay;
-    for (uint32_t i = 0; i < object->particle_count; i++) {
-        set_particle(entry, (int)i, &object->particles[i]);
-    }
     entry->sound_last_time = SOUND_NOT_PLAYED_YET;
-    for (uint32_t i = 0; i < object->sound_count; i++) {
-        set_sound(entry, (int)i, &object->sounds[i]);
-    }
-    entry->bouncy_instance = FindPlatInst(edanimLookupInstanceIndex(entry->id));
+    entry->bouncy_instance = entry->id >= 0 ? FindPlatInst(edanimLookupInstanceIndex(entry->id)) : -1;
     entry->bouncy_player_grav = object->bounce[0];
     entry->bouncy_tension = object->bounce[1];
     entry->bouncy_damping = object->bounce[2];
-    if (entry->bouncy_instance != -1) {
-        PlatInstBounce(entry->bouncy_instance, object->bounce[0], object->bounce[1], object->bounce[2]);
+}
+
+static void apply_bounce(const struct edanimparam_s *entry)
+{
+    if (entry->bouncy_instance >= 0) {
+        PlatInstBounce(entry->bouncy_instance, entry->bouncy_player_grav, entry->bouncy_tension, entry->bouncy_damping);
     }
+}
+
+static void set_entry(struct edanimparam_s *entry, const NUANIMPCOBJECT_s *object)
+{
+    set_controls(entry, object);
+    for (uint32_t i = 0; i < object->particle_count; i++) {
+        set_particle(entry, (int)i, &object->particles[i]);
+    }
+    for (uint32_t i = 0; i < object->sound_count; i++) {
+        set_sound(entry, (int)i, &object->sounds[i]);
+    }
+    apply_bounce(entry);
+}
+
+static bool load_dynamic(NUANIMPCOBJECTS_s *objects, const char *txt)
+{
+    if (objects->count > INT_MAX) {
+        return false;
+    }
+    struct edanimparam_s *entries = SDL_calloc(objects->count, sizeof(*entries));
+    if (!entries) {
+        return false;
+    }
+    for (uint32_t i = 0; i < objects->count; i++) {
+        const NUANIMPCOBJECT_s *def = &objects->objects[i];
+        set_controls(&entries[i], def);
+        if (entries[i].id < 0 || def->switch_number < -1 || def->switch_number >= 128) {
+            nw_log_warn(NW_LOG_LOAD, "animpc: %s: %s has an unresolved special or invalid switch", txt, def->name);
+            SDL_free(entries);
+            return false;
+        }
+    }
+    for (uint32_t i = 0; i < objects->count; i++) {
+        apply_bounce(&entries[i]);
+    }
+    dynamic_entries = entries;
+    dynamic_amt = objects;
+    return true;
+}
+
+/* The patched update uses the same scene-animation triggers for both AMT paths. Larger files
+   iterate their authored effect lists here while the retail editor keeps its original table. */
+bool nw_animpc_amt_effects(int index, int tick, float dt, struct nugscn_s *scene)
+{
+    if (!dynamic_amt) {
+        return false;
+    }
+    struct edanimparam_s *entry = &dynamic_entries[index];
+    const NUANIMPCOBJECT_s *def = &dynamic_amt->objects[index];
+    struct nuspecial_s *special = &scene->specials[entry->id];
+    struct nuinstance_s *instance = special->instance;
+    struct nuinstanim_s *anim = instance->anim;
+    struct numtx_s inverse, world;
+    NuMtxInvRSS(&inverse, &special->mtx);
+    NuMtxMul(&world, &inverse, anim ? &anim->mtx : &instance->mtx);
+    bool moving = anim && anim->playing && scene->instanimdata &&
+                  scene->instanimdata[anim->anim_ix] && anim->ltime < scene->instanimdata[anim->anim_ix]->time;
+    for (int step = 0; step < (int)dt; step++) {
+        for (uint32_t i = 0; i < def->particle_count; i++) {
+            const NUANIMPCPARTICLE_s *particle = &def->particles[i];
+            int rate = particle->rate;
+            if (!rate || (particle->only_moving && !moving) ||
+                (rate < 0 && ((int64_t)tick + step) % -(int64_t)rate != 0)) {
+                continue;
+            }
+            int id = LookupDebrisEffect((char *)particle->name);
+            if (id >= 0) {
+                struct nuvec_s pos = { particle->pos[0], particle->pos[1], particle->pos[2] };
+                struct numtx_s orient = numtx_identity;
+                NuVecMtxTransform(&pos, &pos, &world);
+                NuMtxRotateZ(&orient, (int)SDL_lroundf(SDL_fmodf(particle->rot_z, 360) * DEGREES_TO_TURNS));
+                NuMtxRotateY(&orient, (int)SDL_lroundf(SDL_fmodf(particle->rot_y, 360) * DEGREES_TO_TURNS));
+                NuMtxMul(&orient, &orient, &world);
+                AddVariableShotDebrisEffectMtx2(id, &pos, rate < 0 ? 1 : rate, &orient, &numtx_identity);
+            }
+        }
+    }
+    for (uint32_t i = 0; i < def->sound_count; i++) {
+        const NUANIMPCSOUND_s *sound = &def->sounds[i];
+        double at = sound->timing;
+        bool play = sound->repeats ? at >= 1 && floor(tick / at) < floor((tick + dt) / at) :
+                    anim && ((entry->sound_last_time < at && at <= anim->ltime) ||
+                             (anim->oscillate && anim->ltime <= at && at < fabsf(entry->sound_last_time)));
+        int id = play ? edbitsLookupSoundFX((char *)sound->name) : -1;
+        if (id >= 0) {
+            struct nuvec_s pos = { sound->pos[0], sound->pos[1], sound->pos[2] };
+            NuVecMtxTransform(&pos, &pos, &world);
+            edbitsSoundPlay(&pos, id);
+        }
+    }
+    if (anim) {
+        entry->sound_last_time = anim->oscillate ? -anim->ltime : anim->ltime;
+    }
+    return true;
 }
 
 static char *read_object_text(const char *anm, char *path, size_t capacity, size_t *size)
@@ -134,9 +254,6 @@ static NUANIMPCOBJECTS_s *read_objects(const char *anm, char *txt, size_t txt_si
     SDL_free(text);
     if (!objects) {
         nw_log_warn(NW_LOG_LOAD, "animpc: %s", error.text);
-    } else if (!fits(objects, txt)) {
-        NuAnimPCObjectsFree(objects);
-        objects = NULL;
     }
     return objects;
 }
@@ -194,6 +311,7 @@ int nw_animpc_has_objects(const char *anm)
 
 int edanimFileLoad(char *filename)
 {
+    nw_animpc_amt_reset();
     char txt[256];
     NUANIMPCOBJECTS_s *objects = read_objects(filename, txt, sizeof(txt));
     if (!objects) {
@@ -201,7 +319,15 @@ int edanimFileLoad(char *filename)
     }
     int loaded = 1;
     if (nw_animpc_comparing()) {
-        loaded = compare_tables(filename, objects, txt);
+        loaded = fits(objects) ? compare_tables(filename, objects, txt) : edanimFileLoad__retail(filename);
+    } else if (!fits(objects)) {
+        if (load_dynamic(objects, txt)) {
+            nw_log_info(NW_LOG_LOAD, "animpc: %s gives the level %u dynamically allocated animated objects",
+                        txt, objects->count);
+            return 1;
+        }
+        nw_log_warn(NW_LOG_LOAD, "animpc: %s: could not load dynamic AMT data", txt);
+        loaded = edanimFileLoad__retail(filename);
     } else {
         for (uint32_t i = 0; i < objects->count; i++) {
             set_entry(&AnimParams[i], &objects->objects[i]);

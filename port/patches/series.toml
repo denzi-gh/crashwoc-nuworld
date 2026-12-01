@@ -62,5 +62,17 @@ name = "99-anim-txt"
 reason = "A character's animation table from the .TXT beside its model (docs/anp-spec.md): LoadCharacterModels asks the port for it."
 
 [[concern]]
-name = "99-anm-txt"
-reason = "A level's animated objects from NAME.ANM.TXT alone (docs/anm-spec.md): the level loader asks the port whether the text is there."
+name = "99-amt"
+reason = "A level's animated objects can come directly from AMT (docs/anm-spec.md)."
+
+[[concern]]
+name = "99-objpc"
+reason = "One opt-in OBP platform shares its PC path pose with the existing object renderer and terrain."
+
+[[concern]]
+name = "99-objpc-native"
+reason = "Load native OBT controllers for the level and update them with the same terrain contact as retail objects."
+
+[[concern]]
+name = "99-amt-dynamic"
+reason = "Use dynamically allocated AMT object and effect lists when the retail animation tables are too small."

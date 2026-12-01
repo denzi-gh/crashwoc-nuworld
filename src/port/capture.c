@@ -6,6 +6,8 @@
 
 #include <SDL3/SDL.h>
 
+#include "audio/spu2.h"
+#include "port/objpc.h"
 #include "port/trace.h"
 
 #define NW_CAPTURE_MAX 512
@@ -21,7 +23,77 @@ static struct {
     uint64_t seq; /* under lock: the packet waited on */
     int vblank;
     SDL_AtomicInt finished;
+    SDL_AtomicInt failed;
 } nw_cap;
+
+static struct {
+    SDL_Mutex *lock;
+    SDL_IOStream *file;
+    uint64_t frames;
+    bool failed;
+} nw_cap_audio;
+
+static void nw_capture_audio_mix(void *unused, const int16_t *samples, unsigned frames)
+{
+    (void)unused;
+    SDL_LockMutex(nw_cap_audio.lock);
+    if (nw_cap_audio.file && !nw_cap_audio.failed) {
+#if SDL_BYTEORDER == SDL_LIL_ENDIAN
+        size_t bytes = frames * 2 * sizeof(*samples);
+        nw_cap_audio.failed = SDL_WriteIO(nw_cap_audio.file, samples, bytes) != bytes;
+#else
+        for (size_t i = 0; i < frames * 2 && !nw_cap_audio.failed; i++) {
+            nw_cap_audio.failed = !SDL_WriteU16LE(nw_cap_audio.file, (uint16_t)samples[i]);
+        }
+#endif
+        nw_cap_audio.frames += frames;
+    }
+    SDL_UnlockMutex(nw_cap_audio.lock);
+}
+
+static bool nw_capture_obj_effect(int object, bool sound, int resource, int count,
+                                  const struct nuvec_s *position)
+{
+    int vblank;
+    if (sound && nw_trace_vblank(nuvideo_global_vbcnt, &vblank)) {
+        SDL_LockMutex(nw_cap_audio.lock);
+        printf("capture-obj-sound tick=%d pcm=%llu record=%d id=%d active=%d\n",
+               vblank, (unsigned long long)nw_cap_audio.frames, object + 1, resource, nw_objpc_configured(object));
+        SDL_UnlockMutex(nw_cap_audio.lock);
+    }
+    (void)count;
+    (void)position;
+    return true;
+}
+
+bool nw_capture_audio_start(const char *path)
+{
+    nw_cap_audio.lock = SDL_CreateMutex();
+    if (!nw_cap_audio.lock) {
+        return false;
+    }
+    nw_cap_audio.file = SDL_IOFromFile(path, "wb");
+    if (!nw_cap_audio.file) {
+        SDL_DestroyMutex(nw_cap_audio.lock);
+        nw_cap_audio.lock = NULL;
+        return false;
+    }
+    nw_spu2_set_output(nw_capture_audio_mix, NULL);
+    nw_objpc_effect_observer(nw_capture_obj_effect);
+    return true;
+}
+
+bool nw_capture_audio_stop(void)
+{
+    if (!nw_cap_audio.lock) {
+        return true;
+    }
+    SDL_LockMutex(nw_cap_audio.lock);
+    bool ok = nw_cap_audio.file && SDL_CloseIO(nw_cap_audio.file) && !nw_cap_audio.failed;
+    nw_cap_audio.file = NULL;
+    SDL_UnlockMutex(nw_cap_audio.lock);
+    return ok;
+}
 
 static int nw_capture_cmp(const void *a, const void *b)
 {
@@ -86,19 +158,22 @@ void nw_capture_vblank(void)
 void nw_capture_published(uint64_t seq, int vbcnt)
 {
     int vblank;
-    if (!nw_cap.count || !nw_trace_vblank(vbcnt, &vblank) || !nw_capture_near(vblank)) {
+    if (!nw_cap.count || nw_capture_finished() || nw_capture_failed()) {
         return;
     }
+    bool save = nw_trace_vblank(vbcnt, &vblank) && nw_capture_near(vblank);
     SDL_LockMutex(nw_cap.lock);
     nw_cap.seq = seq;
-    nw_cap.vblank = vblank;
+    /* The render target persists between packets, including frames outside the saved windows. */
+    nw_cap.vblank = save ? vblank : -1;
     uint64_t start = SDL_GetTicks();
     while (nw_cap.seq == seq && SDL_GetTicks() - start < NW_CAPTURE_WAIT_MS) {
         SDL_WaitConditionTimeout(nw_cap.saved, nw_cap.lock, 100);
     }
     if (nw_cap.seq == seq) {
-        fprintf(stderr, "capture: the frame of vblank %d was not saved\n", vblank);
+        fprintf(stderr, "capture: render packet %llu timed out\n", (unsigned long long)seq);
         nw_cap.seq = 0;
+        SDL_SetAtomicInt(&nw_cap.failed, 1);
     }
     SDL_UnlockMutex(nw_cap.lock);
 }
@@ -126,4 +201,9 @@ void nw_capture_release(void)
 bool nw_capture_finished(void)
 {
     return SDL_GetAtomicInt(&nw_cap.finished) != 0;
+}
+
+bool nw_capture_failed(void)
+{
+    return SDL_GetAtomicInt(&nw_cap.failed) != 0;
 }

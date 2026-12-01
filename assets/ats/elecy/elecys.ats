@@ -1,0 +1,19 @@
+;;
+;; Script ATS V2
+;; Electricity
+;; A crackle now and then; its companion is lit for the first image of it.
+;; It and its companions have the same period, jitter and seed: they start together,
+;; with nothing between them.
+;; In place of the original script ElecyS (ats\elecy\elecys.ats), which Elecy drove.
+;;
+
+ats 2 ElecyS
+
+time        frames 60
+
+sequence glow {
+	image       1 3 to 4
+	rest        0
+	period      42
+	jitter      16/21 53
+}

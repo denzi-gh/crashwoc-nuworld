@@ -2,8 +2,11 @@
    and its cross-dissolve, SELECT's background alone, NEW GAME's way into the intro without a fade to black (the logo
    leaves, the frame without it is held while the intro loads, and the intro, which starts on that same frame,
    dissolves in). */
+#include <math.h>
+
 #include "port/opening/internal.h"
 #include "port/signals.h"
+#include "port/opening/logos.h"
 
 static uint32_t nw_xf_ids; /* the cross-dissolves so far: each takes a new id */
 NwGo nw_go;
@@ -52,10 +55,24 @@ s32 NuSoundStopStream(s32 channel);
 void GameMusic(s32 sfx, s32 i);
 extern s32 logos_played;
 
+/* Where the skip goes and how many sky frames its hint shows: the title TXT's skip line (LOGOSR.TXT: skip on to
+   800 hint 4), else opening.txt's skip_to and four seconds. A TXT that says skip off has no skip. */
+static bool nw_opening_skip_rule(float *to, int *hint_frames)
+{
+    bool on = true;
+    float txt_to = NAN, txt_hint = NAN;
+    if (nw_logos_skip(&on, &txt_to, &txt_hint) && !on) return false;
+    *to = isnan(txt_to) ? nw_opening.skip_to : txt_to;
+    *hint_frames = isnan(txt_hint) ? 240 : (int)(txt_hint * 60.0f);
+    return true;
+}
+
 static bool nw_opening_skippable(void)
 {
-    return nw_signal_happened(nw_op.signals.skip_open) && nw_opening_active() && cutworldix == 0 && !nw_op.switched &&
-           nw_op.time < nw_opening.skip_to && CutScene[0] != NULL;
+    float to;
+    int hint;
+    return nw_opening_skip_rule(&to, &hint) && nw_signal_happened(nw_op.signals.skip_open) && nw_opening_active() &&
+           cutworldix == 0 && !nw_op.switched && nw_op.time < to && CutScene[0] != NULL;
 }
 
 bool nw_opening_skip_hint(void)
@@ -76,12 +93,15 @@ void nw_opening_skip(struct instNUGCUTSCENE_s *scene)
     if (!nw_opening_skippable() || !pad || !(pad->paddata_db & (NW_PAD_TRIANGLE | NW_PAD_START))) {
         return;
     }
+    float to;
+    int hint;
+    nw_opening_skip_rule(&to, &hint);
     if (!nw_opening_skip_hint()) {
-        nw_op.skip_until = nw_op.sky_frames + 240; /* four seconds */
+        nw_op.skip_until = nw_op.sky_frames + hint;
         return;
     }
     nw_op.skip_until = 0;
-    scene->time = fminf(nw_opening.skip_to, CutScene[0]->duration - 4.0f); /* under black, the logo's arrival fading in */
+    scene->time = fminf(to, CutScene[0]->duration - 4.0f); /* under black, the logo's arrival fading in */
     SDL_Log("opening: skipped logos to frame %.1f", scene->time);
     fadeval = 255;
     fade_rate = -16;

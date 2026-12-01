@@ -112,18 +112,9 @@ void NuGCutRigidCalcMtx(struct NUGCUTRIGID_s *rigid, float time, struct numtx_s 
         /* The film's UNIVERSAL (its place, turn and size the cut's): its letters bent on a ring round the globe's
            vertical, out from behind its limb, the ring widening and the run straightening into the flat hold at the
            front; then on round behind it the same way. Never through the globe: the ring's inside stays off its
-           surface. In the text's own units (the globe's radius logos_r / uis_scale): it stands uis_r0 in front of the
-           axis, the ring's front starts and ends uis_back out. */
-        const NwOpeningParams *p = &nw_opening;
-        float in = *nw_op.signals.uis_in, out = *nw_op.signals.uis_out; /* universal.ats: in from behind it, out */
-        float r0 = p->uis_r0, rb = p->uis_back * p->logos_r / p->uis_scale;
-        float open = nw_smooth(in, 0, 0.8f) * (1 - nw_smooth(out, 0.2f, 1));       /* the ring's width */
-        float bent = SDL_max(1 - nw_smooth(in, 0.5f, 1), nw_smooth(out, 0, 0.5f)); /* how far bent round */
-        float run = SDL_min(nw_smooth(in, 0, 0.45f), 1 - nw_smooth(out, 0.4f, 1)); /* its run, unsqueezed */
-        float d = rb + (r0 - rb) * open;
-        float ring[4] = { d, bent / d, r0, p->uis_squeeze + (1 - p->uis_squeeze) * run };
-        nw_opening_object_fx(rigid, NULL, ring);
-        nw_op.uis_flat = 1 - bent;
+           surface. The ring is the text's material's (gloss mode ring in spacer.looks), its curves universal.ats's. */
+        nw_opening_object_fx(rigid, NULL, NULL); /* its ring from spacer.looks, driven by universal.ats */
+        nw_op.uis_flat = *nw_op.signals.uis_flat;
         nw_op.uis_world = *mtx; /* the film earth's shader casts its shadow */
         nw_op.uis_seen = rigid->special.special && rigid->special.special->instance &&
                          (rigid->special.special->instance->flagword & 0x1);

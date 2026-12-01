@@ -1,0 +1,22 @@
+;;
+;; Script ATS V2
+;; The jeep's brake lights
+;; Lit while the game says so.
+;; game.signal.3 is the game's word for it.
+;; In place of the original script jeepbrk (ats\jeep\jeepbrk.ats).
+;;
+
+ats 2 jeepbrk
+
+time        frames 60
+
+sequence plain {
+	frames      0..0
+	step        1
+}
+
+sequence other {
+	frames      1..1
+	step        1
+	while       game.signal.3
+}

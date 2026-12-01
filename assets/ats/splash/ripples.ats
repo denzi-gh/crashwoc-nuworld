@@ -1,0 +1,16 @@
+;;
+;; Script ATS V2
+;; Ripples
+;; Thirty-two images, three frames each, for ever.
+;; In place of the original script ripples (ats\splash\ripples.ats).
+;;
+
+ats 2 ripples
+
+time        frames 60
+
+sequence images {
+	frames      0..31
+	step        3
+	playback    loop
+}

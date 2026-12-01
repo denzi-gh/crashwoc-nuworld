@@ -453,35 +453,6 @@ static void test_rigid_samples(void)
     }
 }
 
-/* A scene's angle table: its rotations go through it, a quarter turn on for the cosine, and through sinf and cosf
-   again without it; another scene keeps its own. */
-static void test_angle_table(void)
-{
-    static float table[65536], halves[65536];
-    for (int i = 0; i < 65536; i++) {
-        table[i] = (float)sin(i * (2 * 3.14159265358979323846 / 65536));
-        halves[i] = 0.5f; /* no sine at all: a table is used as it is */
-    }
-    NUGCUTPCSCENE_s *scene = load_scene(), *other = load_scene();
-    NUGCUTPCMTX_s plain, stepped, m;
-    NuGCutPCRigidMatrix(scene, 0, 3, &plain);
-    NuGCutPCSceneAngleTable(scene, table);
-    NuGCutPCRigidMatrix(scene, 0, 3, &stepped);
-    for (int i = 0; i < 16; i++) {
-        CHECK(fabsf(stepped.m[i] - plain.m[i]) < 2e-4f); /* a step is 1/65536 of a turn */
-    }
-    NuGCutPCSceneAngleTable(scene, halves);
-    NuGCutPCRigidMatrix(scene, 0, 3, &m);
-    CHECK(m.m[0] == 0.25f * 2 && m.m[2] == -0.5f * 2); /* cy*cz and -sy, by the X scale of 2 */
-    NuGCutPCRigidMatrix(other, 0, 3, &m);
-    CHECK(memcmp(m.m, plain.m, sizeof(plain.m)) == 0);
-    NuGCutPCSceneAngleTable(scene, NULL);
-    NuGCutPCRigidMatrix(scene, 0, 3, &m);
-    CHECK(memcmp(m.m, plain.m, sizeof(plain.m)) == 0);
-    NuGCutPCSceneFree(scene);
-    NuGCutPCSceneFree(other);
-}
-
 static void test_cameras(void)
 {
     NUGCUTPCSCENE_s *scene = load_scene();
@@ -903,7 +874,6 @@ int main(int argc, char **argv)
     test_sampled_palette();
     test_rigids();
     test_rigid_samples();
-    test_angle_table();
     test_cameras();
     test_camera_samples();
     test_signals();

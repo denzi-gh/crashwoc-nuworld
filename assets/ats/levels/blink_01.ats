@@ -1,0 +1,17 @@
+;;
+;; Script ATS V2
+;; A light of the levels
+;; On and off, each for a while that changes.
+;; In place of the original script blink_01 (ats\levels\blink_01.ats).
+;;
+
+ats 2 blink_01
+
+time        frames 60
+
+sequence blink {
+	image       1 8 to 22
+	rest        0
+	period      30
+	jitter      4/15 41
+}

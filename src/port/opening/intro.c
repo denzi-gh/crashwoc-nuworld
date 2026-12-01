@@ -132,11 +132,7 @@ static bool load_files(void)
         io->release(io->context, &file);
     }
     if (!config) SDL_Log("opening: %s: %s", clip_path, error.text);
-    else {
-        extern f32 NuTrigTable[65536];
-        station_frame = nw_csp_events(clip_path, config);
-        NuGCutPCSceneAngleTable(clip, config->engine_angles ? NuTrigTable : NULL);
-    }
+    else station_frame = nw_csp_events(clip_path, config);
     return config && NuGCutPCCameraShown(clip, 1) >= 0;
 }
 

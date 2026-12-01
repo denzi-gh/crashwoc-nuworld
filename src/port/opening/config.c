@@ -105,8 +105,7 @@ static bool valid_value(const Param *p, const float *values)
     if (p->v == nw_opening.cloud_r) return v > 0 && values[1] > v;
     if (p->v == nw_opening.text_arc) return values[1] > 0 && values[3] != 0;
     if (p->v == nw_opening.text_y) return values[1] != 0;
-    if (p->v == &nw_opening.uis_scale || p->v == &nw_opening.uis_r0 || p->v == &nw_opening.uis_back ||
-        p->v == &nw_opening.logos_r || p->v == &nw_opening.earth_r || p->v == &nw_opening.film_r)
+    if (p->v == &nw_opening.logos_r || p->v == &nw_opening.earth_r || p->v == &nw_opening.film_r)
         return v > 0;
     if (p->v == nw_opening.ox_frames) return values[1] > v;
     if (p->v == &nw_opening.flyer_pass) return v > 0;
@@ -149,6 +148,12 @@ static bool set_param(const char *key, char *values)
         SDL_memcpy(params[i].v, v, sizeof(float) * (size_t)params[i].count);
         return true;
     }
+    /* Gone: the title and the intro play at the game's own far plane (1000, the title level's), past this minimum;
+       a shot that needs another says farclip in its TXT. Older files that still say it read on. */
+    if (!SDL_strcmp(key, "farclip")) return true;
+    /* Gone too: UNIVERSAL's ring is its material's (spacer.looks), its curves universal.ats's. */
+    if (!SDL_strcmp(key, "uis_r0") || !SDL_strcmp(key, "uis_back") || !SDL_strcmp(key, "uis_squeeze") ||
+        !SDL_strcmp(key, "uis_scale")) return true;
     return SDL_SetError("unknown setting '%s'", key);
 }
 

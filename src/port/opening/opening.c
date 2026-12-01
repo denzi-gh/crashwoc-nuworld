@@ -58,8 +58,7 @@ void nw_opening_letters_follow(void)
 bool nw_opening_direction_load(void)
 {
     if (!nw_signal_bind("sky.seconds", &nw_op.signals.seconds) || !nw_signal_bind("bolt.first", &nw_op.signals.strike) ||
-        !(nw_op.signals.uis_in = nw_signal("universal.in")) ||
-        !(nw_op.signals.uis_out = nw_signal("universal.out")) || !(nw_op.signals.earth_mix = nw_signal("earth.mix")) ||
+        !(nw_op.signals.uis_flat = nw_signal("universal.flat")) || !(nw_op.signals.earth_mix = nw_signal("earth.mix")) ||
         !(nw_op.signals.clouds = nw_signal("clouds.form")) || !(nw_op.signals.earth_start = nw_signal("earth.start")) ||
         !(nw_op.signals.station_switch = nw_signal("station.switch")) ||
         !(nw_op.signals.skip_open = nw_signal("skip.open")))
@@ -183,7 +182,9 @@ s32 LoadCutMovie(s32 movie)
     bool had_cam = nw_op.have_station_cam;
     nw_opening_keep_station();
     nw_logos_close();
+    nw_logos_title_loading(movie == 0);
     s32 rv = LoadCutMovie__retail(movie);
+    nw_logos_title_loading(false);
     nw_intro.on = false;
     nw_op.station = -1;
     nw_op.station_scene = NULL;
@@ -246,10 +247,6 @@ static void follow_camera(struct instNUGCUTSCENE_s *scene, float time)
         static const NwSky off = { 0 };
         nw_packet_sky(&off);
     }
-    if (cutmovie != 0 && !nw_intro.on && nw_op.saved_farclip > 0 && pNuCam) {
-        pNuCam->farclip = nw_op.saved_farclip;
-        nw_op.saved_farclip = 0;
-    }
     if (!nw_opening_active()) {
         nw_opening_hold_particles();
         return;
@@ -276,10 +273,6 @@ static void follow_camera(struct instNUGCUTSCENE_s *scene, float time)
     }
     if (!nw_op.switched && cutworldix == 0 && nw_op.station >= 0 && nw_signal_happened(nw_op.signals.station_switch)) {
         nw_opening_switch();
-    }
-    if (pNuCam && pNuCam->farclip < nw_opening.farclip) {
-        nw_op.saved_farclip = pNuCam->farclip;
-        pNuCam->farclip = nw_opening.farclip;
     }
     nw_op.sky_frames++;
     nw_opening_live_check();

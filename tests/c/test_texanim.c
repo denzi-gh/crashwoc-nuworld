@@ -763,7 +763,7 @@ static void test_gates(const char *disc, struct numtl_s *mtl, short tids[3])
     NuTexAnimProgDestroy(p);
 
     static const char *bad[] = {
-        "frames 0..1\nstep 1\nwhile a\nwhile b\nunless c\nunless d\nwhile e", "frames 0..1\nstep 1\nwhile",
+        "frames 0..1\nstep 1\nwhile",
         "frames 0..1\nstep 1\nunless a b", "frames 0..1\nstep 1\nwhile 12345678901234567890123456789012",
     };
     NwTexAnimSequence sequence = {0};
@@ -773,7 +773,34 @@ static void test_gates(const char *disc, struct numtl_s *mtl, short tids[3])
         SDL_snprintf(script, sizeof(script), "ats 2 x\ntime frames 60\nsequence s {\n%s\n}\n", bad[i]);
         CHECK(!read_v2(disc, script, &sequence, &error) && error.line > 0);
     }
-    CHECK(!read_v2(disc, "ats 2 x\ntime seconds\nsequence s {\nframes 0..1\nstep 1\n}\nuv u {\nwhile a\n}\n", &sequence, &error));
+    /* A uv track listens too: shut it has no say on the material; and it can play once a period. */
+    const char moving[] = "ats 2 moving\ntime frames 60\nuv flow {\nwhile uv.gate\nduration 4\nperiod 10\njitter 0 1\n"
+                          "offset linear {\nkey 0 0 0\nkey 4 1 0\n}\n}\n";
+    p = nw_texanim_from_memory("moving", moving, strlen(moving));
+    CHECK(p);
+    float *uv_gate = nw_signal("uv.gate");
+    NwTexAnimInstance *flow = p ? nw_texanim_instance_track(p, "flow", NULL, config, NULL) : NULL;
+    CHECK(flow && uv_gate);
+    for (int t = 0; flow && t < 30; t++) {
+        *uv_gate = (float)(t >= 10);
+        NwUV uv;
+        CHECK(nw_texanim_instance_time(flow, t));
+        CHECK((nw_texanim_instance_mask(flow) != 0) == (t >= 10));
+        if (t >= 10) { /* its time counts from 10: 0..4 of each period of 10, then its last values */
+            int at = (t - 10) % 10;
+            CHECK(nw_texanim_instance_uv(flow, &uv) && fabs(uv.value[0] - (at < 4 ? at / 4.0 : 1)) < 1e-6);
+        }
+    }
+    if (uv_gate) *uv_gate = 0;
+    if (flow) nw_texanim_instance_drop(flow);
+    if (p) NuTexAnimProgDestroy(p);
+    static const char *const bad_uv[] = {"period 10\n", "duration 4\nperiod 3\n", "duration 4\nperiod 10\nplayback loop\n",
+                                         "duration 4\njitter 1/2 1\n", "duration 4\nperiod 10\njitter 1 1\n", "while\n"};
+    for (size_t i = 0; i < SDL_arraysize(bad_uv); i++) {
+        char script[256];
+        SDL_snprintf(script, sizeof(script), "ats 2 baduv\ntime frames 60\nuv u {\n%soffset 1 0\n}\n", bad_uv[i]);
+        CHECK(!nw_texanim_from_memory("bad uv", script, strlen(script)));
+    }
 
     /* Several rows: the track plays while all of them let it. */
     const char both[] = "ats 2 two\ntime frames 60\nsequence s {\nframes 1..1\nstep 1\nwhile test.a\nunless test.b\n}\n";
@@ -925,10 +952,37 @@ static void test_image_lists(const char *disc, struct numtl_s *mtl, short tids[3
         SDL_snprintf(script, sizeof(script), "ats 2 x\ntime frames 60\nsequence s {\n%s\n}\n", bad[k]);
         CHECK(!read_v2(disc, script, &sequence, &error) && error.line > 0);
     }
-    char many[1024] = "ats 2 x\ntime frames 60\nsequence s {\n";
-    for (int k = 0; k < 33; k++) SDL_strlcat(many, "image 0 1\n", sizeof(many));
+    /* No ceiling on the rows: two thousand images, forty conditions, forty events of the file's own. */
+    static char many[65536];
+    SDL_strlcpy(many, "ats 2 many\ntime frames 60\nclock cut\n", sizeof(many));
+    for (int k = 0; k < 40; k++) {
+        char row[64];
+        SDL_snprintf(row, sizeof(row), "event many.e%d frame %d\n", k, k);
+        SDL_strlcat(many, row, sizeof(many));
+    }
+    SDL_strlcat(many, "sequence s {\n", sizeof(many));
+    for (int k = 0; k < 2000; k++) SDL_strlcat(many, k & 1 ? "image 1 1\n" : "image 0 1\n", sizeof(many));
+    for (int k = 0; k < 40; k++) {
+        char row[64];
+        SDL_snprintf(row, sizeof(row), "unless many.g%d\n", k);
+        SDL_strlcat(many, row, sizeof(many));
+    }
     SDL_strlcat(many, "}\n", sizeof(many));
-    CHECK(!read_v2(disc, many, &sequence, &error));
+    struct nutexanimprog_s *big = nw_texanim_from_memory("many", many, strlen(many));
+    CHECK(big != NULL);
+    NwCurveSet events;
+    CHECK(big && nw_texanim_curves(big, &events) && events.event_count == 40);
+    NwTexAnimInstance *long_list = big ? nw_texanim_instance_track(big, "s", &source, config, NULL) : NULL;
+    CHECK(long_list != NULL);
+    for (int t = 1990; long_list && t < 2002; t++) {
+        CHECK(nw_texanim_instance_time(long_list, t));
+        CHECK(nw_texanim_instance_frame(long_list) == (t < 2000 ? (t & 1) : 1)); /* then it holds its last */
+    }
+    *nw_signal("many.g39") = 1; /* the last of the forty shuts it */
+    CHECK(long_list && nw_texanim_instance_time(long_list, 3) && nw_texanim_instance_frame(long_list) == -1);
+    *nw_signal("many.g39") = 0;
+    if (long_list) nw_texanim_instance_drop(long_list);
+    if (big) NuTexAnimProgDestroy(big);
     printf("texanim image lists: own times, seeded holds, a rest image\n");
 }
 
@@ -1002,7 +1056,125 @@ static void test_turns(const char *disc, struct numtl_s *mtl, short tids[3])
         SDL_snprintf(script, sizeof(script), "ats 2 x\ntime frames 60\nsequence s {\n%s\n}\n", bad[k]);
         CHECK(!read_v2(disc, script, &sequence, &error) && error.line > 0);
     }
+    /* A burst told by the file how likely it is, and switched by a signal like any track. */
+    const char *bursts = "ats 2 chances\ntime frames 60\n"
+        "burst never {\nframes 0 1\nalgorithm hash_bursts_1\nslot 20\nseed 1 2\ndelay 0 3\nflashes 2 5\non 2 4\n"
+        "off 2 5\nchance 0\nwhile turn.gate\n}\n"
+        "burst always {\nframes 0 1\nalgorithm hash_bursts_1\nslot 20\nseed 1 2\ndelay 0 3\nflashes 2 5\non 2 4\n"
+        "off 2 5\nchance 100\n}\n";
+    p = nw_texanim_from_memory("chances", bursts, strlen(bursts));
+    CHECK(p);
+    NwTexAnimInstance *never = p ? nw_texanim_instance_track(p, "never", &source, config, NULL) : NULL;
+    NwTexAnimInstance *always = p ? nw_texanim_instance_track(p, "always", &source, config, NULL) : NULL;
+    CHECK(never && always);
+    int lit = 0;
+    for (int t = 0; never && always && t < 400; t++) {
+        *gate = (float)(t >= 200);
+        CHECK(nw_texanim_instance_time(never, t) && nw_texanim_instance_time(always, t));
+        CHECK(nw_texanim_instance_frame(never) == (t >= 200 ? 0 : -1)); /* shut: nothing; open: never lit */
+        lit += nw_texanim_instance_frame(always) == 1;
+    }
+    CHECK(lit > 20);
+    *gate = 0;
+    if (never) nw_texanim_instance_drop(never);
+    if (always) nw_texanim_instance_drop(always);
+    if (p) NuTexAnimProgDestroy(p);
+    static const char *const bad_bursts[] = {"chance 101\n", "chance\n", "chance 5\nchance 6\n", "on a.signal\n"};
+    for (size_t k = 0; k < SDL_arraysize(bad_bursts); k++) {
+        char script[512];
+        SDL_snprintf(script, sizeof(script), "ats 2 badburst\ntime frames 60\nburst b {\nframes 0 1\nalgorithm hash_bursts_1\n"
+                     "slot 20\nseed 1 2\ndelay 0 3\nflashes 2 5\non 2 4\noff 2 5\n%s}\n", bad_bursts[k]);
+        CHECK(!nw_texanim_from_memory("bad burst", script, strlen(script)));
+    }
     printf("texanim turns: the later image track covers, a track starts on a signal or an event\n");
+}
+
+/* A "legacy_script" track: the original language inside a V2 file. The game's interpreter runs it, so it shows the same
+   images on the same frames as the original script and draws the same random numbers. */
+struct nunrand_s;
+extern void NuRandSetSeed(struct nunrand_s *generator, int seed); /* NULL: the game's own */
+static bool save_script(const char *disc, const char *file, const char *text)
+{
+    char *path = NULL;
+    SDL_asprintf(&path, "%s%s", disc, file);
+    bool saved = SDL_SaveFile(path, text, strlen(text));
+    SDL_free(path);
+    return saved;
+}
+
+static void test_script_tracks(const char *disc, struct numtl_s *mtl, short tids[3])
+{
+    /* An eye of the disc's kind: a blink at random, shut while signal 5 is on, a subroutine, a branch. */
+    const char *body = "%s\n"
+        "Start:\n\tRate 1%c0\n\tTex 0\n"
+        "BlinkLoop:\n\tWait 0%c40\n\tGosub Close\n\tWait 0%c7\n\tGosub Open\n\tGoto BlinkLoop\n"
+        "Open:\n\tRepeat\n\t\tTexAdj -1%c0%c2\n\tUntilTex = 0\n\tRet\n"
+        "Close:\n\tTex 0\n\tTex 2\n\tRet\n"
+        "On 5\n\tGosub Close\n\tEnd\n"
+        "Off 5\n\tGosub Open\n\tGoto BlinkLoop\n";
+    char original[1024], inside[1024], wrapped[1200];
+    SDL_snprintf(original, sizeof(original), body, "Scriptname eyeone", ',', ',', ',', ',', ',');
+    SDL_snprintf(inside, sizeof(inside), body, "scriptname eyetwo", ' ', ' ', ' ', ' ', ' ');
+    SDL_snprintf(wrapped, sizeof(wrapped), ";; an eye\nats 2 eyetwo\ntime frames 60\n\nlegacy_script {\n%s}\n", inside);
+    CHECK(save_script(disc, "EYEONE.ATS", original) && save_script(disc, "EYETWO.ATS", wrapped));
+    struct nutexanimprog_s *one = NuTexAnimProgReadScript(NULL, "eyeone.ats");
+    struct nutexanimprog_s *two = NuTexAnimProgReadScript(NULL, "eyetwo.ats");
+    CHECK(one && two);
+    if (!one || !two) { fprintf(stderr, "%s\n", nw_texanim_error()->message); return; }
+    CHECK(!nw_texanim_sequence(two) && NuTexAnimProgFind("eyetwo") == two); /* an original program, not a V2 one */
+    enum { TICKS = 3000 };
+    static int shown[2][TICKS];
+    struct nutexanimprog_s *programs[2] = {one, two};
+    int blinks = 0;
+    for (int which = 0; which < 2; which++) {
+        struct numtl_s material = *mtl;
+        struct nutexanimenv_s *env = NuTexAnimEnvCreate(NULL, &material, tids, programs[which]);
+        CHECK(env != NULL);
+        NuRandSetSeed(NULL, 1234);
+        NuTexAnimSetSignals(0);
+        for (int t = 0; env && t < TICKS; t++) {
+            NuTexAnimSetSignals(t >= 1000 && t < 1400 ? 1u << 5 : 0);
+            NuTexAnimEnvProc(env);
+            shown[which][t] = env->tex_ix;
+            if (which && t && shown[1][t] == 2 && shown[1][t - 1] != 2) blinks++;
+        }
+        if (env) NuTexAnimEnvDestroy(env);
+    }
+    NuTexAnimSetSignals(0);
+    CHECK(!memcmp(shown[0], shown[1], sizeof(shown[0]))); /* every frame, through the random waits and the signal */
+    CHECK(blinks > 40 && shown[1][1200] == 2);            /* it blinked; and it is shut while the signal is on */
+    NuTexAnimProgDestroy(one);
+    NuTexAnimProgDestroy(two);
+
+    /* What the interpreter would skip in silence is an error here, with its line. */
+    static const struct { const char *rows; int line; } bad[] = {
+        {"scriptname x\ntex 0\nblink 3\n", 7},            /* an unknown command */
+        {"scriptname x\ntex\n", 6},                       /* a missing value */
+        {"scriptname x\ntex 0 1\n", 6},                   /* one too many */
+        {"scriptname x\ntex zero\n", 6},
+        {"scriptname x\nwait 0,40\n", 6},                 /* values are apart by spaces here */
+        {"scriptname x\ngoto nowhere\n", 6},              /* a jump to a label it does not have */
+        {"scriptname x\nloop:\nloop:\n", 7},
+        {"scriptname x\nbtex ~ 1 loop\nloop:\n", 6},
+        {"scriptname x\non 32\n", 6},
+        {"scriptname other\ntex 0\n", 5},                 /* not the effect's name */
+        {"tex 0\n", 6},                                   /* no scriptname */
+        {"scriptname x\ntex 0\n}\nsequence s {\nframes 0..1\nstep 1\n", 8}, /* its effect's only track */
+    };
+    for (size_t k = 0; k < SDL_arraysize(bad); k++) {
+        char text[512];
+        SDL_snprintf(text, sizeof(text), "ats 2 x\ntime frames 60\n\nlegacy_script {\n%s}\n", bad[k].rows);
+        CHECK(save_script(disc, "BADSCRIPT.ATS", text));
+        CHECK(!NuTexAnimProgReadScript(NULL, "badscript.ats") && !NuTexAnimProgFind("x"));
+        if (nw_texanim_error()->line != bad[k].line)
+            fprintf(stderr, "bad script %zu: line %d, %s\n", k, nw_texanim_error()->line, nw_texanim_error()->message);
+        CHECK(nw_texanim_error()->line == bad[k].line);
+    }
+    /* Its head is the plain one, and a list or a reload cannot hold it: it is read from its own file. */
+    CHECK(save_script(disc, "BADSCRIPT.ATS", "ats 2 x\ntime seconds\nlegacy_script {\nscriptname x\ntex 0\n}\n"));
+    CHECK(!NuTexAnimProgReadScript(NULL, "badscript.ats"));
+    CHECK(!nw_texanim_from_memory("listed", wrapped, strlen(wrapped)));
+    printf("texanim scripts: the original language in a V2 file, frame for frame, its errors with their lines\n");
 }
 
 static void test_playback(const char *disc, struct numtl_s *mtl, short tids[3])
@@ -1148,7 +1320,9 @@ static void test_playback(const char *disc, struct numtl_s *mtl, short tids[3])
     CHECK(!nw_texanim_from_memory("late duplicate",large,size) && !NuTexAnimProgFind("indexed"));
     size=(size_t)SDL_snprintf(large,1000000,"ats 2 budget\ntime seconds\n");
     for (int j=0; j<26000; j++) size+=(size_t)SDL_snprintf(large+size,1000000-size,"uv t%d {\nrotation 0\n}\n",j);
-    CHECK(!nw_texanim_from_memory("budget",large,size) && strstr(nw_texanim_error()->message,"budget"));
+    /* Past the old 8 MB budget: read. The 64 MB one stays only against a broken file. */
+    p=nw_texanim_from_memory("budget",large,size); CHECK(p);
+    if (p) NuTexAnimProgDestroy(p);
     SDL_free(large);
 }
 
@@ -1374,6 +1548,77 @@ static struct nutexanim_s *bound_model(const char *effect, struct numtl_s *mtl, 
     return anim;
 }
 
+/* The PC effects in place of the game's scripts (port/atspc.h): asked for a script's path, the game reads the
+   effect the port ships for it, and the game's own signals drive it by name. */
+static void test_pc_effects(short tids[3])
+{
+    char path[] = "ats\\akuaku\\akuaku.ats";
+    CHECK(!NuTexAnimProgReadScript(NULL, path)); /* switched off: the script, which this disc does not have */
+    SDL_setenv_unsafe("NUWORLD_ATSPC", "on", 1);
+    NuTexAnimProgSysInit();
+    struct nutexanimprog_s *p = NuTexAnimProgReadScript(NULL, path);
+    CHECK(p && NuTexAnimProgFind("akuaku") == p);
+    if (!p) fprintf(stderr, "%s\n", nw_texanim_error()->message);
+    struct numtl_s *mtl = NuMtlCreate(1);
+    mtl->tid = tids[0];
+    NuMtlUpdate(mtl);
+    struct nutexanim_s *mask = p ? bound_model("akuaku", mtl, tids) : NULL;
+    CHECK(mask != NULL);
+    for (int t = 0; mask && t < 12; t++) {
+        bool golden = t >= 4 && t < 8;
+        NuTexAnimSetSignals(golden ? 1u << 2 : 0); /* what game/main.c does when the player's mask is golden */
+        NuTexAnimProcess();
+        CHECK(nw_texanim_env_frame(mask->env) == golden);
+    }
+    NuTexAnimSetSignals(0);
+    /* An eye: every track reads, binds and plays without one stepping on another, dead and alive. */
+    char eye[] = "ats\\coco\\rghteyec.ats";
+    struct nutexanimprog_s *e = NuTexAnimProgReadScript(NULL, eye);
+    CHECK(e && NuTexAnimProgFind("RghtEyeC") == e);
+    short five[5] = {tids[0], tids[1], tids[2], tids[1], tids[2]};
+    struct numtl_s *lid = NuMtlCreate(1);
+    lid->tid = five[0];
+    NuMtlUpdate(lid);
+    struct nutexanim_s *right = e ? NuTexAnimCreate(NULL, e, lid, five, 5) : NULL;
+    CHECK(right != NULL);
+    if (right) NuTexAnimAddList(right);
+    int shut = 0, blinked = 0;
+    for (int t = 0; right && t < 1200; t++) {
+        bool dead = t >= 400 && t < 600;
+        NuTexAnimSetSignals(dead ? 1u << 5 : 0);
+        NuTexAnimProcess();
+        int frame = nw_texanim_env_frame(right->env);
+        CHECK(frame >= 0 && frame <= 3);
+        if (dead && t >= 404) shut += frame == 3;
+        if (!dead) blinked += frame == 3;
+    }
+    CHECK(shut == 196 && blinked > 10); /* shut all the while it is dead; blinking before and after */
+    NuTexAnimSetSignals(0);
+    /* A model with fewer images than one track asks for: that track is left out, the others play. */
+    char linked[] = "ats\\crunch\\lnkslv.ats";
+    struct nutexanimprog_s *l = NuTexAnimProgReadScript(NULL, linked);
+    CHECK(l != NULL);
+    struct numtl_s *lamp = NuMtlCreate(1);
+    lamp->tid = tids[0];
+    NuMtlUpdate(lamp);
+    struct nutexanim_s *two = l ? NuTexAnimCreate(NULL, l, lamp, tids, 2) : NULL; /* the effect's last track wants a third */
+    CHECK(two != NULL);
+    if (two) NuTexAnimAddList(two);
+    for (int t = 0; two && t < 8; t++) {
+        NuTexAnimSetSignals(t >= 4 ? 1u << 8 | 1u << 9 : 0);
+        NuTexAnimProcess();
+        CHECK(nw_texanim_env_frame(two->env) == (t >= 4));
+    }
+    NuTexAnimSetSignals(0);
+    if (two) { NuTexAnimRemoveList(two); NuTexAnimDestroy(two); }
+    if (mask) { NuTexAnimRemoveList(mask); NuTexAnimDestroy(mask); }
+    if (right) { NuTexAnimRemoveList(right); NuTexAnimDestroy(right); }
+    SDL_unsetenv_unsafe("NUWORLD_ATSPC");
+    NuTexAnimProgSysInit();
+    CHECK(!NuTexAnimProgFind("akuaku"));
+    printf("texanim pc effects: read in place of the scripts, driven by the game's signals\n");
+}
+
 static void test_autonomous(const char *disc, struct numtl_s *mtl, short tids[3])
 {
     s32 saved_movie = cutmovie, saved_world = cutworldix, saved_level = Level;
@@ -1530,6 +1775,26 @@ static void test_reload(short tids[3])
     CHECK(NuTexAnimProgFind("rnew") != NULL);
     NuTexAnimProcess();
     CHECK(nw_texanim_env_frame(game->env) >= 0);
+
+    /* What a track was listening to goes through a reload: one its signal has started stays started. */
+    const char *latched = "ats 2 rgame\ntime frames 60\nsequence s {\nimage 1 2\nimage 2 100\nrest 0\non reload.go\n}\n";
+    reload_files[1][1] = latched;
+    reload_files[0][1] = "cut 3\n\tgame.ats\n\tcut.ats\n";
+    nw_texanim_scene_reload();
+    float *go = nw_signal("reload.go");
+    CHECK(go);
+    if (go) {
+        *go = 0;
+        NuTexAnimProcess();
+        CHECK(nw_texanim_env_frame(game->env) == 0); /* at rest: its signal has not come */
+        *go = 1;
+        for (int k = 0; k < 3; k++) NuTexAnimProcess(); /* 1 1 2 */
+        *go = 0;
+        CHECK(nw_texanim_env_frame(game->env) == 2);
+        nw_texanim_scene_reload(); /* the same file saved again, the signal long off */
+        NuTexAnimProcess();
+        CHECK(nw_texanim_env_frame(game->env) == 2); /* still playing from where it started, not back at rest */
+    }
 
     NuTexAnimRemoveList(game);
     NuTexAnimRemoveList(cut);
@@ -1743,6 +2008,19 @@ static void test_param_parts(void)
     CHECK(AT(4, 1) == .5f && AT(5, 1) == 6 && AT(4, 5) == .5f && AT(5, 5) == 6); /* both parts loop together */
 #undef AT
     NuTexAnimProgDestroy(p);
+    /* Bezier keys, handles a part: each part is the curve the same key alone gives. */
+    static const char curved[] = "ats 2 curved\ntime frames 30\n"
+        "param both {\nparts x y\nkey 1 0 5 bezier -3 0 14 0.9 -2 0 6 -4\nkey 20 3 1\n}\n"
+        "param one {\nkey 1 0 bezier -3 0 14 0.9\nkey 20 3\n}\n"
+        "param two {\nkey 1 5 bezier -2 0 6 -4\nkey 20 1\n}\n";
+    p = nw_texanim_from_memory("curved", curved, sizeof(curved) - 1);
+    CHECK(p && nw_texanim_curves(p, &set) && set.count == 4);
+    for (int k = 0; p && k <= 220; k++) {
+        NwCurveTime at = {.seconds = (float)k * .1f, .in_units = true};
+        CHECK(nw_curve_sample(&set.curves[0], at) == nw_curve_sample(&set.curves[2], at));
+        CHECK(nw_curve_sample(&set.curves[1], at) == nw_curve_sample(&set.curves[3], at));
+    }
+    if (p) NuTexAnimProgDestroy(p);
     static const char *const bad[] = {
         "param x {\nparts r\nkey 0 0\n}\n",                    /* one part is a plain param */
         "param x {\nparts r g b a e\nkey 0 0 0 0 0 0\n}\n",    /* at most four */
@@ -1751,7 +2029,9 @@ static void test_param_parts(void)
         "param x {\nparts r g\nparts x y\nkey 0 0 0\n}\n",
         "param x {\nparts r g\nkey 0 0\n}\n",                  /* a value a part */
         "param x {\nparts r g\nkey 0 0 0 0\n}\n",
-        "param x {\nparts r g\nkey 0 0 0 bezier\n}\n",         /* no handles for parts */
+        "param x {\nparts r g\nkey 0 0 0 bezier\n}\n",         /* bezier: four handles a part */
+        "param x {\nparts r g\nkey 0 0 0 bezier 0 0 1 0\n}\n",
+        "param x {\nparts r g\nkey 0 0 0 bezier 0 0 1 0 1 0 1 0\nkey 4 1 1\n}\n", /* an in handle after its key */
         "param x {\nparts r g\nkey 1 0 0\nkey 1 0 0\n}\n",
         "param x {\nparts r g\n}\n",                           /* no keys */
         "param x {\nparts r g\nwave cosine 1\nrange 0 1\n}\n", /* keys only */
@@ -2043,6 +2323,7 @@ static void test_synthetic(const char *scratch)
     SDL_free(path);
     SDL_asprintf(&path, "%sV2.ATS", disc);
     CHECK(SDL_SaveFile(path, "", 0)); /* Reserve the path before the VFS directory scan. */
+    CHECK(save_script(disc, "EYEONE.ATS", "") && save_script(disc, "EYETWO.ATS", "") && save_script(disc, "BADSCRIPT.ATS", ""));
     SDL_free(path);
     CHECK(nw_vfs_init(&vfs, root));
     nw_shim_file_init(&vfs);
@@ -2092,6 +2373,8 @@ static void test_synthetic(const char *scratch)
     test_gates(disc,mtl,tids);
     test_image_lists(disc,mtl,tids);
     test_turns(disc,mtl,tids);
+    test_script_tracks(disc,mtl,tids);
+    test_pc_effects(tids);
     test_composition(mtl,tids);
     test_burst_players(disc,mtl,tids);
     test_param_assets();

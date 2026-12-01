@@ -167,7 +167,6 @@ static bool sampled_matrix(const NUGCUTPCCAMERA_s *cam, float time, NUGCUTPCMTX_
 
 void NuGCutPCCameraMatrix(const NUGCUTPCSCENE_s *scene, uint32_t camera, float time, NUGCUTPCMTX_s *out)
 {
-    NuAnimPCAngleTable(scene->angle_table);
     const NUGCUTPCCAMERA_s *cam = &scene->cameras.cameras[camera];
     if (sampled_matrix(cam, time, out)) return;
     if (cam->transform) {

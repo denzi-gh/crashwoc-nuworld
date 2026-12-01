@@ -2,5 +2,5 @@
 ;; frame, its rings in a loop). From the opening's opening.txt ("scene station ... loop").
 fpsec   30
 looping
+render_group    173         ;; the station beside the title: its debris group, as the opening loaded it
 scene   main    levels\b\intro\spacer.gsc
-engine_angles           ;; made from the disc's .cut: its rotations in the old engine's angle steps, as it showed them

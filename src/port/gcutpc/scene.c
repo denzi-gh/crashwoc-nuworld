@@ -159,13 +159,6 @@ void NuGCutPCSceneFree(NUGCUTPCSCENE_s *scene)
     }
 }
 
-void NuGCutPCSceneAngleTable(NUGCUTPCSCENE_s *scene, const float *table)
-{
-    if (scene) {
-        scene->angle_table = table;
-    }
-}
-
 const char *NuGCutPCSceneName(const NUGCUTPCSCENE_s *scene)
 {
     return scene->name;

@@ -8,57 +8,24 @@
 
 #include "data/image.h"
 #include "gfx/packet.h"
+#include "gfx/interp.h"
 #include "gfx/vif.h"
 #include "gamelib/terrain.h"
+#include "nu3d/nuanim.h"
 #include "nu3d/nugscn.h"
 #include "nu3d/numtl.h"
 #include "nu3d/nutex.h"
 #include "nucore/nufile.h"
+#include "numath/numtx.h"
+#include "numath/nuvec.h"
 #include "port/game.h"
 #include "port/nugscn.h"
+#include "port/objpc.h"
+#include "port/objpc_retail.h"
 #include "shim/shim.h"
+#include "vfs/canon.h"
 #include "vfs/manifest.h"
 #include "vfs/vfs.h"
-
-/* As in decomp/src/gamelib/edobj.c, which has no header; no pointers, so the host layout is retail's. */
-struct edobject_s {
-    int instance;
-    float anim_speed;
-    int oscillate;
-    int repeating;
-    float anim_pause;
-    int num_waypoints;
-    int total_time;
-    int num_particles;
-    int num_sounds;
-    int anim_start_offset;
-    int platinst;
-    struct nuvec_s waypoints[8];
-    float waypoint_speed[8];
-    struct nuvec_s waypoint_rot[8];
-    int waypoint_time[8];
-    int switch_type;
-    int switch_id;
-    float switch_var;
-    float switch_delay;
-    char particle_name[8][16];
-    int particle_type[8];
-    int particle_rate[8];
-    int particle_switch[8];
-    struct nuvec_s particle_pos[8];
-    short particle_rotz[8];
-    short particle_roty[8];
-    float prev_time;
-    char sound_name[8][16];
-    int sound_id[8];
-    int sound_type[8];
-    float sound_timing[8];
-    struct nuvec_s sound_pos[8];
-    float bouncy_player_grav;
-    float bouncy_tension;
-    float bouncy_damping;
-};
-_Static_assert(sizeof(struct edobject_s) * 64 == 0xFB00, "retail ObjectPath");
 
 struct edobjinstance_s {
     struct numtx_s mtx;
@@ -134,6 +101,8 @@ _Static_assert(sizeof(struct edppptl_s) * 256 == 0x4C00, "retail edpp_ptls");
 
 extern struct edobject_s ObjectPath[64];
 extern struct edobjinstance_s ObjectInstance[64];
+extern struct nuanimdata_s *ObjectAnim[64];
+void NuTrigInit(void);
 void NuRndrInitWorld(void);
 void buildBitCountTable(void);
 void edobjRegisterBaseScene(struct nugscn_s *scene);
@@ -185,6 +154,31 @@ typedef struct Mode {
 
 static NwVfs retail_vfs;
 static Census census;
+static const char *obj_reference;
+static const char *obj_overlay;
+static TerrainSetType *level_terrain;
+static unsigned obj_platform_checks, obj_rider_checks;
+static unsigned obj_controls[10], obj_configured;
+static int obj_refresh, obj_refresh_tick;
+static uint64_t obj_event_hash;
+static unsigned obj_events[2];
+
+static void obj_hash(uint64_t *hash, const void *bytes, size_t size)
+{
+    const uint8_t *p = bytes;
+    for (size_t i = 0; i < size; i++) {
+        *hash = (*hash ^ p[i]) * UINT64_C(1099511628211);
+    }
+}
+
+static bool trace_obj_event(int object, bool sound, int resource, int count, const struct nuvec_s *position)
+{
+    int data[] = { obj_refresh_tick, object, sound, resource, count };
+    obj_hash(&obj_event_hash, data, sizeof(data));
+    obj_hash(&obj_event_hash, position, sizeof(*position));
+    obj_events[sound]++;
+    return false; /* The scheduler ran; the headless test owns the synthetic resources. */
+}
 
 static void drain_gpu(void)
 {
@@ -238,6 +232,174 @@ static bool finite_mtx(const struct numtx_s *m)
     return true;
 }
 
+static struct numtx_s obj_retail_pose(int index, struct nuanimdata_s *animation, float time)
+{
+    struct nuanimtime_s atime;
+    struct numtx_s pose;
+    NuAnimDataCalcTime(animation, time, &atime);
+    NuAnimCurveSetApplyToMatrix(animation->chunks[atime.chunk]->animcurvesets[0], &atime, &pose);
+    NuMtxTranslate(&pose, &ObjectPath[index].waypoints[0]);
+    return pose;
+}
+
+static void obj_pose_reference(const char *file, int index, struct nuanimdata_s *animation, float time)
+{
+    struct numtx_s pose = obj_retail_pose(index, animation, time);
+    float elements[16];
+    memcpy(elements, &pose, sizeof(elements));
+    printf("OBJPOSE %s %d", file, index + 1);
+    for (unsigned i = 0; i < SDL_arraysize(elements); i++) {
+        printf(" %.9g", elements[i]);
+    }
+    putchar('\n');
+}
+
+static bool obj_rider_start(TerrainSetType *terrain, int platform, struct numtx_s *pose,
+                            struct nuvec_s *pos, u8 *flags)
+{
+    const TerrainSituType *situ = &terrain->terr[terrain->platdata[platform].terrno];
+    if (!situ->model) {
+        return false;
+    }
+    for (const TerrainGroupType *group = (const TerrainGroupType *)situ->model; group->start >= 0;
+         group = (const TerrainGroupType *)((const tertype *)(group + 1) + group->count)) {
+        const tertype *polygons = (const tertype *)(group + 1);
+        for (int i = 0; i < group->count; i++) {
+            const tertype *poly = &polygons[i];
+            if (poly->norm[0].y < 0.9f) {
+                continue;
+            }
+            struct nuvec_s local = {
+                (poly->pnts[0].x + poly->pnts[1].x + poly->pnts[2].x) / 3,
+                (poly->pnts[0].y + poly->pnts[1].y + poly->pnts[2].y) / 3,
+                (poly->pnts[0].z + poly->pnts[1].z + poly->pnts[2].z) / 3,
+            };
+            NuVecMtxTransform(pos, &local, pose);
+            pos->y += 0.2f;
+            struct nuvec_s velocity = { 0, -0.3f, 0 };
+            SDL_memset(flags, 0, 8);
+            for (int j = 0; j < 4; j++) {
+                if (terrain->TrackInfo[j].ptrid == flags) {
+                    terrain->TrackInfo[j].ptrid = NULL;
+                }
+            }
+            NewTerrainScaleY(pos, &velocity, flags, 0, 0.001f, 0.05f, 1.0f);
+            for (int j = 0; j < 4; j++) {
+                if (terrain->TrackInfo[j].ptrid == flags && terrain->TrackInfo[j].platid == platform &&
+                    (terrain->TrackInfo[j].platinf & 1)) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+static void obj_check_platform(const char *file, int index)
+{
+    struct nuanimdata_s *animation = ObjectAnim[index];
+    float position = 0, rotation = 0;
+    int half_frames = (int)((animation->time - 1.0f) * 2.0f) + 1;
+    for (int i = 0; i < half_frames + 2; i++) {
+        float time = i < half_frames ? 1.0f + i * 0.5f :
+                     animation->time - (i == half_frames ? 0.01f : 0.005f);
+        struct numtx_s retail = obj_retail_pose(index, animation, time), pc;
+        if (!nw_objpc_pose(index, time, &pc)) {
+            CHECK(!"OBP did not sample the bound record");
+            return;
+        }
+        float a[16], b[16];
+        memcpy(a, &retail, sizeof(a));
+        memcpy(b, &pc, sizeof(b));
+        for (int i = 0; i < 12; i++) {
+            rotation = fmaxf(rotation, fabsf(a[i] - b[i]));
+        }
+        for (int i = 12; i < 15; i++) {
+            position = fmaxf(position, fabsf(a[i] - b[i]));
+        }
+    }
+    CHECK(position < 0.0005f && rotation < 0.0003f);
+
+    int platform = ObjectPath[index].platinst;
+    struct numtx_s *previous = NULL, *current = NULL;
+    TerrainPlatGetMtx(platform, &previous, &current);
+    CHECK(current == &ObjectInstance[index].anim->mtx);
+    if (!previous || !current) {
+        return;
+    }
+    TerrainPlatformOldUpdate();
+    TerrainPlatformNewUpdate();
+    struct nuvec_s rider;
+    u8 flags[8] = {0};
+    bool attached = obj_rider_start(level_terrain, platform, current, &rider, flags);
+    struct numtx_s start = *current;
+    bool moved = false, carried = false;
+    uint64_t simulation = UINT64_C(14695981039346656037);
+    int draws = 0, hz = retail_vfs.canon ? 60 : 50;
+    if (obj_refresh) {
+        /* Reserve a periodic sound and a particle slot in the isolated scheduler fixture. */
+        struct edobject_s *object = &ObjectPath[index];
+        object->num_particles = 1;
+        object->particle_type[0] = 0;
+        object->particle_rate[0] = -3;
+        object->particle_switch[0] = 0;
+        object->particle_pos[0] = (struct nuvec_s){0};
+        object->num_sounds = 1;
+        object->sound_id[0] = 0;
+        object->sound_type[0] = 1;
+        object->sound_timing[0] = 4;
+        object->sound_pos[0] = (struct nuvec_s){0};
+        SDL_zeroa(obj_events);
+        obj_event_hash = simulation;
+        nw_objpc_effect_observer(trace_obj_event);
+    }
+    for (int tick = 0; tick < (obj_refresh ? 120 : 60) && (obj_refresh || !(moved && carried)); tick++) {
+        obj_refresh_tick = tick;
+        TerrainPlatformOldUpdate();
+        edobjUpdateObjects(1.0f);
+        TerrainPlatformNewUpdate();
+        moved |= SDL_memcmp(current, &start, sizeof(start)) != 0;
+        if (attached) {
+            struct nuvec_s before = rider, local, expected;
+            NuVecInvMtxTransform(&local, &before, previous);
+            NuVecMtxTransform(&expected, &local, current);
+            struct nuvec_s velocity = { 0, -0.001f, 0 };
+            NewTerrainScaleY(&rider, &velocity, flags, 0, 0.001f, 0.05f, 1.0f);
+            float delta = fabsf(expected.x - before.x) + fabsf(expected.y - before.y) +
+                          fabsf(expected.z - before.z);
+            float error = fabsf(rider.x - expected.x) + fabsf(rider.y - expected.y) + fabsf(rider.z - expected.z);
+            carried |= delta > 0.005f && error < 0.002f;
+        }
+        if (obj_refresh) {
+            obj_hash(&simulation, current, sizeof(*current));
+            if (attached) {
+                obj_hash(&simulation, &rider, sizeof(rider));
+                obj_hash(&simulation, flags, sizeof(flags));
+            }
+            while ((draws + 1) * hz <= (tick + 1) * obj_refresh) {
+                float a[16], b[16], draw[16];
+                SDL_memcpy(a, previous, sizeof(a));
+                SDL_memcpy(b, current, sizeof(b));
+                float alpha = (float)((draws + 1) * hz - tick * obj_refresh) / obj_refresh;
+                nw_interp_mtx(draw, a, b, alpha);
+                CHECK(isfinite(draw[12]) && isfinite(draw[13]) && isfinite(draw[14]));
+                draws++;
+            }
+        }
+    }
+    if (obj_refresh) {
+        nw_objpc_effect_observer(NULL);
+        CHECK(obj_events[0] > 0 && obj_events[1] > 0);
+        printf("OBJREFRESH %s ticks=120 draw=%d sim=%016llx effects=%016llx particles=%u sounds=%u\n",
+               file, draws, (unsigned long long)simulation, (unsigned long long)obj_event_hash,
+               obj_events[0], obj_events[1]);
+    }
+    obj_platform_checks += moved;
+    obj_rider_checks += moved && carried;
+    printf("OBJPLATFORM %s record=%d shared=%d moved=%d contact=%d carried=%d pos=%.9g rot=%.9g\n",
+           file, index + 1, current == &ObjectInstance[index].anim->mtx, moved, attached, carried, position, rotation);
+}
+
 static bool edobj_level(char *file, struct nugscn_s *sc, int count, unsigned n[4], unsigned *nonfinite)
 {
     edobjRegisterBaseScene(sc);
@@ -246,12 +408,30 @@ static bool edobj_level(char *file, struct nugscn_s *sc, int count, unsigned n[4
         return false;
     }
     for (int i = 0; i < count && i < 64; i++) {
+        if (nw_objpc_configured(i)) {
+            obj_configured++;
+            if (ObjectPath[i].switch_type >= 0 && ObjectPath[i].switch_type < 10) {
+                obj_controls[ObjectPath[i].switch_type]++;
+            }
+        }
         n[0] += ObjectPath[i].instance != -1;
         n[1] += ObjectPath[i].num_waypoints;
         n[2] += ObjectPath[i].num_particles;
         n[3] += ObjectPath[i].num_sounds;
+        if (obj_reference && ObjectPath[i].instance != -1 && ObjectInstance[i].anim && ObjectAnim[i]) {
+            struct nuanimdata_s *animation = ObjectAnim[i];
+            for (float time = 1.0f; time <= animation->time; time += 0.5f) {
+                obj_pose_reference(file, i, animation, time);
+            }
+            obj_pose_reference(file, i, animation, animation->time - 0.01f);
+            obj_pose_reference(file, i, animation, animation->time - 0.005f);
+        }
     }
     edobjUpdateObjects(0.0f);
+    int bound = nw_objpc_record();
+    if (obj_overlay && bound >= 0) {
+        obj_check_platform(file, bound);
+    }
     for (int i = 0; i < 64; i++) {
         *nonfinite += ObjectInstance[i].id != -1 && !finite_mtx(&ObjectInstance[i].mtx);
     }
@@ -344,16 +524,74 @@ static const Mode modes[] = {
     { "edptl", ".PTL", "types", { "effects", "placed", "resolved", "started" }, edptl_level, false },
 };
 static const Mode *mode;
+static bool native_fixture;
+
+/* Fixture IDs address a scene whose physical instance indices run backwards. */
+static void check_native_fixture(void)
+{
+    enum { count = 65 };
+    struct nuinstance_s instance[count] = {0};
+    struct nuspecial_s special[count] = {0};
+    char name[count][24];
+    struct nugscn_s scene = {
+        .instances = instance, .numinstance = count, .specials = special, .numspecial = count,
+    };
+    TerrainSituType surface = { .type = -1 };
+    TerrainSetType *terrain = SDL_calloc(1, sizeof(*terrain));
+    CHECK(terrain != NULL);
+    if (!terrain) {
+        return;
+    }
+    for (int i = 0; i < count; i++) {
+        NuMtxSetIdentity(&instance[i].mtx);
+        SDL_snprintf(name[i], sizeof(name[i]), "native_fixture_%d", i);
+        special[i].name = name[i];
+        special[i].instance = &instance[count - 1 - i];
+    }
+    terrain->platdata[0].instance = 0;
+    terrain->terr = &surface;
+    terrain->platdata[0].curmtx = &instance[0].mtx;
+    TerrainSetCur(terrain);
+    char level[] = "LEVELS/A/CASTLE_C/CASTLE_C.OBJ";
+    NwVfsFile *legacy = nw_vfs_open(&retail_vfs, level, NW_VFS_READ);
+    CHECK(legacy && nw_vfs_size(legacy) == 0);
+    if (legacy) {
+        nw_vfs_close(legacy);
+    }
+    CHECK(nw_objpc_load_native(level, &scene));
+    CHECK(nw_objpc_configured(64) && !nw_objpc_configured(65));
+    nw_objpc_native_update(1);
+    CHECK(instance[0].mtx._30 == 0);
+    nw_objpc_native_contact(0);
+    for (int i = 0; i < 150; i++) {
+        nw_objpc_native_update(1);
+    }
+    CHECK(fabsf(instance[0].mtx._30 - 6) < 0.0001f && instance[64].mtx._30 == 0);
+    CHECK(terrain->platdata[0].curmtx == &instance[0].mtx);
+    CHECK(surface.type == 1 && instance[0].flags.visible);
+    nw_objpc_native_reset();
+    CHECK(!nw_objpc_configured(64));
+    TerrainSetCur(NULL);
+    SDL_free(terrain);
+}
 
 static int retail_main(int argc, char **argv)
 {
     (void)argc, (void)argv;
+    if (native_fixture) {
+        NuFileInitEx(1, 1);
+        check_native_fixture();
+        return 0;
+    }
     size_t size = 0x2400000; /* the scene viewer's buffer */
     char *buffer = SDL_malloc(size);
     NuFileInitEx(1, 1);
     NuTexInit();
     NuMtlInit();
     buildBitCountTable();
+    if (obj_reference || obj_overlay) {
+        NuTrigInit();
+    }
     if (!mode->scene) {
         DebrisSetup();
         ParticleReset();
@@ -386,7 +624,7 @@ static int retail_main(int argc, char **argv)
         TerrainSetCur(buf);
         short *store = (short *)buf;
         if (sc) {
-            terraininit(0, &store, (short *)(buffer + size), 0, ter, sc, 0);
+            level_terrain = (TerrainSetType *)terraininit(0, &store, (short *)(buffer + size), 0, ter, sc, 0);
         }
         int version, count;
         unsigned c[4] = { 0, 0, 0, 0 }, nonfinite = 0;
@@ -438,6 +676,33 @@ int main(int argc, char *argv[])
         return 1;
     }
     nw_shim_file_init(&retail_vfs);
+    if (mode->level == edobj_level) {
+        obj_reference = getenv("NUWORLD_OBJ_REFERENCE");
+        obj_overlay = getenv("NUWORLD_OBJPC_TEST_OVERLAY");
+        native_fixture = getenv("NUWORLD_OBJPC_TEST_NATIVE") != NULL;
+        const char *refresh = getenv("NUWORLD_OBJPC_TEST_REFRESH");
+        if (refresh) {
+            obj_refresh = atoi(refresh);
+            if (!obj_overlay || (obj_refresh != 60 && obj_refresh != 144)) {
+                fprintf(stderr, "OBJ refresh test requires an overlay and 60 or 144 Hz\n");
+                SDL_free(elf);
+                return 2;
+            }
+        }
+        if (obj_overlay && !nw_vfs_overlay(&retail_vfs, obj_overlay, NULL, NULL)) {
+            fprintf(stderr, "OBJ test overlay: %s\n", SDL_GetError());
+            SDL_free(elf);
+            return 1;
+        }
+        if (obj_reference && strcmp(obj_reference, "late") == 0) {
+            retail_vfs.manifest = &nw_disc_manifest;
+            retail_vfs.canon = &nw_canon_table;
+        } else if (obj_reference && strcmp(obj_reference, "1.03") != 0) {
+            fprintf(stderr, "NUWORLD_OBJ_REFERENCE must be 1.03 or late\n");
+            SDL_free(elf);
+            return 2;
+        }
+    }
     nw_newlib_init();
     bool loaded = nw_image_load(&nw_image_tables, elf, size, &stats, err, sizeof(err));
     SDL_free(elf);
@@ -445,7 +710,7 @@ int main(int argc, char *argv[])
         fprintf(stderr, "data image: %s\n", err);
         return 1;
     }
-    CHECK(nw_game_init(NW_CLOCK_REALTIME, 50));
+    CHECK(nw_game_init(NW_CLOCK_REALTIME, retail_vfs.canon ? 60 : 50));
     CHECK(nw_game_start(retail_main, 0, NULL));
     NwGameState state;
     while ((state = nw_game_state()) == NW_GAME_RUNNING) {
@@ -453,6 +718,13 @@ int main(int argc, char *argv[])
     }
     if (state == NW_GAME_FATAL) {
         fprintf(stderr, "retail: %s\n", nw_game_error());
+    }
+    if (native_fixture) {
+        CHECK(state == NW_GAME_RETURNED);
+        if (!failures) {
+            puts("OBJ native fixture: 65 persistent bindings, reordered scene, contact 0, long path and shared terrain pose");
+        }
+        return failures ? 1 : 0;
     }
     printf("TOTAL files=%u %s=%u %s=%u %s=%u %s=%u %s=%u nonfinite=%u versions", census.files, mode->count,
            census.entries, mode->labels[0], census.n[0], mode->labels[1], census.n[1], mode->labels[2], census.n[2],
@@ -464,8 +736,13 @@ int main(int argc, char *argv[])
     }
     printf("\n");
     CHECK(state == NW_GAME_RETURNED && census.bad == 0 && census.nonfinite == 0);
+    if (obj_overlay) {
+        printf("OBJCONTROLS records=%u automatic=%u contact=%u contact_once=%u contact_loop=%u\n",
+               obj_configured, obj_controls[0], obj_controls[7], obj_controls[8], obj_controls[9]);
+        CHECK(obj_configured == census.n[0] && obj_platform_checks > 0 && obj_rider_checks > 0);
+    }
     const unsigned *v = census.versions, *c = census.n;
-    if (mode->level == edobj_level) {
+    if (mode->level == edobj_level && !retail_vfs.canon) {
         /* SNOW.OBJ names 6 specials SNOW.GSC does not have. */
         CHECK(census.files == 18 && census.entries == 373 && c[0] == 367 && c[1] == 1020 && c[2] == 80 && c[3] == 76);
         CHECK(v[11] == 3 && v[12] == 4 && v[13] == 11);

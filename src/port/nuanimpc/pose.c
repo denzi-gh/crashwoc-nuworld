@@ -48,10 +48,7 @@ void NuAnimPCJointBlend(const NUANIMPCJOINT_s *a, const NUANIMPCJOINT_s *b, floa
 /* The rows of the rotation for rx ry rz (radians), as docs/csp-spec.md writes them. */
 static void rotation(const float *r, float m[3][3])
 {
-    float sx, cx, sy, cy, sz, cz;
-    NuAnimPCSinCos(r[0], &sx, &cx);
-    NuAnimPCSinCos(r[1], &sy, &cy);
-    NuAnimPCSinCos(r[2], &sz, &cz);
+    float sx = sinf(r[0]), cx = cosf(r[0]), sy = sinf(r[1]), cy = cosf(r[1]), sz = sinf(r[2]), cz = cosf(r[2]);
     m[0][0] = cy * cz;                m[0][1] = cy * sz;                m[0][2] = -sy;
     m[1][0] = sx * sy * cz - cx * sz; m[1][1] = sx * sy * sz + cx * cz; m[1][2] = sx * cy;
     m[2][0] = cx * sy * cz + sx * sz; m[2][1] = cx * sy * sz - sx * cz; m[2][2] = cx * cy;

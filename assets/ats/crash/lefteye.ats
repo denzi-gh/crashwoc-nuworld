@@ -1,0 +1,46 @@
+;;
+;; Script ATS V2
+;; An eye
+;; Crash's left eye: it blinks now and then, stays shut while the player is dead and, while the
+;; player is an angel, blinks the angel's way.
+;; The two eyes of a face have the same seeds, so they blink together.
+;; A later track covers an earlier one: the blink is the plain state.
+;; In place of the original script LeftEye (ats\crash\lefteye.ats), which the right eye drove.
+;;
+
+ats 2 LeftEye
+
+time        frames 60
+
+sequence blink {
+	image       2 2
+	image       3 3 to 9
+	image       2 2
+	image       1 2
+	rest        0
+	period      108
+	jitter      5/6 7
+}
+
+sequence angel {
+	image       4 4 to 10
+	rest        0
+	period      72
+	jitter      5/6 9
+	while       game.signal.1
+}
+
+sequence open {
+	image       2 2
+	image       1 2
+	before      restore
+	finish      restore
+	on          game.signal.5
+	unless      game.signal.5
+}
+
+sequence dead {
+	image       2 2
+	image       3 1
+	while       game.signal.5
+}

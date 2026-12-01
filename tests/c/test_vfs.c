@@ -691,8 +691,11 @@ static void test_overlay(void)
     /* The port's looks beside a model the disc has (A.GSC), and beside one it has not. */
     CHECK(SDL_CreateDirectory(AT("entry/levels")) && SDL_SaveFile(AT("entry/levels/a.looks"), "looks 1", 7));
     CHECK(SDL_SaveFile(AT("entry/levels/a.amt"), "; amt", 5));
+    CHECK(SDL_SaveFile(AT("entry/levels/a.obt"), "obj 1", 5) &&
+          SDL_SaveFile(AT("entry/levels/a.obp"), "OBJP", 4) &&
+          SDL_SaveFile(AT("entry/levels/a.gsp"), "GSCP", 4));
     CHECK(SDL_CreateDirectory(AT("oldamt/levels")) &&
-          SDL_SaveFile(AT("oldamt/levels/a.anm.txt"), "; retired", 9));
+          SDL_SaveFile(AT("oldamt/levels/a.amt.txt"), "; invalid", 9));
     CHECK(SDL_CreateDirectory(AT("badamt/levels")) && SDL_SaveFile(AT("badamt/levels/b.amt"), "; amt", 5));
     CHECK(SDL_CreateDirectory(AT("nolooks/levels")) && SDL_SaveFile(AT("nolooks/levels/b.looks"), "looks 1", 7));
     CHECK(SDL_SaveFile(AT("bad/test.dat/arc/nope.bin"), "x", 1) && SDL_SaveFile(AT("extra/NEW.GSC"), "x", 1));
@@ -719,6 +722,9 @@ static void test_overlay(void)
     nw_vfs_close(f);
     f = nw_vfs_open(&vfs, "LEVELS/A.AMT", NW_VFS_READ);
     CHECK(f && nw_vfs_read(f, buf, sizeof(buf)) == 5 && memcmp(buf, "; amt", 5) == 0);
+    nw_vfs_close(f);
+    f = nw_vfs_open(&vfs, "LEVELS/A.OBP", NW_VFS_READ);
+    CHECK(f && nw_vfs_read(f, buf, sizeof(buf)) == 4 && memcmp(buf, "OBJP", 4) == 0);
     nw_vfs_close(f);
     CHECK_FAILS(nw_vfs_overlay(&vfs, AT("oldamt"), NULL, NULL), "not on the disc");
     CHECK_FAILS(nw_vfs_overlay(&vfs, AT("badamt"), NULL, NULL), "not on the disc");

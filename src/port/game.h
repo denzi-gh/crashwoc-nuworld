@@ -31,6 +31,7 @@ NwGameState nw_game_state(void);
 uint64_t nw_game_edges(void);
 /* Edges plus the fraction of a period since the last one (nw_clock_time). */
 double nw_game_edge_time(void);
+double nw_game_tick_seconds(void);
 /* Edges at the clock's rate plus what the running EE thread spent since the last one. */
 uint64_t nw_game_us(void);
 /* Stepped, it emits the edges it passes so IOP-only loops go on; in real time it stops short of the next edge. */

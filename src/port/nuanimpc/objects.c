@@ -3,6 +3,8 @@
    crashWoCEditor/anm_txt.py's VOCABULARY. */
 #include "port/nuanimpc/nuanimpc_objects.h"
 #include "port/nucorepc/nucorepc_txt.h"
+#include <math.h>
+#include <string.h>
 
 #define OBJECT(target) ((NUANIMPCOBJECT_s *)(target))
 #define PARTICLE(target) ((NUANIMPCPARTICLE_s *)(target))
@@ -123,6 +125,7 @@ static void *open_object(NUCOREPCTXT_s *txt, void *t)
     NUANIMPCOBJECT_s *object = NUCOREPC_PUSH(txt, objects->objects, objects->count);
     if (object) {
         object->switch_number = NUANIMPC_NO_SWITCH;
+        object->speed = 1;
     }
     return object;
 }
@@ -151,31 +154,159 @@ static const NUCOREPCVOCABULARY_s object_vocabulary = VOCABULARY(object_words);
 static const NUCOREPCWORD_s file_words[] = { BLOCK(object, object_vocabulary) };
 static const NUCOREPCVOCABULARY_s file_vocabulary = VOCABULARY(file_words);
 
+#define OBJ_VALUE(word, field, reader) \
+    static bool word_##word(NUCOREPCTXT_s *txt, void *target) { return reader(txt, &OBJECT(target)->field); }
+OBJ_VALUE(scene, scene, NuCorePCTxtString)
+OBJ_VALUE(instance, instance, NuCorePCTxtString)
+OBJ_VALUE(collision, collision, NuCorePCTxtString)
+OBJ_VALUE(legacy_record, legacy_record, NuCorePCTxtInt)
+OBJ_VALUE(speed, speed, NuCorePCTxtFloat)
+OBJ_VALUE(start_offset, start_offset, NuCorePCTxtFloat)
+OBJ_VALUE(pause, pause, NuCorePCTxtFloat)
+OBJ_VALUE(contact_hold, contact_hold, NuCorePCTxtFloat)
+OBJ_VALUE(initial_contact_hold, initial_contact_hold, NuCorePCTxtFloat)
+#undef OBJ_VALUE
+
+static bool word_obj(NUCOREPCTXT_s *txt, void *target)
+{
+    return NuCorePCTxtInt(txt, &((NUANIMPCOBJECTS_s *)target)->version);
+}
+
+static bool word_source_hz(NUCOREPCTXT_s *txt, void *target)
+{
+    return NuCorePCTxtInt(txt, &((NUANIMPCOBJECTS_s *)target)->source_hz);
+}
+
+static bool word_origin(NUCOREPCTXT_s *txt, void *target)
+{
+    OBJECT(target)->has_origin = true;
+    return read_vector(txt, OBJECT(target)->origin);
+}
+
+static bool word_motion(NUCOREPCTXT_s *txt, void *target)
+{
+    NUANIMPCOBJECT_s *object = target;
+    object->has_motion = true;
+    if (NuCorePCTxtOption(txt, "static")) {
+        return true;
+    }
+    return (NuCorePCTxtOption(txt, "path") && NuCorePCTxtString(txt, &object->path)) ||
+           NuCorePCTxtFail(txt, "expected motion static or motion path ID");
+}
+
+static bool word_playback(NUCOREPCTXT_s *txt, void *target)
+{
+    NUANIMPCOBJECT_s *object = target;
+    object->oscillates = NuCorePCTxtOption(txt, "ping_pong");
+    object->repeats = NuCorePCTxtOption(txt, "loop");
+    return object->repeats || NuCorePCTxtOption(txt, "once") || NuCorePCTxtFail(txt, "expected once or loop");
+}
+
+static bool word_direction(NUCOREPCTXT_s *txt, void *target)
+{
+    static const char *const values[] = { "forward", "both" };
+    return NuCorePCTxtChoice(txt, values, 2, &SOUND(target)->direction);
+}
+
+static bool word_clock(NUCOREPCTXT_s *txt, void *target)
+{
+    static const char *const values[] = { "path", "level" };
+    return NuCorePCTxtChoice(txt, values, 2, &SOUND(target)->clock);
+}
+
+static const NUCOREPCWORD_s obt_sound_words[] = {
+    WORD(name, sound_name), WORD(every, every), WORD(at, at), WORD(pos, sound_pos),
+    WORD(direction, direction), WORD(clock, clock),
+};
+static const NUCOREPCVOCABULARY_s obt_sound_vocabulary = VOCABULARY(obt_sound_words);
+static const NUCOREPCWORD_s obt_object_words[] = {
+    WORD(scene, scene), WORD(legacy_record, legacy_record), WORD(legacy_special, name),
+    WORD(instance, instance), WORD(collision, collision),
+    WORD(origin, origin), WORD(motion, motion), WORD(trigger, trigger), WORD(playback, playback),
+    WORD(speed, speed), WORD(start_offset, start_offset), WORD(pause, pause), WORD(switch, switch),
+    WORD(distance, distance), WORD(delay, delay), WORD(contact_hold, contact_hold),
+    WORD(initial_contact_hold, initial_contact_hold), WORD(bounce, bounce),
+    BLOCK(particle, particle_vocabulary), BLOCK(sound, obt_sound_vocabulary),
+};
+static const NUCOREPCVOCABULARY_s obt_object_vocabulary = VOCABULARY(obt_object_words);
+static const NUCOREPCWORD_s obt_words[] = {
+    WORD(obj, obj), WORD(source_hz, source_hz), BLOCK(object, obt_object_vocabulary),
+};
+static const NUCOREPCVOCABULARY_s obt_vocabulary = VOCABULARY(obt_words);
+
 /* What an object must have, checked when the whole file is read: the reason names the object, not a line. */
 static bool check_object(const NUANIMPCOBJECT_s *object, uint32_t number, const char *where, NUCOREPCERROR_s *error)
 {
-    if (!object->name) {
+    const char *name = object->instance ? object->instance : object->name;
+    if (!name) {
         return NuCorePCFail(error, "%s: object %u (no name): no name", where, number);
     }
     for (uint32_t i = 0; i < object->particle_count; i++) {
         if (!object->particles[i].name) {
-            return NuCorePCFail(error, "%s: object %u (%s): particle %u has no name", where, number, object->name, i + 1);
+            return NuCorePCFail(error, "%s: object %u (%s): particle %u has no name", where, number, name, i + 1);
         }
     }
     for (uint32_t i = 0; i < object->sound_count; i++) {
         const NUANIMPCSOUND_s *sound = &object->sounds[i];
         if (!sound->name) {
-            return NuCorePCFail(error, "%s: object %u (%s): sound %u has no name", where, number, object->name, i + 1);
+            return NuCorePCFail(error, "%s: object %u (%s): sound %u has no name", where, number, name, i + 1);
         }
         if (sound->has_every == sound->has_at) {
             return NuCorePCFail(error, "%s: object %u (%s): sound %u needs one of every and at", where, number,
-                                object->name, i + 1);
+                                name, i + 1);
         }
     }
     return true;
 }
 
-NUANIMPCOBJECTS_s *NuAnimPCObjectsRead(const char *text, size_t size, const char *where, NUCOREPCERROR_s *error)
+static bool finite_vector(const float v[3])
+{
+    return isfinite(v[0]) && isfinite(v[1]) && isfinite(v[2]);
+}
+
+static bool check_obt(const NUANIMPCOBJECT_s *object, uint32_t i, bool native)
+{
+    if (!object->scene || !object->scene[0] || !object->has_motion ||
+        !isfinite(object->speed) || object->speed <= 0 ||
+        !isfinite(object->start_offset) || !isfinite(object->pause) || object->pause < 0 ||
+        !isfinite(object->delay) || object->delay < 0 || !isfinite(object->distance) ||
+        !isfinite(object->contact_hold) || object->contact_hold < 0 ||
+        !isfinite(object->initial_contact_hold) || object->initial_contact_hold < 0 ||
+        object->switch_number < -1 || object->trigger == NUANIMPC_TRIGGER_NO_ANIM ||
+        !finite_vector(object->origin) || !finite_vector(object->bounce)) {
+        return false;
+    }
+    if (native) {
+        bool terrain = object->trigger >= NUANIMPC_TRIGGER_TERRAIN &&
+                       object->trigger <= NUANIMPC_TRIGGER_TERRAIN_LOOP;
+        if (!object->instance || !object->instance[0] || object->legacy_record || object->name ||
+            object->has_origin ||
+            (object->collision ? !object->collision[0] : terrain) ||
+            (object->path && !object->path[0])) {
+            return false;
+        }
+    } else if (strcmp(object->scene, "main") || object->legacy_record != (int32_t)i + 1 ||
+               !object->name || object->instance || object->collision) {
+        return false;
+    }
+    for (uint32_t j = 0; j < object->particle_count; j++) {
+        const NUANIMPCPARTICLE_s *p = &object->particles[j];
+        if (!finite_vector(p->pos) || !isfinite(p->rot_y) || !isfinite(p->rot_z) ||
+            (native && p->rate == INT32_MIN)) {
+            return false;
+        }
+    }
+    for (uint32_t j = 0; j < object->sound_count; j++) {
+        const NUANIMPCSOUND_s *s = &object->sounds[j];
+        if (!finite_vector(s->pos) || !isfinite(s->timing) || (s->repeats && s->timing <= 0)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static NUANIMPCOBJECTS_s *read_objects(const char *text, size_t size, const char *where,
+                                     NUCOREPCERROR_s *error, bool obt)
 {
     NUCOREPCERROR_s ignored;
     error = error ? error : &ignored;
@@ -190,15 +321,38 @@ NUANIMPCOBJECTS_s *NuAnimPCObjectsRead(const char *text, size_t size, const char
     }
     objects->arena = arena;
     NUCOREPCTXT_s txt = { .text = text, .size = size, .where = where, .arena = arena, .error = error };
-    bool ok = NuCorePCTxtRead(&txt, &file_vocabulary, objects);
+    bool ok = NuCorePCTxtRead(&txt, obt ? &obt_vocabulary : &file_vocabulary, objects);
+    if (ok && obt) {
+        if (objects->version == 2 && !objects->source_hz) {
+            objects->source_hz = 60;
+        }
+        if ((objects->version != 1 && objects->version != 2) ||
+            (objects->source_hz != 50 && objects->source_hz != 60)) {
+            ok = NuCorePCFail(error, "%s: expected obj 1 or 2 and a valid particle tick rate", where);
+        }
+    }
     for (uint32_t i = 0; ok && i < objects->count; i++) {
-        ok = check_object(&objects->objects[i], i + 1, where, error);
+        const NUANIMPCOBJECT_s *object = &objects->objects[i];
+        ok = check_object(object, i + 1, where, error);
+        if (ok && obt && !check_obt(object, i, objects->version == 2)) {
+            ok = NuCorePCFail(error, "%s: invalid OBT object %u", where, i + 1);
+        }
     }
     if (!ok) {
         NuCorePCArenaDestroy(arena);
         return NULL;
     }
     return objects;
+}
+
+NUANIMPCOBJECTS_s *NuAnimPCObjectsRead(const char *text, size_t size, const char *where, NUCOREPCERROR_s *error)
+{
+    return read_objects(text, size, where, error, false);
+}
+
+NUANIMPCOBJECTS_s *NuAnimPCObjectsReadOBT(const char *text, size_t size, const char *where, NUCOREPCERROR_s *error)
+{
+    return read_objects(text, size, where, error, true);
 }
 
 void NuAnimPCObjectsFree(NUANIMPCOBJECTS_s *objects)

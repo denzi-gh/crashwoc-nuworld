@@ -1,0 +1,85 @@
+--- a/src/gamelib/edobj.c
++++ b/src/gamelib/edobj.c
+@@ -177,6 +177,14 @@
+ extern struct edobjinstance_s ObjectInstance[64];
+ extern struct nuinstanim_s ObjectInstAnim[64];
+ extern struct edobject_s ObjectPath[64];
++extern _Bool nw_objpc_begin(const char *obj);
++extern void nw_objpc_reset(void);
++extern void nw_objpc_apply(int record, const char *name, struct edobject_s *retail);
++extern void nw_objpc_note_platform(int record);
++extern float nw_objpc_contact_hold(int record);
++extern _Bool nw_objpc_pose(int record, float frame, struct numtx_s *pose);
++extern _Bool nw_objpc_dispatch_effect(int object, _Bool sound, int resource, int count, const struct nuvec_s *position);
++
+ extern struct numtx_s edobj_cursor_matrix;
+ extern struct nuvec_s edobj_cam_pos;
+ extern struct nuvec_s edobj_snap_vec;
+@@ -449,7 +457,7 @@
+                 break;
+             case 7:
+                 if (ObjectPath[i].platinst == platinst) {
+-                    ObjectPath[i].switch_var = 10.0f;
++                    ObjectPath[i].switch_var = nw_objpc_contact_hold(i);
+                 }
+                 if (ObjectPath[i].switch_var > 0.0f) {
+                     ObjectPath[i].switch_var -= dt;
+@@ -518,6 +526,7 @@
+             if (anim->backwards) {
+                 t = (animdata->time + 1.0f) - t;
+             }
++            if (!nw_objpc_pose(i, t, &anim->mtx))
+             {
+                 struct nuanimtime_s atime;
+                 struct numtx_s animmtx;
+@@ -559,12 +568,14 @@
+                     NuMtxRotateZ(&rotmtx, ObjectPath[i].particle_rotz[k]);
+                     NuMtxRotateY(&rotmtx, ObjectPath[i].particle_roty[k]);
+                     NuMtxMul(&emitmtx, &rotmtx, mtx);
+-                    if (ObjectPath[i].particle_rate[k] > 0) {
++                    if (ObjectPath[i].particle_rate[k] > 0 &&
++                        nw_objpc_dispatch_effect(i, 0, ObjectPath[i].particle_type[k], ObjectPath[i].particle_rate[k], &pos)) {
+                         AddVariableShotDebrisEffectMtx2(ObjectPath[i].particle_type[k], &pos,
+                                                         ObjectPath[i].particle_rate[k],
+                                                         &emitmtx, &numtx_identity);
+                     } else if (ObjectPath[i].particle_rate[k] < 0) {
+-                        if ((int)(localframecount + j) % abs(ObjectPath[i].particle_rate[k]) == 0) {
++                        if ((int)(localframecount + j) % abs(ObjectPath[i].particle_rate[k]) == 0 &&
++                            nw_objpc_dispatch_effect(i, 0, ObjectPath[i].particle_type[k], 1, &pos)) {
+                             AddVariableShotDebrisEffectMtx2(ObjectPath[i].particle_type[k],
+                                                             &pos, 1, &emitmtx,
+                                                             &numtx_identity);
+@@ -607,7 +618,9 @@
+                         mtx = &inst->mtx;
+                     }
+                     NuVecMtxTransform(&pos, &ObjectPath[i].sound_pos[j], mtx);
+-                    edbitsSoundPlay(&pos, sound);
++                    if (nw_objpc_dispatch_effect(i, 1, sound, 1, &pos)) {
++                        edbitsSoundPlay(&pos, sound);
++                    }
+                 }
+             } else if (ObjectPath[i].sound_name[j][0] != 0) {
+                 ObjectPath[i].sound_id[j] = edbitsLookupSoundFX(ObjectPath[i].sound_name[j]);
+@@ -2022,9 +2035,14 @@
+         }
+     }
+     EdFileClose();
++    nw_objpc_begin(file);
+     for (i = 0; i < numobjects; i++) {
+         if (ObjectPath[i].instance != -1) {
++            nw_objpc_apply(i, edobj_base_scene->specials[ObjectPath[i].instance].name, &ObjectPath[i]);
+             edobjConvertPathToAnim(i);
++            if (ObjectPath[i].platinst != -1 && ObjectPath[i].switch_type == 0) {
++                nw_objpc_note_platform(i);
++            }
+         }
+     }
+     edobjResetAnimsToZero();
+@@ -2794,6 +2812,7 @@
+     struct edobjinstance_s *oi;
+     int i;
+ 
++    nw_objpc_reset();
+     oi = ObjectInstance;
+     for (i = 0; i < 64; i++) {
+         ObjectPath[i].instance = -1;

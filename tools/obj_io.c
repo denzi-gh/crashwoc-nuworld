@@ -7,7 +7,7 @@
 #include <io.h>
 #endif
 
-#include "port/nuanimpc/nuanimpc.h"
+#include "port/nuanimpc/paths.h"
 #include "vfs/canon.h"
 #include "vfs/sha256.h"
 #include "vfs/vfs.h"
@@ -85,29 +85,13 @@ static bool source(const char *root, const char *revision)
     return ok && word(0);
 }
 
-typedef struct PathRecord {
-    const char *id;
-    uint32_t transform;
-} PathRecord;
-
-typedef struct MetaRecord {
-    float sample_hz;
-} MetaRecord;
-
-static const NUCOREPCFIELD_s path_fields[] = {
-    NUCOREPC_FIELD(PathRecord, id, NUCOREPC_STR, 1, 0),
-    NUCOREPC_FIELD(PathRecord, transform, NUCOREPC_REF, 1, 0),
-};
-static const NUCOREPCFIELD_s meta_fields[] = {
-    NUCOREPC_FIELD(MetaRecord, sample_hz, NUCOREPC_F32, 1, 0),
-};
-static const NUCOREPCRECORD_s path_record = NUCOREPC_RECORD("path", PathRecord, path_fields);
-static const NUCOREPCRECORD_s meta_record = NUCOREPC_RECORD("meta", MetaRecord, meta_fields);
-
-static bool pose(const NUANIMPCTRANSFORM_s *transform, float t)
+static bool pose(const NUANIMPCTRANSFORM_s *transform, const float origin[3], float t)
 {
     NUANIMPCMTX_s matrix;
     NuAnimPCTransformMatrix(transform, t, &matrix);
+    for (int i = 0; i < 3; i++) {
+        matrix.m[12 + i] += origin[i];
+    }
     for (size_t i = 0; i < 16; i++) {
         uint32_t bits;
         SDL_memcpy(&bits, &matrix.m[i], sizeof(bits));
@@ -120,41 +104,31 @@ static bool pose(const NUANIMPCTRANSFORM_s *transform, float t)
 
 static bool probe(const char *path)
 {
-    static const NUCOREPCFORMAT_s format = { "OBJP", "OBP", 1 };
-    NUCOREPCERROR_s error = { 0 };
-    NUCOREPCFILE_s file;
-    NUANIMPCSET_s set = { 0 };
-    NUCOREPCARENA_s *arena = NuCorePCArenaCreate();
+    NUCOREPCERROR_s error = {0};
+    NuAnimPCPaths parsed = {0};
     size_t size;
-    void *bytes = SDL_LoadFile(path, &size), *paths, *meta;
-    uint32_t count, meta_count;
-    bool ok = arena && bytes && NuCorePCFileOpen(&file, &format, bytes, size, arena, &error) &&
-              NuCorePCSchemaRead(&file, NuCorePCFileSection(&file, "SCHM")) &&
-              NuAnimPCCurvesLoad(&file, &set) && NuAnimPCTransformsLoad(&file, &set) &&
-              NuCorePCTableRead(&file, "META", &meta_record, &meta, &meta_count) &&
-              NuCorePCTableRead(&file, "PATH", &path_record, &paths, &count) &&
-              meta_count == 1 && isfinite(((const MetaRecord *)meta)->sample_hz) &&
-              ((const MetaRecord *)meta)->sample_hz > 0 && word(count);
-    for (uint32_t i = 0; ok && i < count; i++) {
-        const PathRecord *record = (const PathRecord *)paths + i;
-        const NUANIMPCTRANSFORM_s *transform;
-        ok = record->id && record->id[0] &&
-             NuAnimPCTransformRef(&file, &set, record->transform, NUANIMPC_RIGID, record->id, &transform);
-        if (!ok || !(transform->length >= 2.0f && transform->length <= 32.0f)) {
+    void *bytes = SDL_LoadFile(path, &size);
+    bool ok = bytes && NuAnimPCPathsRead(&parsed, bytes, size, &error) && word(parsed.count);
+    for (uint32_t i = 0; ok && i < parsed.count; i++) {
+        const NuAnimPCPath *path = &parsed.paths[i];
+        const NUANIMPCTRANSFORM_s *transform = &parsed.set.transforms[path->transform];
+        /* This probe uses the retail OBJ sample schedule, whose source has a single 32-frame block. */
+        if (!(transform->length >= 2.0f && transform->length <= 32.0f)) {
             ok = false;
             break;
         }
         uint32_t steps = (uint32_t)((transform->length - 1) * 2);
         ok = word(steps + 3);
         for (uint32_t step = 0; ok && step <= steps; step++) {
-            ok = pose(transform, 1.0f + step * 0.5f);
+            ok = pose(transform, path->origin, 1.0f + step * 0.5f);
         }
-        ok = ok && pose(transform, transform->length - 0.01f) && pose(transform, transform->length - 0.005f);
+        ok = ok && pose(transform, path->origin, transform->length - 0.01f) &&
+             pose(transform, path->origin, transform->length - 0.005f);
     }
     if (!ok) {
         fprintf(stderr, "%s: invalid OBP or sample output failed: %s\n", path, error.text);
     }
-    NuCorePCArenaDestroy(arena);
+    NuAnimPCPathsFree(&parsed);
     SDL_free(bytes);
     return ok;
 }

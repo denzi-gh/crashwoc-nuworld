@@ -4,15 +4,9 @@
 
        nuworld_csp_fidelity DATA CAST.TXT SHOT OUT [--step FRAMES] [--camera-only] [--all]
 
-   The CSP is played as its own TXT says (engine_angles), and a sample is written only where its curves do not
-   already give the CUT's very numbers; --all writes every one. --engine-angles plays it in the engine's angle
-   steps whatever its TXT says (for a TXT that does not have the word yet). --tolerance T leaves a skeleton to the
-   curves when all its numbers are within T of the CUT's (relative to each number, absolute below 1).
-
-   DATA      the game's data folder (the one holding disc/)
-   CAST.TXT  the TXT whose character lines name the models, as a disc path (levels\b\intro2\stationr.txt)
-   SHOT      the shot without extension, as a disc path (levels\b\intro2\surf): SHOT.csp and SHOT.cut
-   OUT       the samples, a text file
+   A sample is written only where the curves of the CSP do not already give the CUT's very numbers; --all writes
+   every one. --tolerance T leaves a skeleton to the curves when all its numbers are within T of the CUT's
+   (relative to each number, absolute below 1).
 
    No window, no sound: it reads the files and writes the text. */
 #include <stdio.h>
@@ -38,20 +32,19 @@ enum { CUT_HEAP = 32 << 20, MODEL_HEAP = 256 << 20, CAST = 32 };
 
 static int usage(void)
 {
-    fputs("nuworld_csp_fidelity DATA CAST.TXT SHOT OUT [--step FRAMES] [--camera-only] [--all] [--engine-angles]\n", stderr);
+    fputs("nuworld_csp_fidelity DATA CAST.TXT SHOT OUT [--step FRAMES] [--camera-only] [--all] [--tolerance T]\n", stderr);
     return 2;
 }
 
 int main(int argc, char **argv)
 {
     float step = 0.5f;
-    bool palettes = true, all = false, angles = false;
+    bool palettes = true, all = false;
     float tolerance = 0;
     if (argc < 5) return usage();
     for (int i = 5; i < argc; i++) {
         if (!strcmp(argv[i], "--camera-only")) palettes = false;
         else if (!strcmp(argv[i], "--all")) all = true;
-        else if (!strcmp(argv[i], "--engine-angles")) angles = true;
         else if (!strcmp(argv[i], "--tolerance") && i + 1 < argc) tolerance = (float)SDL_atof(argv[++i]);
         else if (!strcmp(argv[i], "--step") && i + 1 < argc) step = (float)SDL_atof(argv[++i]);
         else return usage();
@@ -95,7 +88,7 @@ int main(int argc, char **argv)
     SDL_IOStream *out = SDL_IOFromFile(argv[4], "w");
     if (!out) { fprintf(stderr, "%s: %s\n", argv[4], SDL_GetError()); return 1; }
     unsigned cameras = 0, objects = 0, poses = 0;
-    bool ok = nw_csp_fidelity(csp, reference, cast, step, palettes, all, angles, tolerance, out, &cameras, &objects, &poses);
+    bool ok = nw_csp_fidelity(csp, reference, cast, step, palettes, all, tolerance, out, &cameras, &objects, &poses);
     ok = SDL_CloseIO(out) && ok;
     if (!ok) { fprintf(stderr, "%s: %s\n", argv[3], SDL_GetError()); return 1; }
     printf("%s: %u camera samples, %u object samples, %u skeleton samples, every %g frames\n", argv[3], cameras,

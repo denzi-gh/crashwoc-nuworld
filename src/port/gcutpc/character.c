@@ -170,7 +170,6 @@ bool NuGCutPCCharacterBase(const NUGCUTPCSCENE_s *scene, uint32_t character, NUG
 
 bool NuGCutPCCharacterSample(const NUGCUTPCSCENE_s *scene, uint32_t character, float time, NUGCUTPCCHARPOSE_s *out)
 {
-    NuAnimPCAngleTable(scene->angle_table);
     if (character >= scene->character_count || !out) {
         return false;
     }
@@ -194,7 +193,6 @@ bool NuGCutPCCharacterSample(const NUGCUTPCSCENE_s *scene, uint32_t character, f
 bool NuGCutPCJointSample(const NUGCUTPCSCENE_s *scene, uint32_t character, uint32_t joint, float time,
                          NUGCUTPCJOINTPOSE_s *out)
 {
-    NuAnimPCAngleTable(scene->angle_table);
     if (character >= scene->character_count || joint >= scene->characters[character].joint_count || !out) {
         return false;
     }
@@ -310,7 +308,6 @@ bool NuGCutPCCharacterPalette(const NUGCUTPCSCENE_s *scene, uint32_t character, 
                               const NUGCUTPCBONE_s *bones, uint32_t count, uint64_t rig, NUGCUTPCMTX_s *palette,
                               float (*scale_scratch)[3])
 {
-    NuAnimPCAngleTable(scene->angle_table);
     if (character >= scene->character_count) {
         return false;
     }
