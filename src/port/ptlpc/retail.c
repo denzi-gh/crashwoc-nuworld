@@ -1,4 +1,4 @@
-/* PTL 16 in mode retail (docs/ptl-spec.md, paragraphs 8-9): the values of the game's particle tables, and the limits
+/* PTL 22 in mode retail (docs/formats/ptl.md): the values of the game's particle tables, and the limits
    of mode retail. Every scaled value is computed in double precision and rounded once, to the nearest float, so that
    a file written by tools/ptl_convert.py gives back the disc's floats bit for bit. */
 #include <fenv.h>
@@ -60,7 +60,7 @@ static int16_t binary_angle(double rad)
     return (int16_t)(uint16_t)((unsigned long)n & 0xFFFFu);
 }
 
-/* The material of the four words: retail's DebMat index (docs/ptl-spec.md, paragraph 5). */
+/* The material of the four words: retail's DebMat index (docs/formats/ptl.md). */
 static int material(const NwPtlPCEffect *e)
 {
     static const int8_t table[][5] = {

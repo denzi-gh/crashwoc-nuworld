@@ -1185,7 +1185,7 @@ static void nw_be_particles(const NwPacket *p, const NwCmd *c)
     glBindVertexArray(nw_be.ptl_vao);
     glBindBuffer(GL_ARRAY_BUFFER, nw_be.ptl_vbo);
     nw_vu_ptl_attribs((size_t)c->first * sizeof(NwPtl));
-    /* An effect read from a PTL 16 file: NuWorld's own path (gfx/pcptl.h); the legacy path draws the rest. */
+    /* An effect read from a PTL 22 file: NuWorld's own path (gfx/pcptl.h); the legacy path draws the rest. */
     if (nw_pcptl_draw(p, c, o.lv, o.sprite, &m, (NwGpuTex *)tex)) {
         return;
     }
@@ -1662,7 +1662,7 @@ static void nw_be_scenepc(const NwPacket *p, const NwCmd *c)
         }
     }
     NwVuMaterial m = nw_be_material(p, c, nw_scenepc_uvrow(c));
-    nw_scenepc_draw(p, c, &o, &m);
+    nw_scenepc_draw(p, c, &o, &m, nw_be.target && nw_be.target->addr == NW_SURF_BACK);
 }
 
 /* The sky's sun this frame: the sun card's draw, if the packet has one, which the sky draws in its place. */
@@ -1817,7 +1817,7 @@ static void nw_be_run(const NwPacket *p, NwBeSurf *back)
     nw_vu_alpha_writes(true);
     nw_pclit_alpha_writes(true);
     nw_scenepc_alpha_writes(true);
-    nw_scenepc_run_begin();
+    nw_scenepc_run_begin(nw_be.seconds);
     nw_pcptl_run_begin();
     glEnable(GL_DEPTH_TEST);
     glPolygonMode(GL_FRONT_AND_BACK, nw_be.wireframe ? GL_LINE : GL_FILL);

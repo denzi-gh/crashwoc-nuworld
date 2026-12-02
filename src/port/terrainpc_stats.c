@@ -1,7 +1,6 @@
 /* NUWORLD_TERPC_STATS=1: how the game's terrain gathers its candidates (road B's first step, docs/formats/ter.md):
-   calls and time of each gathering function, the most candidates one call gathered, and how many calls filled their
-   list (508 slots: the records past them are not tested). One log line per level when the next one loads, and at
-   exit. Without the variable the wrappers only pass the call on. */
+   calls and time of each gathering function, peak output, filled lists and actual rejected records and walls.
+   One log line per level when the next one loads, and at exit. Check mode also enables these counters. */
 #include <SDL3/SDL.h>
 #include <stdlib.h>
 
@@ -26,6 +25,7 @@ typedef struct StatsTerTempInfo {
     struct nuvec_s hitnorm, uhitnorm, tempvec[2];
     tertype rotter;
     tertype *hitdata[512];
+    tertype **listdata;
 } StatsTerTempInfo;
 
 extern StatsTerTempInfo *TerI;
@@ -40,7 +40,7 @@ static const char *const names[ST_FUNCTIONS] = { "ScanTerrain", "ScanTerrainHand
                                                  "NewScanRot", "NewCast", "NewScanHandelFull", "NewScanHandelSubset" };
 
 typedef struct Counter {
-    uint64_t calls, ticks, full, candidates;
+    uint64_t calls, ticks, full, candidates, clipped, dropped_records, dropped_walls;
     uint32_t most;
 } Counter;
 
@@ -49,12 +49,28 @@ static struct {
     Counter c[ST_FUNCTIONS];
     char level[64];
 } stats = { .on = -1 };
+static Counter *active;
+static bool clipped;
+
+int nw_terpc_scan_slot(int available, int wall)
+{
+    if (!available && active) {
+        clipped = true;
+        if (wall) {
+            active->dropped_walls++;
+        } else {
+            active->dropped_records++;
+        }
+    }
+    return available;
+}
 
 static bool stats_on(void)
 {
     if (stats.on < 0) {
         const char *v = SDL_getenv("NUWORLD_TERPC_STATS");
-        stats.on = v && *v && SDL_strcmp(v, "0") != 0;
+        const char *broadphase = SDL_getenv("NUWORLD_TERPC_BROADPHASE");
+        stats.on = (v && *v && SDL_strcmp(v, "0") != 0) || (broadphase && !SDL_strcmp(broadphase, "check"));
     }
     return stats.on > 0;
 }
@@ -65,7 +81,7 @@ static void walk(const short *list, Counter *c)
 {
     uint32_t used = 0, records = 0;
     const short *p = list;
-    for (int guard = 0; p && *p > 0 && guard < 4096; guard++) {
+    while (p && *p > 0) {
         records += (uint32_t)p[0];
         used += 1u + (uint32_t)p[0];
         p += SLOT_SHORTS * (1 + p[0]);
@@ -80,7 +96,7 @@ static void report(void)
     if (!stats_on() || !stats.level[0]) {
         return;
     }
-    char line[1024];
+    char line[2048];
     int at = SDL_snprintf(line, sizeof(line), "terpc stats %s:", stats.level);
     for (int k = 0; k < ST_FUNCTIONS; k++) {
         const Counter *c = &stats.c[k];
@@ -89,9 +105,11 @@ static void report(void)
         }
         /* microseconds in integers: the game's units go through softdouble, which has no 64-bit int to double */
         uint64_t us = c->ticks * 1000000u / SDL_GetPerformanceFrequency();
-        at += SDL_snprintf(line + at, sizeof(line) - (size_t)at, " %s calls=%llu us=%llu most=%u full=%llu",
+        at += SDL_snprintf(line + at, sizeof(line) - (size_t)at,
+                           " %s calls=%llu us=%llu most=%u full=%llu clipped=%llu records=%llu walls=%llu",
                            names[k], (unsigned long long)c->calls, (unsigned long long)us, c->most,
-                           (unsigned long long)c->full);
+                           (unsigned long long)c->full, (unsigned long long)c->clipped,
+                           (unsigned long long)c->dropped_records, (unsigned long long)c->dropped_walls);
     }
     nw_log_info(NW_LOG_LOAD, "%s", line);
     SDL_Log("%s", line);
@@ -112,21 +130,32 @@ void nw_terpc_stats_level(const char *name)
     SDL_strlcpy(stats.level, name ? name : "?", sizeof(stats.level));
 }
 
-#define TIMED(kind, call)                                                                                               \
-    do {                                                                                                                \
-        Uint64 t0 = stats_on() ? SDL_GetPerformanceCounter() : 0;                                                       \
-        call;                                                                                                           \
-        if (stats.on > 0) {                                                                                             \
-            stats.c[kind].calls++;                                                                                      \
-            stats.c[kind].ticks += SDL_GetPerformanceCounter() - t0;                                                    \
-        }                                                                                                               \
+#define TIMED(kind, call)                                                                           \
+    do {                                                                                            \
+        if (!stats_on()) {                                                                           \
+            call;                                                                                    \
+            break;                                                                                   \
+        }                                                                                            \
+        Counter *previous = active;                                                                 \
+        bool previous_clipped = clipped;                                                            \
+        Uint64 t0 = SDL_GetPerformanceCounter();                                                    \
+        active = &stats.c[kind];                                                                     \
+        clipped = false;                                                                            \
+        call;                                                                                       \
+        if (active) {                                                                               \
+            active->calls++;                                                                        \
+            active->ticks += SDL_GetPerformanceCounter() - t0;                                      \
+            active->clipped += clipped;                                                             \
+        }                                                                                           \
+        active = previous;                                                                          \
+        clipped = previous_clipped;                                                                 \
     } while (0)
 
 void ScanTerrain(s32 platscan, s32 extramask)
 {
     TIMED(ST_SCAN, ScanTerrain__retail(platscan, extramask));
     if (stats.on > 0) {
-        walk((const short *)TerI->hitdata, &stats.c[ST_SCAN]);
+        walk((const short *)(TerI->listdata ? TerI->listdata : TerI->hitdata), &stats.c[ST_SCAN]);
     }
 }
 
@@ -134,7 +163,7 @@ void ScanTerrainHandel(s32 extramask, short *Handel)
 {
     TIMED(ST_HANDEL, ScanTerrainHandel__retail(extramask, Handel));
     if (stats.on > 0) {
-        walk((const short *)TerI->hitdata, &stats.c[ST_HANDEL]);
+        walk((const short *)(TerI->listdata ? TerI->listdata : TerI->hitdata), &stats.c[ST_HANDEL]);
     }
 }
 
@@ -142,7 +171,7 @@ void ScanTerrainPlatform(s32 msituid, s32 extramask)
 {
     TIMED(ST_PLATFORM, ScanTerrainPlatform__retail(msituid, extramask));
     if (stats.on > 0) {
-        walk((const short *)TerI->hitdata, &stats.c[ST_PLATFORM]);
+        walk((const short *)(TerI->listdata ? TerI->listdata : TerI->hitdata), &stats.c[ST_PLATFORM]);
     }
 }
 
@@ -150,7 +179,7 @@ void NewScan(struct nuvec_s *ppos, s32 extramask, s32 platscan)
 {
     TIMED(ST_NEWSCAN, NewScan__retail(ppos, extramask, platscan));
     if (stats.on > 0) {
-        walk((const short *)TerI->hitdata, &stats.c[ST_NEWSCAN]);
+        walk((const short *)(TerI->listdata ? TerI->listdata : TerI->hitdata), &stats.c[ST_NEWSCAN]);
     }
 }
 
@@ -158,7 +187,7 @@ void NewScanRot(struct nuvec_s *ppos, s32 extramask)
 {
     TIMED(ST_NEWSCANROT, NewScanRot__retail(ppos, extramask));
     if (stats.on > 0) {
-        walk((const short *)TerI->hitdata, &stats.c[ST_NEWSCANROT]);
+        walk((const short *)(TerI->listdata ? TerI->listdata : TerI->hitdata), &stats.c[ST_NEWSCANROT]);
     }
 }
 

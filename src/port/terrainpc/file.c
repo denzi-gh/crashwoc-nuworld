@@ -94,11 +94,11 @@ static bool read_header(Reader *r, uint32_t *block_count)
     if (flags & ~HAS_CRC) {
         return NuCorePCFail(r->error, "%s: header flags 0x%x this reader does not know", r->where, flags);
     }
-    if ((flags & HAS_CRC) && crc32_of(p + HEADER_SIZE, r->size - HEADER_SIZE) != crc) {
-        return fail(r, "CRC32 does not match: the file is damaged");
+    if (!(flags & HAS_CRC)) {
+        return fail(r, "no CRC32: a NOME_PC.TER must carry one (write it again with the tools)");
     }
-    if (!(flags & HAS_CRC) && crc) {
-        return fail(r, "a CRC without the header flag that says there is one");
+    if (crc32_of(p + HEADER_SIZE, r->size - HEADER_SIZE) != crc) {
+        return fail(r, "CRC32 does not match: the file is damaged");
     }
     r->terr->minor = minor;
     *block_count = NuCorePCRead32(p + 8);

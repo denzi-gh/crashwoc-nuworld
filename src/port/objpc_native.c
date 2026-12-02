@@ -212,7 +212,7 @@ bool nw_objpc_load_native(const char *obj, struct nugscn_s *scene)
         }
         if (object->platform >= 0) {
             /* TER can keep a previously hidden platform as a template for an OBJ. */
-            CurTerr->terr[CurTerr->platdata[object->platform].terrno].type = 1;
+            CurTerr->terr[TerrainPlatforms(CurTerr)[object->platform].terrno].type = 1;
             struct nuinstanim_s *anim = object->instance->anim;
             UpdatePlatinst(object->platform, anim ? &anim->mtx : &object->instance->mtx);
             if (object->path) {

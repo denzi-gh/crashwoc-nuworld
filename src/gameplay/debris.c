@@ -1,4 +1,4 @@
-/* The game's particle API (gamelib/debris.c). Effects in mode pc (PTL 17, docs/ptl-spec.md) live in NuWorld's own
+/* The game's particle API (gamelib/debris.c). Effects in mode pc (docs/formats/ptl.md) live in NuWorld's own
    runtime: their types and their keys go to src/port/ptlpcbridge.c, every other call to retail's code unchanged. A
    key of the PC runtime is never one of retail's (0 to 255), so a call is routed by its key or by its type. */
 #include <stdbool.h>
@@ -56,7 +56,7 @@ void Debris(s32 paused)
 
 void DebrisDraw(void)
 {
-    nw_ptlpc_draw(0); /* PTL 20: the mode pc effects of order below 0 under the game's own */
+    nw_ptlpc_draw(0); /* the mode pc effects of order below 0 under the game's own */
     DebrisDraw__retail();
     nw_ptlpc_draw(1);
 }

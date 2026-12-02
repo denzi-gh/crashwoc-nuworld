@@ -504,7 +504,7 @@ static bool edgra_level(char *file, struct nugscn_s *sc, int count, unsigned n[4
 }
 
 /* A level's .PTL with STUFF/GENERAL.PTL and its .CPT merged, as InitWorld loads them over the previous level's. */
-/* PTL 16 (docs/ptl-spec.md): with NUWORLD_PTLPC_TEST_OVERLAY, every level's effects are loaded from the disc and then
+/* PTL 22 (docs/formats/ptl.md): with NUWORLD_PTLPC_TEST_OVERLAY, every level's effects are loaded from the disc and then
    from the overlay's NAME_PC.PTL, GENERAL_PC.PTL and NAME_PC.CPT, and the game's tables compared: every field the
    game reads, the 64-step table GenericDebinfoDmaTypeUpdate builds of each effect, and the placed emitters. */
 static const char *ptl_overlay;

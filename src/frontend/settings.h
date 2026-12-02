@@ -70,6 +70,7 @@ typedef struct NwSettings {
     bool silhouettes; /* the intro's heroes in the door as their models against the light, not a picture */
     bool pc_lights;   /* characters and objects lit by NuWorld from the level's lights (docs/lgt-spec.md) */
     int pc_shadows;   /* with pc_lights: 0 off, 1 low (maps of 1024 at most), 2 high (the level's) */
+    int shd_shadows;  /* the game's painted shadows (.shd): 0 auto (not under the sun's PC shadows), 1 on, 2 off */
     bool pc_hdr;      /* with pc_lights: linear light and the tone curve on converted levels too */
     bool pc_indirect; /* with pc_lights: a converted scene's irradiance volume lights too */
     bool water;       /* PC scenes' water with depth: clear shallows, soft shores, foam, Fresnel, the sun's glints */

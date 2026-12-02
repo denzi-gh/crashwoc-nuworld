@@ -14,6 +14,7 @@ typedef struct Mesh {
     uint32_t first_index, indices; /* into the scene's index buffer, 32-bit, already offset to the format's vertices */
     uint8_t flags;
     int32_t sorted; /* a sorted mesh's (NUGSCNPC_MESH_SORTED) row of the scene's sorted, or -1 */
+    float box[6];   /* min x y z, max x y z, object space (the shadows' culling) */
 } Mesh;
 
 /* A sorted mesh's triangles, kept to order them far to near at every draw: their indices and centres (local). */
@@ -38,6 +39,11 @@ typedef struct Material {
     uint32_t texture; /* NUGSCNPC_NONE: none */
     uint8_t shading, filter, mip, lod, wrap[2];
     float lod_base, lod_scale;
+    float flow[2]; /* its texture's scroll (UV animation mode 2), UV per second at 60 frames: the enhanced water's */
+    /* shading lit: its normal, emissive and ORM textures (NUGSCNPC_NONE none), and the emissive colour (1 = white)
+       the emissive texture scales, or that shines alone without one */
+    uint32_t maps[3];
+    float emissive[3];
 } Material;
 
 typedef struct Texture {

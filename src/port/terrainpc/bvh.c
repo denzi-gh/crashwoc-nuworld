@@ -1,6 +1,6 @@
 /* A bounding volume hierarchy of boxes (road B, docs/formats/ter.md): built once a level, asked many times a frame
    which boxes a query box touches. Top down, split at the median of the longest axis of the centres, a few boxes a
-   leaf; asked with an explicit stack. The answer is the boxes' indices, in no order: the caller sorts them. */
+   leaf; queried with an explicit stack. The answer is the indices of overlapping boxes, in input order. */
 #include <stdlib.h>
 
 #include "port/terrainpc/nuterrpc.h"
@@ -16,17 +16,20 @@ typedef struct Node {
 
 struct NUTERRPCBVH_s {
     Node *nodes;
-    uint32_t node_count;
-    uint32_t *order; /* the items, in leaf order */
+    struct Item *items; /* in leaf order */
     uint32_t item_count;
 };
 
+typedef struct Item {
+    NUTERRPCBOX_s box;
+    uint32_t index;
+    float key;
+} Item;
+
 typedef struct Builder {
-    const NUTERRPCBOX_s *boxes;
-    uint32_t *order;
+    Item *items;
     Node *nodes;
     uint32_t used;
-    int axis; /* for the sort */
 } Builder;
 
 static void box_union(NUTERRPCBOX_s *into, const NUTERRPCBOX_s *b)
@@ -39,30 +42,33 @@ static void box_union(NUTERRPCBOX_s *into, const NUTERRPCBOX_s *b)
 
 static float centre(const NUTERRPCBOX_s *b, int axis)
 {
-    return (b->min[axis] + b->max[axis]) * 0.5f;
+    return b->min[axis] * 0.5f + b->max[axis] * 0.5f;
 }
-
-static const Builder *sorting; /* qsort has no user pointer in C11 */
 
 static int by_centre(const void *a, const void *b)
 {
-    float ca = centre(&sorting->boxes[*(const uint32_t *)a], sorting->axis);
-    float cb = centre(&sorting->boxes[*(const uint32_t *)b], sorting->axis);
-    if (ca != cb) {
-        return ca < cb ? -1 : 1;
+    const Item *x = a, *y = b;
+    if (x->key != y->key) {
+        return x->key < y->key ? -1 : 1;
     }
-    return *(const uint32_t *)a < *(const uint32_t *)b ? -1 : *(const uint32_t *)a > *(const uint32_t *)b;
+    return (x->index > y->index) - (x->index < y->index);
+}
+
+static int by_index(const void *a, const void *b)
+{
+    uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+    return (x > y) - (x < y);
 }
 
 /* The node at index over order[first, first + count). */
 static void build_node(Builder *b, uint32_t index, uint32_t first, uint32_t count)
 {
     Node *node = &b->nodes[index];
-    node->box = b->boxes[b->order[first]];
+    node->box = b->items[first].box;
     NUTERRPCBOX_s centres = { { centre(&node->box, 0), centre(&node->box, 1), centre(&node->box, 2) },
                               { centre(&node->box, 0), centre(&node->box, 1), centre(&node->box, 2) } };
     for (uint32_t k = 1; k < count; k++) {
-        const NUTERRPCBOX_s *box = &b->boxes[b->order[first + k]];
+        const NUTERRPCBOX_s *box = &b->items[first + k].box;
         box_union(&node->box, box);
         NUTERRPCBOX_s c = { { centre(box, 0), centre(box, 1), centre(box, 2) },
                             { centre(box, 0), centre(box, 1), centre(box, 2) } };
@@ -79,9 +85,10 @@ static void build_node(Builder *b, uint32_t index, uint32_t first, uint32_t coun
             axis = k;
         }
     }
-    b->axis = axis;
-    sorting = b;
-    qsort(b->order + first, count, sizeof(*b->order), by_centre);
+    for (uint32_t k = first; k < first + count; k++) {
+        b->items[k].key = centre(&b->items[k].box, axis);
+    }
+    qsort(b->items + first, count, sizeof(*b->items), by_centre);
     uint32_t left = b->used;
     b->used += 2;
     node->first = left;
@@ -93,24 +100,26 @@ static void build_node(Builder *b, uint32_t index, uint32_t first, uint32_t coun
 
 NUTERRPCBVH_s *NuTerrPCBvhBuild(const NUTERRPCBOX_s *boxes, uint32_t count)
 {
+    if (count > UINT32_MAX / 2 || (count && !boxes)) {
+        return NULL;
+    }
     NUTERRPCBVH_s *bvh = calloc(1, sizeof(*bvh));
     uint32_t max_nodes = count ? 2 * count : 1;
     if (bvh) {
         bvh->nodes = calloc(max_nodes, sizeof(*bvh->nodes));
-        bvh->order = calloc(count ? count : 1, sizeof(*bvh->order));
+        bvh->items = calloc(count ? count : 1, sizeof(*bvh->items));
     }
-    if (!bvh || !bvh->nodes || !bvh->order) {
+    if (!bvh || !bvh->nodes || !bvh->items) {
         NuTerrPCBvhFree(bvh);
         return NULL;
     }
     bvh->item_count = count;
     for (uint32_t k = 0; k < count; k++) {
-        bvh->order[k] = k;
+        bvh->items[k] = (Item){ .box = boxes[k], .index = k };
     }
     if (count) {
-        Builder b = { boxes, bvh->order, bvh->nodes, 1, 0 };
+        Builder b = { bvh->items, bvh->nodes, 1 };
         build_node(&b, 0, 0, count);
-        bvh->node_count = b.used;
     }
     return bvh;
 }
@@ -119,7 +128,7 @@ void NuTerrPCBvhFree(NUTERRPCBVH_s *bvh)
 {
     if (bvh) {
         free(bvh->nodes);
-        free(bvh->order);
+        free(bvh->items);
         free(bvh);
     }
 }
@@ -148,7 +157,7 @@ bool NuTerrPCBvhQuery(const NUTERRPCBVH_s *bvh, const NUTERRPCBOX_s *query, NUTE
             if (hits->count + node->count > hits->capacity) {
                 uint32_t capacity = hits->capacity ? hits->capacity * 2 : 64;
                 while (capacity < hits->count + node->count) {
-                    capacity *= 2;
+                    capacity = capacity > UINT32_MAX / 2 ? UINT32_MAX : capacity * 2;
                 }
                 uint32_t *grown = realloc(hits->items, capacity * sizeof(*grown));
                 if (!grown) {
@@ -158,9 +167,9 @@ bool NuTerrPCBvhQuery(const NUTERRPCBVH_s *bvh, const NUTERRPCBOX_s *query, NUTE
                 hits->capacity = capacity;
             }
             for (uint32_t k = 0; k < node->count; k++) {
-                uint32_t item = bvh->order[node->first + k];
-                if (touches(&bvh->nodes[0].box, query)) {
-                    hits->items[hits->count++] = item;
+                const Item *item = &bvh->items[node->first + k];
+                if (touches(&item->box, query)) {
+                    hits->items[hits->count++] = item->index;
                 }
             }
             continue;
@@ -170,6 +179,9 @@ bool NuTerrPCBvhQuery(const NUTERRPCBVH_s *bvh, const NUTERRPCBOX_s *query, NUTE
         }
         stack[top++] = node->first + 1;
         stack[top++] = node->first;
+    }
+    if (hits->count > 1) {
+        qsort(hits->items, hits->count, sizeof(*hits->items), by_index);
     }
     return true;
 }

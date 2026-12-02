@@ -1139,7 +1139,7 @@ void NuRndrTrail(int trailpt, struct nurndrtrail_s *trail, int trailcount)
 _Static_assert(sizeof(NwPtl) == sizeof(struct debpart_s), "debpart_s");
 _Static_assert(sizeof(((NwPtlList *)0)->tri) == sizeof(((struct debdma_s *)0)->tri), "debdma_s.tri");
 
-/* src/port/ptlpcbridge.c: the look of an effect read from a PTL 16 file, for the PC path (gfx/pcptl.h); NULL: the
+/* src/port/ptlpcbridge.c: the look of an effect read from a PTL 22 file, for the PC path (gfx/pcptl.h); NULL: the
    legacy path draws the group. */
 const NwPcPtl *nw_ptlpc_look(const struct debdma_s *list);
 

@@ -19,8 +19,9 @@ float pc_world_falloff(float x, float linear)
 
 /* The light a surface at world position p with normal n, seen along v (towards the eye), receives: diffuse plus the
    level's specular, in the space pctone.glsl lights in (the game's units with the tone off): multiply by the albedo
-   (through pc_albedo_in) and send the sum through pc_tone_out. */
-vec3 pc_world_light(vec3 p, vec3 n, vec3 v)
+   (through pc_albedo_in) and send the sum through pc_tone_out. occlusion (0-1, a material's ambient occlusion)
+   dims the ambient only: the volume's, a local ambient's, and the rim it lights. */
+vec3 pc_world_light_occluded(vec3 p, vec3 n, vec3 v, float occlusion)
 {
     float wrap = u_world_shading.y;
     vec3 ambient = pc_light_in(u_world_ambient.rgb), e, diffuse = vec3(0.0), shine = vec3(0.0);
@@ -77,7 +78,7 @@ vec3 pc_world_light(vec3 p, vec3 n, vec3 v)
             }
         }
     }
-    ambient = mix(ambient, local_ambient, ambient_weight);
+    ambient = mix(ambient, local_ambient, ambient_weight) * occlusion;
     vec3 s = normalize(u_world_sun_dir.xyz + vec3(0.0, 0.0, 1e-9));
     float sl = dot(n, s), lit = shadow_visibility(p) * sun_share;
     vec3 sun = pc_light_in(u_world_sun_col.rgb);
@@ -85,4 +86,9 @@ vec3 pc_world_light(vec3 p, vec3 n, vec3 v)
     shine += sun * lit * pow(max(dot(n, normalize(s + v)), 0.0), 24.0) * step(0.0, sl);
     diffuse += ambient + ambient * u_world_shading.z * pow(1.0 - max(dot(n, v), 0.0), 3.0);
     return (diffuse + u_world_shading.w * shine) * shade;
+}
+
+vec3 pc_world_light(vec3 p, vec3 n, vec3 v)
+{
+    return pc_world_light_occluded(p, n, v, 1.0);
 }

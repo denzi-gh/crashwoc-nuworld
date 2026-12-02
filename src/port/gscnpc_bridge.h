@@ -22,12 +22,13 @@ struct numtl_s;
 struct NwGpuScenePC;
 
 typedef enum NwGspMode {
-    NW_GSP_OFF,   /* the .GSC only (the default for now) */
-    NW_GSP_ON,    /* a level's .GSP when there is one, else its .GSC */
+    NW_GSP_OFF,   /* the .GSC only */
+    NW_GSP_ON,    /* the default: a scene's .GSP when there is one made of its .GSC, else the .GSC */
     NW_GSP_CHECK, /* the .GSC, and the .GSP's game records compared with it, the differences logged */
 } NwGspMode;
 
-/* NUWORLD_GSP: off, on, check. */
+/* NUWORLD_SCENEPC: off, on (also when unset), check; as NUWORLD_PTLPC and NUWORLD_GRASSPC, the PC file is used
+   wherever it is there. */
 NwGspMode nw_gsp_mode(void);
 
 /* Where the bridge takes the game's records from: the scene loader's (records beside the scene's heap range), or a
@@ -57,7 +58,7 @@ struct nuinstance_s *nw_gsp_node_instance(const struct nugscn_s *scene, const ch
 /* visiLoadData for a PC scene: the game's visibility table made of its zones and associations (the .VIS folded in),
    the bridge's until the scene goes; NULL: none, and the game builds its own as for a level without a .VIS. */
 struct visidata_s *nw_gsp_visibility(struct nugscn_s *scene);
-/* NUWORLD_GSP=check: the table the .VIS gave (vd) against the one the .GSP beside filename (the scene's .gsc) gives. */
+/* NUWORLD_SCENEPC=check: the table the .VIS gave (vd) against the one the .GSP beside filename (the scene's .gsc) gives. */
 void nw_gsp_check_visibility(struct nugscn_s *legacy, const struct visidata_s *vd, const char *filename);
 
 /* The PC scene and object behind a game object; false: a .GSC's object. */
@@ -73,7 +74,7 @@ bool nw_gsp_draw_object(struct nugobj_s *gobj, struct numtx_s *wm, int *clip);
 /* NuGScnUpdate for a PC scene: the players' steps on the state the game changes, the clips' matrices. */
 void nw_gsp_update(struct nugscn_s *scene, const NUGSCNPC_s *pc, float dt);
 
-/* NUWORLD_GSP=check: the records the .GSP gives against legacy, the scene the .GSC gave, then the scene animations
+/* NUWORLD_SCENEPC=check: the records the .GSP gives against legacy, the scene the .GSC gave, then the scene animations
    over time against the game's own step (legacy_update, run on legacy and undone after); logged. */
 void nw_gsp_check(struct nugscn_s *legacy, const char *filename, void (*legacy_update)(struct nugscn_s *scene, float dt));
 

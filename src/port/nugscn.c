@@ -31,7 +31,7 @@ struct nugscnload_s {
     char **buffer;
     char *bufferend;
     char *filename;
-    NUGSCNPC_s *pc; /* a level's PC scene standing in for its .GSC (NUWORLD_GSP=on, src/port/gscnpc_bridge.c) */
+    NUGSCNPC_s *pc; /* a level's PC scene standing in for its .GSC (NUWORLD_SCENEPC on, src/port/gscnpc_bridge.c) */
 };
 
 /* Declared by no header. */
@@ -789,7 +789,7 @@ void NuGScnUpdate(struct nugscn_s *scene, float dt)
 }
 
 /* game/visidat's visiLoadData (port/units.toml wrap): a PC scene's visibility is its own (the .VIS folded into the
-   .GSP), the same table; with NUWORLD_GSP=check the .VIS's table is compared with the one the .GSP gives. */
+   .GSP), the same table; with NUWORLD_SCENEPC=check the .VIS's table is compared with the one the .GSP gives. */
 struct visidata_s *visiLoadData(char *fname, struct nugscn_s *sc, union variptr_u *buff)
 {
     if (nw_gsp_of(sc)) {

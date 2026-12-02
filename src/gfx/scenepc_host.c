@@ -64,7 +64,13 @@ static bool copy_tables(NwGpuScenePC *s, const NUGSCNPC_s *pc)
     for (uint32_t k = 0; k < pc->material_count; k++) {
         const NUGSCNPCMATERIAL_s *m = &pc->materials[k];
         s->materials[k] = (Material){ m->tex[NUGSCNPC_TEX_BASE], m->shading, m->filter, m->mip, m->lod,
-                                      { m->wrap[0], m->wrap[1] }, m->lod_base, m->lod_scale };
+                                      { m->wrap[0], m->wrap[1] }, m->lod_base, m->lod_scale, { 0.0f, 0.0f },
+                                      { m->tex[NUGSCNPC_TEX_NORMAL], m->tex[NUGSCNPC_TEX_EMISSIVE],
+                                        m->tex[NUGSCNPC_TEX_ORM] },
+                                      { m->emissive[0], m->emissive[1], m->emissive[2] } };
+        for (int a = 0; a < 2; a++) {
+            s->materials[k].flow[a] = m->uv_mode[a] == 2 ? m->uv_s[a] * 60.0f : 0.0f;
+        }
     }
     for (uint32_t k = 0; k < pc->object_count; k++) {
         s->objects[k][0] = pc->objects[k].first_mesh;
@@ -202,7 +208,8 @@ static bool copy_geometry(NwGpuScenePC *s, const NUGSCNPC_s *pc)
             uint32_t v = src->index_size == 2 ? NuCorePCRead16(idx + 2 * i) : NuCorePCRead32(idx + 4 * i);
             s->indices[at + i] = base + v;
         }
-        s->meshes[m] = (Mesh){ src->format, src->material, at, src->indices, src->flags, -1 };
+        s->meshes[m] = (Mesh){ src->format, src->material, at, src->indices, src->flags, -1, { 0 } };
+        memcpy(s->meshes[m].box, src->box, sizeof(src->box));
         if ((src->flags & NUGSCNPC_MESH_SORTED) && !keep_sorted(s, &s->meshes[m], fmt)) {
             return false;
         }
@@ -264,6 +271,11 @@ bool nw_scenepc_object_parts(const NwGpuScenePC *s, uint32_t object, uint32_t pa
 uint32_t nw_scenepc_mesh_count(const NwGpuScenePC *s)
 {
     return s->mesh_count;
+}
+
+uint32_t nw_scenepc_material_count(const NwGpuScenePC *s)
+{
+    return s->material_count;
 }
 
 void nw_scenepc_part_info(const NwGpuScenePC *s, uint32_t part, uint32_t *material, uint32_t *triangles)

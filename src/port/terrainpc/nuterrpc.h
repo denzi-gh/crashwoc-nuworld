@@ -153,4 +153,21 @@ void NuTerrPCSurfacesFree(NUTERRPCSURFACES_s *table);
 int32_t NuTerrPCSurfaceNumber(const NUTERRPCSURFACES_s *table, const char *name);
 int32_t NuTerrPCLayerNumber(const NUTERRPCSURFACES_s *table, const char *name);
 
+typedef struct NUTERRPCBOX_s {
+    float min[3], max[3];
+} NUTERRPCBOX_s;
+
+typedef struct NUTERRPCBVH_s NUTERRPCBVH_s;
+
+typedef struct NUTERRPCHITS_s {
+    uint32_t *items;
+    uint32_t count, capacity;
+} NUTERRPCHITS_s;
+
+/* The tree owns a copy of the boxes. Results are returned in input order. */
+NUTERRPCBVH_s *NuTerrPCBvhBuild(const NUTERRPCBOX_s *boxes, uint32_t count);
+void NuTerrPCBvhFree(NUTERRPCBVH_s *bvh);
+bool NuTerrPCBvhQuery(const NUTERRPCBVH_s *bvh, const NUTERRPCBOX_s *query, NUTERRPCHITS_s *hits);
+void NuTerrPCHitsFree(NUTERRPCHITS_s *hits);
+
 #endif /* NUTERRPC_H */

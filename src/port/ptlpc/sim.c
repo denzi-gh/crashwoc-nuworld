@@ -1,4 +1,4 @@
-/* Mode pc (docs/ptl-spec.md, PTL 17): NuWorld's own particle runtime. Nothing of the game's runtime survives here:
+/* Mode pc (docs/formats/ptl.md): NuWorld's own particle runtime. Nothing of the game's runtime survives here:
    no 60 Hz frame clock, no pools of 32, no key shared by every emitter of a type, no game random numbers. Particles are
    born at their exact time within a step, from where the emitter was at that time; they live in the world or in the
    emitter's space; pools grow with what an effect asks. Their motion is the render path's closed form
@@ -148,7 +148,7 @@ static void born(NwPtlPCRun *r, double birth, const float at[3], const float emi
         }
     }
     p->birth = (float)birth;
-    /* PTL 19's life_var: this particle's own life, the same 64 ages over it */
+    /* life_var: this particle's own life, the same 64 ages over it */
     float life = has(r->fx, NW_PTLPC_W_LIFE_VAR) ? r->fx->life * within(&r->rng, r->fx->life_var[0], r->fx->life_var[1])
                                                  : r->fx->life;
     p->rate = 64.0f / life;
@@ -183,7 +183,7 @@ static void phase_start(NwPtlPCSim *sim, NwPtlPCRun *r, bool on, double now)
         int k = on ? 0 : 1;
         r->phase = fx->cycle[k] + (fx->cycle_values == 4 ? rnd(&r->rng) * fx->cycle[2 + k] : 0.0f);
         if (r->phase <= 0.0f) {
-            r->phase = on ? 1e-6f : 0.0f;
+            r->phase = on ? NW_PTLPC_MIN_ON : 0.0f;
         }
     }
     sounds(sim, r, on ? NW_PTLPC_SOUND_START : NW_PTLPC_SOUND_STOP, now);
@@ -244,11 +244,51 @@ void NwPtlPCSimReset(NwPtlPCSim *sim)
     sim->runs = NULL;
     sim->nruns = sim->cap = 0;
     sim->clock = 0.0;
+    free(sim->deaths);
+    sim->deaths = NULL;
+    sim->ndeaths = sim->deathcap = 0;
+}
+
+double NwPtlPCTrailTail(const NwPtlPCEffect *fx)
+{
+    return has(fx, NW_PTLPC_W_TRAIL) ? (double)fx->trail_count * fx->trail_time : 0.0;
+}
+
+/* particle p of run r ends its life at when: where it is then, in the world. */
+static void died(NwPtlPCSim *sim, const NwPtlPCRun *r, const NwPtlPCParticle *p, double when)
+{
+    if (sim->ndeaths == sim->deathcap) {
+        uint32_t cap = sim->deathcap ? sim->deathcap * 2 : 64;
+        NwPtlPCDeath *deaths = realloc(sim->deaths, cap * sizeof(*deaths));
+        if (!deaths) {
+            return;
+        }
+        sim->deaths = deaths;
+        sim->deathcap = cap;
+    }
+    const float t = (float)(when - p->birth);
+    float at[3] = { p->pos[0] + p->mom[0] * t, p->pos[1] + p->mom[1] * t + r->fx->gravity * 0.5f * t * t,
+                    p->pos[2] + p->mom[2] * t };
+    NwPtlPCDeath *d = &sim->deaths[sim->ndeaths++];
+    d->fx = r->fx;
+    d->tag = r->tag;
+    d->when = when;
+    if (r->fx->space == NW_PTLPC_LOCAL && !r->burst) {
+        mul3(at, r->orient, d->pos);
+        for (int k = 0; k < 3; k++) {
+            d->pos[k] += r->pos[k];
+        }
+    } else {
+        memcpy(d->pos, at, sizeof(at));
+    }
 }
 
 void NwPtlPCSimBurst(NwPtlPCSim *sim, NwPtlPCRun *r, const float pos[3], const float emit[9], const float orient[9],
                      int32_t count)
 {
+    /* a burst run's place is its last burst's: its distance from the camera (the order) and its sounds' */
+    memcpy(r->pos, pos, sizeof(r->pos));
+    memcpy(r->prev, pos, sizeof(r->prev));
     for (int32_t i = 0; i < count; i++) {
         born(r, sim->clock, pos, emit, orient);
     }
@@ -354,16 +394,26 @@ static void emit_step(NwPtlPCSim *sim, NwPtlPCRun *r, float dt, bool allowed)
 void NwPtlPCSimStep(NwPtlPCSim *sim, float dt, bool (*switch_on)(void *user, int32_t id))
 {
     double end = sim->clock + dt;
+    sim->ndeaths = 0;
     for (uint32_t i = 0; i < sim->nruns; i++) {
         NwPtlPCRun *r = &sim->runs[i];
         if (!r->used) {
             continue;
         }
         /* the particles gone by the end of the step, the others kept in their order (oldest first); with life_var
-           a younger one may go before an older one */
+           a younger one may go before an older one. Kept on for their trail's last copy; with on_death,
+           each one ending its life in this step is listed. */
+        const double tail = NwPtlPCTrailTail(r->fx);
+        const bool deaths = has(r->fx, NW_PTLPC_W_ON_DEATH);
         uint32_t kept = 0;
         for (uint32_t j = 0; j < r->count; j++) {
-            if ((end - r->parts[j].birth) * r->parts[j].rate <= NW_PTLPC_GONE) {
+            if (deaths) {
+                const double when = r->parts[j].birth + NW_PTLPC_GONE / r->parts[j].rate;
+                if (when > sim->clock && when <= end) {
+                    died(sim, r, &r->parts[j], when);
+                }
+            }
+            if ((end - tail - r->parts[j].birth) * r->parts[j].rate <= NW_PTLPC_GONE) {
                 if (kept != j) {
                     r->parts[kept] = r->parts[j];
                 }
@@ -382,7 +432,9 @@ void NwPtlPCSimStep(NwPtlPCSim *sim, float dt, bool (*switch_on)(void *user, int
         }
         const NwPtlPCEffect *fx = r->fx;
         float dist = sim->distance ? sim->distance(sim->user, r->pos) : 0.0f;
-        bool allowed = dist >= fx->emit_range[0] && dist <= fx->emit_range[1] &&
+        /* repeat: the particles are round the camera wherever the emitter is, so no emit_range */
+        bool ranged = !has(fx, NW_PTLPC_W_REPEAT);
+        bool allowed = (!ranged || (dist >= fx->emit_range[0] && dist <= fx->emit_range[1])) &&
                        (!sim->group || !r->group || r->group == sim->group) &&
                        (!r->switched || !switch_on || switch_on(sim->user, r->switch_id));
         emit_step(sim, r, dt, allowed);

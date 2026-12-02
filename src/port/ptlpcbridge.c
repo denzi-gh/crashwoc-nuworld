@@ -1,18 +1,22 @@
-/* The bridge of PTL 16 to 19 files (docs/ptl-spec.md) into the game. edptl.c (concern 99-ptlpc) asks for
+/* The bridge of PTL 22 files (docs/formats/ptl.md) into the game. edptl.c (concern 99-ptlpc) asks for
    NAME_PC.PTL or NAME_PC.CPT before it opens the disc's file and fills its tables from here; debris.c samples the
    curves of those effects here when it builds their 64-step table, with the game's own float rules (this file is
    built with them, as the decomp is). Effects in mode retail live in the game's own runtime from there on; effects in
-   mode pc (PTL 17) live in NuWorld's (src/port/ptlpc/sim.c): the game's particle API hands their calls here
+   mode pc live in NuWorld's (src/port/ptlpc/sim.c): the game's particle API hands their calls here
    (src/gameplay/debris.c) and the PC render path draws them. The file's model and its values: src/port/ptlpc. */
 #include <SDL3/SDL.h>
 
 #include "nu_port.h"
 #include "numath/numtx.h"
+#include "game/gametypes.h"
 #include "gamelib/debris.h"
 #include "gfx/packet.h"
+#include "gfx/pclit.h"
 #include "gfx/pcptl.h"
+#include "gfx/rndr.h"
 #include "platform/log.h"
 #include "port/animpc_internal.h"
+#include "port/lightpc.h"
 #include "port/ptlpc/ptlpc.h"
 #include "vfs/vfs.h"
 
@@ -36,7 +40,6 @@ static struct {
     bool baked[128];
     const NwPtlPCEffect *fx[128];        /* the effect of each mode pc slot, or NULL */
     uint32_t image[128];                 /* its own image, 0 none */
-    int32_t version[128];                /* its file's PTL version */
 } ptl;
 
 /* Mode pc: the runtime, and the keys the game holds for its emitters. A key is PC_KEY, a serial and the run's index:
@@ -73,13 +76,12 @@ static void forget_all(void)
     SDL_zeroa(ptl.baked);
     SDL_zeroa(ptl.fx);
     SDL_zeroa(ptl.image);
-    SDL_zeroa(ptl.version);
     pc_reset(); /* its emitters played the files' effects */
     pc.level = -1;
 }
 
 /* "levels\a\castle\castle.ptl" -> "levels\a\castle\castle_pc.ptl" */
-/* PTL 18: an effect's own image, a PNG beside its file ("levels\a\castle\castle_pc.ptl" and "fx/fire.png" ->
+/* an effect's own image, a PNG beside its file ("levels\a\castle\castle_pc.ptl" and "fx/fire.png" ->
    "levels\a\castle\fx\fire.png"), decoded once and kept for the process's life (gfx/pcptl.h): a level coming back
    finds its images there. 0: none, with a warning. */
 static uint32_t own_image(const char *file, const char *name)
@@ -158,7 +160,7 @@ int nw_ptlpc_open(const char *disc, int merge, int used)
     if (!disc || (setting && !SDL_strcmp(setting, "off")) || !pc_name(disc, path, sizeof(path))) {
         return -1;
     }
-    /* The PC files are converted from the files the default revision reads (docs/ptl-spec.md, paragraph 9):
+    /* The PC files are converted from the files the default revision reads (docs/formats/ptl.md):
        --revision 1.03 keeps the PAL disc's own. */
     if (!nw_rev) {
         return -1;
@@ -282,7 +284,6 @@ void nw_ptlpc_type(int index, int slot, struct debinfo_s *dt, signed char list)
         ptl.baked[slot] = false;
         ptl.fx[slot] = ptl.current->file.mode == NW_PTLPC_MODE_PC ? &ptl.current->file.effects[index] : NULL;
         ptl.image[slot] = ptl.current->images ? ptl.current->images[index] : 0;
-        ptl.version[slot] = ptl.current->file.version;
     }
 }
 
@@ -326,7 +327,7 @@ const void *nw_ptlpc_envelopes(const struct debinfo_s *info)
     return slot >= 0 && slot < 128 ? ptl.slot[slot] : NULL;
 }
 
-/* A curve at age t (docs/ptl-spec.md, paragraph 4) with the game's arithmetic, as retail interpolates its slots. */
+/* A curve at age t (docs/formats/ptl.md) with the game's arithmetic, as retail interpolates its slots. */
 void nw_ptlpc_sample(const void *type, int curve, float t, float out[3])
 {
     const NwPtlPCRetailType *rt = type;
@@ -357,10 +358,19 @@ _Static_assert(sizeof(NwPtlPCLook) == sizeof(NwPcPtl) && NW_PTLPC_AGES == NW_PCP
                    offsetof(NwPtlPCLook, vary) == offsetof(NwPcPtl, vary) &&
                    offsetof(NwPtlPCLook, wobble) == offsetof(NwPcPtl, wobble) &&
                    offsetof(NwPtlPCLook, colour2) == offsetof(NwPcPtl, colour2) &&
-                   offsetof(NwPtlPCLook, soft) == offsetof(NwPcPtl, soft),
+                   offsetof(NwPtlPCLook, soft) == offsetof(NwPcPtl, soft) &&
+                   offsetof(NwPtlPCLook, lit) == offsetof(NwPcPtl, lit) &&
+                   offsetof(NwPtlPCLook, lit_frame) == offsetof(NwPcPtl, lit_frame) &&
+                   offsetof(NwPtlPCLook, lit_ambient) == offsetof(NwPcPtl, lit_ambient) &&
+                   offsetof(NwPtlPCLook, lit_dir) == offsetof(NwPcPtl, lit_dir) &&
+                   offsetof(NwPtlPCLook, lit_col) == offsetof(NwPcPtl, lit_col) &&
+                   offsetof(NwPtlPCLook, lit_point) == offsetof(NwPcPtl, lit_point) &&
+                   offsetof(NwPtlPCLook, lit_cone) == offsetof(NwPcPtl, lit_cone) &&
+                   offsetof(NwPtlPCLook, trail) == offsetof(NwPcPtl, trail) &&
+                   offsetof(NwPtlPCLook, repeat) == offsetof(NwPcPtl, repeat),
                "the PC path reads NwPtlPCLook as its NwPcPtl");
 
-/* PTL 19 (mode pc): each particle's own size, angle, spin and colour, and the colour blended between ages. */
+/* mode pc: each particle's own size, angle, spin and colour, and the colour blended between ages. */
 static void pc19_look(const NwPtlPCEffect *e, const NwPtlPCRetailType *t, NwPtlPCLook *look)
 {
     const bool size = e->given & 1ull << NW_PTLPC_W_SIZE_VAR, start = e->given & 1ull << NW_PTLPC_W_ROTATION_START;
@@ -404,11 +414,21 @@ static const NwPcPtl *look_of(int slot)
             look->own[0] = (float)ptl.image[slot];
             look->own[1] = e->filter == 1 ? 1.0f : 0.0f; /* filter nearest */
         }
-        if (e && ptl.version[slot] >= 19) {
+        if (e) {
             pc19_look(e, ptl.slot[slot], look);
         }
-        if (e && ptl.version[slot] >= 20 && (e->given & 1ull << NW_PTLPC_W_SOFT)) {
+        if (e && (e->given & 1ull << NW_PTLPC_W_SOFT)) {
             look->soft[0] = e->soft;
+        }
+        if (e && (e->given & 1ull << NW_PTLPC_W_TRAIL)) {
+            look->trail[0] = (float)e->trail_count;
+            look->trail[1] = e->trail_time;
+        }
+        if (e && (e->given & 1ull << NW_PTLPC_W_REPEAT)) {
+            look->repeat[0] = e->repeat[0];
+            look->repeat[1] = e->repeat[1];
+            look->repeat[2] = e->repeat[2];
+            look->repeat[3] = 1.0f;
         }
         ptl.baked[slot] = true;
     }
@@ -472,7 +492,7 @@ static void pc_sound(void *user, const float pos[3], int32_t id)
 static bool pc_switch(void *user, int32_t id)
 {
     (void)user;
-    return object_switches[id] != 0;
+    return id >= 0 && id < 128 && object_switches[id] != 0;
 }
 
 bool nw_ptlpc_pc_type(int type)
@@ -547,12 +567,99 @@ void nw_ptlpc_finite(int key, int instances)
     }
 }
 
+/* the mode pc slot of the effect named name, as LookupDebrisEffect finds a name (the first slot), -1 none. */
+static int slot_named(const char *name)
+{
+    for (int i = 1; i < 128; i++) {
+        if (ptl.fx[i] && ptl.fx[i]->name && !SDL_strcmp(ptl.fx[i]->name, name)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* the slot fx's on_death starts, -1 none of this level's mode pc effects, -2 a chain that never ends (it can
+   only go round: the level has 127 slots). The reader sees a file's own loops; this one, those through two files. */
+static int death_target(const NwPtlPCEffect *fx)
+{
+    int type = slot_named(fx->on_death);
+    if (type < 0) {
+        return -1;
+    }
+    const NwPtlPCEffect *e = ptl.fx[type];
+    for (int links = 0; e && e->on_death; links++) {
+        if (links >= 128) {
+            return -2;
+        }
+        int next = slot_named(e->on_death);
+        e = next >= 0 ? ptl.fx[next] : NULL;
+    }
+    return type;
+}
+
+/* the last step's deaths start their on_death effects, a burst of each where the particle ended, unaimed.
+   Their particles end in a later step, so a chain goes one link a death. An effect that is not a mode pc one of the
+   level, or a chain that goes round, is said once in the log and left out. */
+static void deaths(void)
+{
+    static const float unaimed[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+    static const NwPtlPCEffect *warned[8];
+    static unsigned nwarned;
+    struct { const NwPtlPCEffect *fx; int type; } known[16]; /* this step's effects and their targets */
+    int nknown = 0;
+    /* the list is the sim's: copied, as a new burst run may grow the runs (never the list) */
+    const uint32_t n = pc.sim.ndeaths;
+    NwPtlPCDeath *list = n ? SDL_malloc(n * sizeof(*list)) : NULL;
+    if (list) {
+        SDL_memcpy(list, pc.sim.deaths, n * sizeof(*list));
+    }
+    pc.sim.ndeaths = 0;
+    for (uint32_t i = 0; list && i < n; i++) {
+        const NwPtlPCEffect *fx = list[i].fx;
+        int type = -3;
+        for (int k = 0; k < nknown && type == -3; k++) {
+            type = known[k].fx == fx ? known[k].type : -3;
+        }
+        if (type == -3) {
+            type = death_target(fx);
+            if (nknown < 16) {
+                known[nknown].fx = fx;
+                known[nknown++].type = type;
+            }
+        }
+        if (type < 0) {
+            bool said = false;
+            for (unsigned k = 0; k < 8 && !said; k++) {
+                said = warned[k] == fx;
+            }
+            if (!said) {
+                warned[nwarned++ % 8] = fx;
+                nw_log_warn(NW_LOG_GAME, "ptlpc: %s: on_death %s %s", fx->name, fx->on_death,
+                            type == -1 ? "is no mode pc effect of this level" : "starts a chain that goes round");
+            }
+            continue;
+        }
+        NwPtlPCRun *r = run_of(pc.burst[type]);
+        if (!r) {
+            r = run_new(type);
+            if (!r) {
+                continue;
+            }
+            r->burst = true;
+            pc.burst[type] = r->key;
+        }
+        NwPtlPCSimBurst(&pc.sim, r, list[i].pos, unaimed, unaimed, fx->on_death_count);
+    }
+    SDL_free(list);
+}
+
 /* AddVariableShotDebrisEffectMtx2: count particles at once at pos, aimed by emit, framed by mtx. */
 void nw_ptlpc_burst(int type, struct nuvec_s *pos, int count, const struct numtx_s *emit, const struct numtx_s *mtx)
 {
     const NwPtlPCEffect *fx = ptl.fx[type];
     float dist = CameraEmitterDistance(pos);
-    if (count <= 0 || dist < fx->emit_range[0] || fx->emit_range[1] < dist) {
+    const bool ranged = !(fx->given & 1ull << NW_PTLPC_W_REPEAT); /* repeat: round the camera */
+    if (count <= 0 || (ranged && (dist < fx->emit_range[0] || fx->emit_range[1] < dist))) {
         return;
     }
     NwPtlPCRun *r = run_of(pc.burst[type]);
@@ -683,14 +790,13 @@ void nw_ptlpc_tick(int paused)
     }
     pc.sim.group = debris_render_group;
     NwPtlPCSimStep(&pc.sim, 1.0f / 60.0f, pc_switch);
+    deaths();
 }
 
-/* The drawing order (PTL 20): by order, lower first; in one order the emitters of older files first, in the order
-   the runtime holds them (as before PTL 20), then PTL 20's, far before near. */
+/* The drawing order: by order, lower first; in one order far before near, then as the runtime holds them. */
 typedef struct Drawn {
     uint32_t run;
     int32_t order;
-    bool sorted; /* a PTL 20 effect's: by distance */
     float distance;
 } Drawn;
 
@@ -700,13 +806,61 @@ static int drawn_cmp(const void *pa, const void *pb)
     if (a->order != b->order) {
         return a->order < b->order ? -1 : 1;
     }
-    if (a->sorted != b->sorted) {
-        return a->sorted ? 1 : -1;
-    }
-    if (a->sorted && a->distance != b->distance) {
+    if (a->distance != b->distance) {
         return a->distance > b->distance ? -1 : 1;
     }
     return a->run < b->run ? -1 : a->run > b->run;
+}
+
+/* the look of a lit emitter this frame, its own copy in the frame's records (the packet takes it from there):
+   the level's lights where its particles are now, at their centre, as one object there would get them
+   (port/lightpc.h). The shader lights each particle at its own place with them. base as it is when nothing lights. */
+static const NwPcPtl *lit_look(const NwPtlPCRun *r, const NwPcPtl *base, const struct numtx_s *m, float grav)
+{
+    const float now = (float)pc.sim.clock;
+    float c[3] = { 0.0f, 0.0f, 0.0f };
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < r->count; i++) {
+        const NwPtlPCParticle *p = &r->parts[i];
+        const float t = now - p->birth;
+        if (t < 0.0f || p->rate * t > 63.0f) {
+            continue;
+        }
+        c[0] += p->pos[0] + p->mom[0] * t;
+        c[1] += p->pos[1] + p->mom[1] * t + grav * t * t;
+        c[2] += p->pos[2] + p->mom[2] * t;
+        n++;
+    }
+    if (!n) {
+        return base;
+    }
+    for (int k = 0; k < 3; k++) {
+        c[k] /= (float)n;
+    }
+    const float frame[4][4] = { { m->_00, m->_01, m->_02, 0.0f }, { m->_10, m->_11, m->_12, 0.0f },
+                                { m->_20, m->_21, m->_22, 0.0f }, { m->_30, m->_31, m->_32, 0.0f } };
+    float at[3];
+    for (int k = 0; k < 3; k++) {
+        at[k] = c[0] * frame[0][k] + c[1] * frame[1][k] + c[2] * frame[2][k] + frame[3][k];
+    }
+    NwPcLights l;
+    if (!nw_lightpc_at(at, &l)) {
+        return base;
+    }
+    NwPcPtl *look = nw_rndr_alloc(sizeof(*look));
+    *look = *base;
+    const bool tone = nw_lightpc_pc() && nw_lightpc_hdr();
+    look->lit[0] = r->fx->lit;
+    look->lit[1] = (float)SDL_min(l.points, 8u);
+    look->lit[2] = tone ? 1.0f : 0.0f;
+    look->lit[3] = SDL_powf(2.0f, nw_lightpc_level()->exposure);
+    SDL_memcpy(look->lit_frame, frame, sizeof(frame));
+    SDL_memcpy(look->lit_ambient, l.ambient, sizeof(l.ambient));
+    SDL_memcpy(look->lit_dir, l.dir, sizeof(l.dir));
+    SDL_memcpy(look->lit_col, l.col, sizeof(l.col));
+    SDL_memcpy(look->lit_point, l.point, sizeof(look->lit_point));
+    SDL_memcpy(look->lit_cone, l.cone, sizeof(look->lit_cone));
+    return look;
 }
 
 /* DebrisDraw: each emitter's particles through the PC render path; local ones framed by the emitter. after 0: the
@@ -733,17 +887,17 @@ void nw_ptlpc_draw(int after)
             continue;
         }
         const NwPtlPCEffect *fx = r->fx;
-        const bool pc20 = ptl.version[r->tag] >= 20;
-        const int32_t order = pc20 ? fx->order : 0;
+        const int32_t order = fx->order;
         if ((order < 0) == (after != 0)) {
             continue;
         }
         struct nuvec_s at = { r->pos[0], r->pos[1], r->pos[2] };
-        float distance = (!r->burst && fx->draw_range > 0.0f) || pc20 ? CameraEmitterDistance(&at) : 0.0f;
-        if (!r->burst && fx->draw_range > 0.0f && distance > NW_WIDE_SCALE(fx->draw_range, nw_wide.draw)) {
+        const bool ranged = !r->burst && fx->draw_range > 0.0f && !(fx->given & 1ull << NW_PTLPC_W_REPEAT);
+        float distance = CameraEmitterDistance(&at);
+        if (ranged && distance > NW_WIDE_SCALE(fx->draw_range, nw_wide.draw)) {
             continue;
         }
-        drawn[n++] = (Drawn){ i, order, pc20, distance };
+        drawn[n++] = (Drawn){ i, order, distance };
     }
     SDL_qsort(drawn, n, sizeof(*drawn), drawn_cmp);
     for (uint32_t d = 0; d < n; d++) {
@@ -762,8 +916,12 @@ void nw_ptlpc_draw(int after)
         const int32_t u1 = (int32_t)SDL_lround(fx->rect[0] * 16.0), v1 = (int32_t)SDL_lround(fx->rect[1] * 16.0);
         const int32_t u2 = (int32_t)SDL_lround(fx->rect[2] * 16.0), v2 = (int32_t)SDL_lround(fx->rect[3] * 16.0);
         const int32_t uv[8] = { u1, v1, u2, v1, u1, v2, u2, v2 };
+        const NwPcPtl *look = look_of(r->tag);
+        if (fx->lit > 0.0f) {
+            look = lit_look(r, look, &m, t->grav);
+        }
         nw_rndr_pc_particles((const void *)(uintptr_t)(uint32_t)r->key, fx, (const NwPtl *)r->parts, r->count,
-                             DebMat[t->mat], &m, t->grav, (float)pc.sim.clock, uv, look_of(r->tag));
+                             DebMat[t->mat], &m, t->grav, (float)pc.sim.clock, uv, look);
     }
 }
 
@@ -810,4 +968,102 @@ void nw_ptlpc_start_placed(void)
         r->group = e->group;
         pc.placed[pc.nplaced++] = key;
     }
+}
+
+/* ---- STUFF\PTLNAMES_PC.TXT over the game's own names (InitGameDebris, concern 99-ptlpc) ---- */
+
+extern struct ldata_s LData[44];
+
+/* The level whose file name is name (FIRE_R for levels\a\fire_r\fire_r), -1 none. */
+static int level_named(const char *name)
+{
+    for (int i = 0; i < (int)SDL_arraysize(LData); i++) {
+        const char *file = LData[i].path ? SDL_strrchr(LData[i].path, '\\') : NULL;
+        if (file && !SDL_strcasecmp(file + 1, name)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* The table of the game's places that start an effect by name, as the file sets it: read once, checked whole, then
+   applied whole (a file with a mistake changes nothing, said in the log). The names the game resolves after this are
+   the file's; the level masks too. */
+void nw_ptlpc_names(struct gdeb_s *table, int count)
+{
+    static bool done;
+    if (done) {
+        return;
+    }
+    done = true;
+    const char *setting = SDL_getenv("NUWORLD_PTLPC");
+    if ((setting && !SDL_strcmp(setting, "off")) || !nw_rev) {
+        return;
+    }
+    static const char path[] = "stuff\\ptlnames_pc.txt";
+    size_t size;
+    char *bytes = nw_animpc_read(path, &size);
+    if (!bytes) {
+        return;
+    }
+    NwPtlPCNames names;
+    NUCOREPCERROR_s error = { { 0 } };
+    bool ok = NwPtlPCNamesRead(&names, bytes, size, path, &error);
+    SDL_free(bytes);
+    for (uint32_t i = 0; ok && i < names.count; i++) {
+        const NwPtlPCName *n = &names.names[i];
+        bool found = n->index >= 0 && n->index < count;
+        for (int k = 0; n->slot && k < count && !found; k++) {
+            found = !SDL_strcmp(table[k].name, n->slot);
+        }
+        if (!found) {
+            ok = NuCorePCFail(&error, "%s:%d: slot %s: the game has no such place", path, n->line,
+                              n->slot ? n->slot : "?");
+        }
+        for (uint32_t l = 0; ok && l < n->level_count; l++) {
+            if (level_named(n->levels[l]) < 0) {
+                ok = NuCorePCFail(&error, "%s:%d: no level %s", path, n->line, n->levels[l]);
+            }
+        }
+    }
+    if (!ok) {
+        nw_log_warn(NW_LOG_LOAD, "ptlpc: %s; the game's own names apply", error.text[0] ? error.text : "out of memory");
+        NwPtlPCNamesFree(&names);
+        return;
+    }
+    /* the places by their game names first, so a name names the same places whatever the file renamed */
+    char **given = SDL_calloc((size_t)count, sizeof(*given));
+    uint64_t *masks = SDL_calloc((size_t)count, sizeof(*masks));
+    bool *set = SDL_calloc((size_t)count, sizeof(*set));
+    for (uint32_t i = 0; given && masks && set && i < names.count; i++) {
+        const NwPtlPCName *n = &names.names[i];
+        uint64_t mask = 0;
+        for (uint32_t l = 0; l < n->level_count; l++) {
+            mask |= 1ull << level_named(n->levels[l]);
+        }
+        for (int k = 0; k < count; k++) {
+            if (n->slot ? SDL_strcmp(table[k].name, n->slot) != 0 : k != n->index) {
+                continue;
+            }
+            set[k] = true; /* given by its name and its index both: the later line's */
+            SDL_free(given[k]);
+            given[k] = n->effect ? SDL_strdup(n->effect) : NULL; /* kept for the process's life, as the game's */
+            masks[k] = !n->effect ? 0 : n->all ? ~0ull : n->levels_given ? mask : table[k].levbits;
+        }
+    }
+    int changed = 0;
+    for (int k = 0; given && masks && set && k < count; k++) {
+        if (set[k]) {
+            if (given[k]) {
+                table[k].name = given[k];
+            }
+            table[k].levbits = masks[k];
+            changed++;
+        }
+    }
+    SDL_free(given);
+    SDL_free(masks);
+    SDL_free(set);
+    nw_log_info(NW_LOG_LOAD, "ptlpc: %s: %d of the game's %d places set", path, changed, count);
+    NwPtlPCNamesFree(&names);
 }

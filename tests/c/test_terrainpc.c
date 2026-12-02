@@ -151,6 +151,13 @@ static size_t build(Buf *f, bool crc)
     return f->size;
 }
 
+/* The CRC written again after a test changed the file's bytes, so the change itself is what the reader meets. */
+static void seal(Buf *f)
+{
+    uint32_t sum = crc32_of(f->data + 32, f->size - 32);
+    memcpy(f->data + 20, &sum, 4);
+}
+
 static NUTERRPC_s *load(const Buf *f, NUCOREPCERROR_s *error)
 {
     return NuTerrPCLoad(f->data, f->size, "test_PC.TER", error);
@@ -161,7 +168,7 @@ static void test_bytes_freed(void)
 {
     Buf f;
     NUCOREPCERROR_s error;
-    build(&f, false);
+    build(&f, true);
     uint8_t *copy = malloc(f.size);
     memcpy(copy, f.data, f.size);
     NUTERRPC_s *terr = NuTerrPCLoad(copy, f.size, "test_PC.TER", &error);
@@ -175,7 +182,7 @@ static void test_read(void)
 {
     Buf f;
     NUCOREPCERROR_s error;
-    build(&f, false);
+    build(&f, true);
     NUTERRPC_s *terr = load(&f, &error);
     CHECK(terr);
     if (!terr) {
@@ -204,7 +211,7 @@ static void test_moved(void)
 {
     Buf f;
     NUCOREPCERROR_s error;
-    build(&f, false);
+    build(&f, true);
     NUTERRPC_s *terr = load(&f, &error);
     CHECK(terr);
     if (!terr) {
@@ -244,30 +251,34 @@ static void test_refusals(void)
     CHECK(terr); /* the CRC of a good file matches */
     NuTerrPCFree(terr);
     f.data[f.size - 20] ^= 1;
-    expect_refused(&f, "CRC32");
+    expect_refused(&f, "CRC32 does not match");
 
-    build(&f, false);
+    build(&f, false); /* the CRC is required */
+    expect_refused(&f, "no CRC32");
+
+    build(&f, true);
     f.data[0] = 'X';
     expect_refused(&f, "TERP");
 
-    build(&f, false);
+    build(&f, true);
     f.data[4] = 2;
     expect_refused(&f, "version");
 
-    build(&f, false);
+    build(&f, true);
     f.size -= 16;
     expect_refused(&f, "bytes");
 
-    build(&f, false);
-    f.data[12] = 2;
+    build(&f, true);
+    f.data[12] = 3;
     expect_refused(&f, "header flags");
 
-    build(&f, false); /* the second triangle of the pair turned the other way */
+    build(&f, true); /* the second triangle of the pair turned the other way */
     uint32_t tris = 0;
     memcpy(&tris, f.data + 32 + 16 * 2 + 8, 4);
     uint16_t c = 1, b = 2;
     memcpy(f.data + tris + 8 + 10 + 2, &c, 2);
     memcpy(f.data + tris + 8 + 10 + 4, &b, 2);
+    seal(&f);
     expect_refused(&f, "not a pair");
 }
 
@@ -292,6 +303,41 @@ static void test_surfaces(void)
         CHECK(!t && strstr(error.text, "surfaces.txt:"));
         NuTerrPCSurfacesFree(t);
     }
+}
+
+static void test_bvh(void)
+{
+    NUTERRPCBOX_s boxes[640];
+    for (uint32_t i = 0; i < SDL_arraysize(boxes); i++) {
+        float x = (float)((i * 13) % 41);
+        float y = (float)(i % 7);
+        boxes[i] = (NUTERRPCBOX_s){ { x, y, -1 }, { x + 1, y + 1, 1 } };
+    }
+    NUTERRPCBVH_s *tree = NuTerrPCBvhBuild(boxes, SDL_arraysize(boxes));
+    NUTERRPCHITS_s hits = { 0 };
+    CHECK(tree);
+    if (tree) {
+        NUTERRPCBOX_s all = { { -1, -1, -1 }, { 42, 8, 1 } };
+        CHECK(NuTerrPCBvhQuery(tree, &all, &hits) && hits.count == SDL_arraysize(boxes));
+        for (uint32_t i = 0; i < hits.count; i++) {
+            CHECK(hits.items[i] == i);
+        }
+        for (int x = -1; x <= 42; x++) {
+            NUTERRPCBOX_s query = { { (float)x, 3, 1 }, { (float)x, 3, 1 } };
+            CHECK(NuTerrPCBvhQuery(tree, &query, &hits));
+            uint32_t next = 0;
+            for (uint32_t i = 0; i < SDL_arraysize(boxes); i++) {
+                if (boxes[i].min[0] <= x && boxes[i].max[0] >= x &&
+                    boxes[i].min[1] <= 3 && boxes[i].max[1] >= 3) {
+                    CHECK(next < hits.count && hits.items[next] == i);
+                    next++;
+                }
+            }
+            CHECK(next == hits.count);
+        }
+    }
+    NuTerrPCHitsFree(&hits);
+    NuTerrPCBvhFree(tree);
 }
 
 /* Every *_PC.TER of a folder loads, and every record of every piece can be made. */
@@ -335,6 +381,7 @@ int main(int argc, char **argv)
     test_moved();
     test_refusals();
     test_surfaces();
+    test_bvh();
     if (argc > 1) {
         test_folder(argv[1]);
     }

@@ -1,0 +1,20 @@
+--- a/src/game/game_deb.c
++++ b/src/game/game_deb.c
+@@ -876,9 +876,17 @@ debris:
+ }
+ 
+ 
++#ifdef NW_HOST
++/* src/port/ptlpcbridge.c: STUFF\PTLNAMES_PC.TXT, the names and levels of this table as a mod sets them (PTL 22). */
++void nw_ptlpc_names(struct gdeb_s *table, int count);
++#endif
++
+ void InitGameDebris(void) {
+     s32 i;
+ 
++#ifdef NW_HOST
++    nw_ptlpc_names(GDeb, 170);
++#endif
+     for (i = 0; i < 170; i++) {
+         GDeb[i].i = -1;
+         if (((GDeb[i].levbits >> Level) & 1) != 0) {

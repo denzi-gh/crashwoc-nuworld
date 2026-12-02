@@ -1,0 +1,1104 @@
+--- a/src/gamelib/terrain.c
++++ b/src/gamelib/terrain.c
+@@ -116,6 +116,21 @@
+ #include "nu3d/nucamera.h"
+ #include "nu3d/nugscn.h"
+ #include "gamelib/terrain.h"
++
++typedef struct {
++    const u32 *indices;
++    u32 count;
++} NwTerScan;
++extern NwTerScan nw_terpc_record_scan(const tertype *records, int count,
++                                     float minx, float miny, float minz, float maxx, float maxy, float maxz);
++extern NwTerScan nw_terpc_piece_scan(const TerrainSetType *terrain, const s16 *pieces, int count,
++                                    float minx, float miny, float minz, float maxx, float maxy, float maxz);
++extern NwTerScan nw_terpc_wall_scan(const WallSplineType *wall, float minx, float minz, float maxx, float maxz);
++extern struct nuvec_s *nw_terpc_wall_points(void);
++extern _Bool nw_terpc_wall_add(const struct nuvec_s *segment, int retail_limit);
++extern tertype **nw_terpc_hit_list(tertype **inline_data, tertype ***limit);
++extern _Bool nw_terpc_hit_room(tertype **inline_data, tertype ***write, short **header, tertype ***limit);
++extern int nw_terpc_scan_slot(int available, int wall);
+ #include "nups2/ps2ctl.h"
+ 
+ /* Terrain collision info structures (offsets verified against retail asm). */
+@@ -165,6 +180,7 @@
+     struct nuvec_s tempvec[2];/* 0xB4 */
+     tertype rotter;           /* 0xCC */
+     tertype *hitdata[512];    /* 0x130 */
++    tertype **shadowdata;     /* Host-side list from NewScan, when it grows. */
+ } TerTempInfoType;
+ 
+ typedef struct {
+@@ -1427,17 +1443,16 @@
+         }
+     }
+     if (id >= 0) {
+-        lastwrite = (short *)TerI->hitdata;
++        lastwrite = (short *)nw_terpc_hit_list(TerI->hitdata, &maxdata);
+         index = id;
+         CurTerr->pollist[index].timer = 8;
+         maxx = pos.x + 0.1f;
+         maxz = pos.z + 0.1f;
+         minx = pos.x - 0.1f;
+         minz = pos.z - 0.1f;
+-        hitdata = TerI->hitdata + 1;
+-        maxdata = hitdata + 0x1FC;
++        hitdata = (tertype **)lastwrite + 1;
+         hitcnt = 0;
+-        curdata = (short *)CurTerr->pollist[index].hitdata;
++        curdata = (short *)nw_terpc_hit_list(CurTerr->pollist[index].hitdata, 0);
+         while (*curdata > 0) {
+             curobj = curdata[1];
+             situ = &CurTerr->terr[curobj];
+@@ -1451,11 +1466,15 @@
+                 for (lp = *curdata; lp > 0; lp--, curter++) {
+                     ter = *curter;
+                     if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+-                        (tminz < ter->maxz) && (hitdata < maxdata) &&
+-                        ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))) {
+-                        *hitdata = ter;
+-                        hitdata++;
+-                        hitcnt++;
++                        (tminz < ter->maxz) && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
++                        (hitdata < maxdata || nw_terpc_hit_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata))) {
++                        *hitdata++ = ter;
++                        if (++hitcnt == 32767) {
++                            lastwrite[0] = hitcnt;
++                            lastwrite[1] = curobj;
++                            lastwrite = (short *)hitdata++;
++                            hitcnt = 0;
++                        }
+                     }
+                 }
+                 if (hitcnt != 0) {
+@@ -1472,9 +1491,9 @@
+         }
+     } else {
+         TerI->hitcnt = 0;
+-        lastwrite = (short *)CurTerr->pollist[index].hitdata;
+-        hitdata = CurTerr->pollist[index].hitdata + 1;
+-        maxdata = hitdata + 0x1FC;
++        TerrainPollType *poll = &CurTerr->pollist[index];
++        lastwrite = (short *)nw_terpc_hit_list(poll->hitdata, &maxdata);
++        hitdata = (tertype **)lastwrite + 1;
+         hitcnt = 0;
+         maxx = pos.x + 1.0f;
+         maxz = pos.z + 1.0f;
+@@ -1484,7 +1503,12 @@
+             if ((maxx >= CurTerr->terrgroup[a].bounds[0]) && (maxz >= CurTerr->terrgroup[a].bounds[1]) &&
+                 (minx <= CurTerr->terrgroup[a].bounds[2]) && (minz <= CurTerr->terrgroup[a].bounds[3])) {
+                 list = CurTerr->terrlist + CurTerr->terrgroup[a].start;
+-                for (b = 0; b < CurTerr->terrgroup[a].count; b++, list++) {
++                short *pieces = list;
++                NwTerScan piece_hits = nw_terpc_piece_scan(CurTerr, pieces, CurTerr->terrgroup[a].count,
++                                                             minx, -3.402823466e+38F, minz,
++                                                             maxx, 3.402823466e+38F, maxz);
++                for (b = 0; (u32)b < piece_hits.count; b++) {
++                    list = pieces + (piece_hits.indices ? piece_hits.indices[b] : (u32)b);
+                     situ = &CurTerr->terr[*list];
+                     if ((maxx >= situ->min.x) && (maxz >= situ->min.z) && (minx <= situ->max.x) &&
+                         (minz < situ->max.z) && (situ->type != -1)) {
+@@ -1498,16 +1522,24 @@
+                             ter = (tertype *)(group + 1);
+                             if ((tmaxx >= group->bounds[0]) && (tminx < group->bounds[1])) {
+                                 if ((tmaxz >= group->bounds[2]) && (tminz < group->bounds[3])) {
+-                                    for (; c > 0; c--) {
++                                    tertype *records = ter;
++                                    NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, -3.402823466e+38F, tminz,
++                                                                                 tmaxx, 3.402823466e+38F, tmaxz);
++                                    for (u32 candidate = 0; candidate < candidates.count; candidate++) {
++                                        ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+                                         if ((tmaxx >= ter->minx) && (tminx < ter->maxx) &&
+                                             (tmaxz >= ter->minz) && (tminz < ter->maxz) &&
+-                                            (hitdata < maxdata)) {
+-                                            *hitdata = ter;
+-                                            hitdata++;
+-                                            hitcnt++;
++                                            (hitdata < maxdata || nw_terpc_hit_room(poll->hitdata, &hitdata, &lastwrite, &maxdata))) {
++                                            *hitdata++ = ter;
++                                            if (++hitcnt == 32767) {
++                                                lastwrite[0] = hitcnt;
++                                                lastwrite[1] = *list;
++                                                lastwrite = (short *)hitdata++;
++                                                hitcnt = 0;
++                                            }
+                                         }
+-                                        ter++;
+                                     }
++                                    ter = records + c;
+                                     group = (TerrainGroupType *)ter;
+                                 } else {
+                                     group = (TerrainGroupType *)(ter + c);
+@@ -1532,15 +1564,14 @@
+         CurTerr->pollist[index].z = ppos->z;
+         lastwrite[0] = 0;
+         lastwrite[1] = 0;
+-        lastwrite = (short *)TerI->hitdata;
++        lastwrite = (short *)nw_terpc_hit_list(TerI->hitdata, &maxdata);
+         maxx = pos.x + 0.1f;
+         maxz = pos.z + 0.1f;
+         minx = pos.x - 0.1f;
+         minz = pos.z - 0.1f;
+-        hitdata = TerI->hitdata + 1;
+-        maxdata = hitdata + 0x1FC;
++        hitdata = (tertype **)lastwrite + 1;
+         hitcnt = 0;
+-        curdata = (short *)CurTerr->pollist[index].hitdata;
++        curdata = (short *)nw_terpc_hit_list(CurTerr->pollist[index].hitdata, 0);
+         while (*curdata > 0) {
+             curobj = curdata[1];
+             situ = &CurTerr->terr[curobj];
+@@ -1554,11 +1585,15 @@
+                 for (lp = *curdata; lp > 0; lp--, curter++) {
+                     ter = *curter;
+                     if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+-                        (tminz < ter->maxz) && (hitdata < maxdata) &&
+-                        ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))) {
+-                        *hitdata = ter;
+-                        hitdata++;
+-                        hitcnt++;
++                        (tminz < ter->maxz) && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
++                        (hitdata < maxdata || nw_terpc_hit_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata))) {
++                        *hitdata++ = ter;
++                        if (++hitcnt == 32767) {
++                            lastwrite[0] = hitcnt;
++                            lastwrite[1] = curobj;
++                            lastwrite = (short *)hitdata++;
++                            hitcnt = 0;
++                        }
+                     }
+                 }
+                 if (hitcnt != 0) {
+@@ -1616,16 +1651,24 @@
+                     ter = (tertype *)(group + 1);
+                     if ((tmaxx >= group->bounds[0]) && (tminx < group->bounds[1])) {
+                         if ((tmaxz >= group->bounds[2]) && (tminz < group->bounds[3])) {
+-                            for (; c > 0; c--) {
++                            tertype *records = ter;
++                            NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, -3.402823466e+38F, tminz,
++                                                                         tmaxx, 3.402823466e+38F, tmaxz);
++                            for (u32 candidate = 0; candidate < candidates.count; candidate++) {
++                                ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+                                 if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+-                                    (tminz < ter->maxz) && (hitdata < maxdata) &&
+-                                    ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))) {
+-                                    *hitdata = ter;
+-                                    hitdata++;
+-                                    hitcnt++;
++                                    (tminz < ter->maxz) && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
++                                    (hitdata < maxdata || nw_terpc_hit_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata))) {
++                                    *hitdata++ = ter;
++                                    if (++hitcnt == 32767) {
++                                        lastwrite[0] = hitcnt;
++                                        lastwrite[1] = *list;
++                                        lastwrite = (short *)hitdata++;
++                                        hitcnt = 0;
++                                    }
+                                 }
+-                                ter++;
+                             }
++                            ter = records + c;
+                             group = (TerrainGroupType *)ter;
+                         } else {
+                             group = (TerrainGroupType *)(ter + c);
+@@ -1646,6 +1689,7 @@
+     }
+     lastwrite[0] = 0;
+     lastwrite[1] = 0;
++    TerI->shadowdata = nw_terpc_hit_list(TerI->hitdata, 0);
+ }
+ 
+ 
+@@ -1683,6 +1727,7 @@
+     f32 mag;
+     s32 scalecnt;
+ 
++    TerI->shadowdata = 0;
+     pos = *ppos;
+     scalecnt = 0;
+     index = -1;
+@@ -1712,7 +1757,7 @@
+         hitdata = TerI->hitdata + 1;
+         maxdata = hitdata + 0x1FC;
+         hitcnt = 0;
+-        curdata = (short *)CurTerr->pollist[index].hitdata;
++        curdata = (short *)nw_terpc_hit_list(CurTerr->pollist[index].hitdata, 0);
+         while (*curdata > 0) {
+             curobj = curdata[1];
+             situ = &CurTerr->terr[curobj];
+@@ -1726,8 +1771,8 @@
+                 for (lp = *curdata; lp > 0; lp--, curter++) {
+                     ter = *curter;
+                     if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+-                        (tminz < ter->maxz) && (hitdata < maxdata) &&
+-                        ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))) {
++                        (tminz < ter->maxz) && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
++                        (hitdata < maxdata || nw_terpc_scan_slot(0, 0))) {
+                         *hitdata = ter;
+                         hitdata++;
+                         hitcnt++;
+@@ -1747,9 +1792,9 @@
+         }
+     } else {
+         TerI->hitcnt = 0;
+-        lastwrite = (short *)CurTerr->pollist[index].hitdata;
+-        hitdata = CurTerr->pollist[index].hitdata + 1;
+-        maxdata = hitdata + 0x1FC;
++        TerrainPollType *poll = &CurTerr->pollist[index];
++        lastwrite = (short *)nw_terpc_hit_list(poll->hitdata, &maxdata);
++        hitdata = (tertype **)lastwrite + 1;
+         hitcnt = 0;
+         maxx = pos.x + 1.0f;
+         maxz = pos.z + 1.0f;
+@@ -1759,7 +1804,12 @@
+             if ((maxx >= CurTerr->terrgroup[a].bounds[0]) && (maxz >= CurTerr->terrgroup[a].bounds[1]) &&
+                 (minx <= CurTerr->terrgroup[a].bounds[2]) && (minz <= CurTerr->terrgroup[a].bounds[3])) {
+                 list = CurTerr->terrlist + CurTerr->terrgroup[a].start;
+-                for (b = 0; b < CurTerr->terrgroup[a].count; b++, list++) {
++                short *pieces = list;
++                NwTerScan piece_hits = nw_terpc_piece_scan(CurTerr, pieces, CurTerr->terrgroup[a].count,
++                                                             minx, -3.402823466e+38F, minz,
++                                                             maxx, 3.402823466e+38F, maxz);
++                for (b = 0; (u32)b < piece_hits.count; b++) {
++                    list = pieces + (piece_hits.indices ? piece_hits.indices[b] : (u32)b);
+                     situ = &CurTerr->terr[*list];
+                     if ((maxx >= situ->min.x) && (maxz >= situ->min.z) && (minx <= situ->max.x) &&
+                         (minz < situ->max.z) && (situ->type != -1)) {
+@@ -1773,16 +1823,24 @@
+                             ter = (tertype *)(group + 1);
+                             if ((tmaxx >= group->bounds[0]) && (tminx < group->bounds[1])) {
+                                 if ((tmaxz >= group->bounds[2]) && (tminz < group->bounds[3])) {
+-                                    for (; c > 0; c--) {
++                                    tertype *records = ter;
++                                    NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, -3.402823466e+38F, tminz,
++                                                                                 tmaxx, 3.402823466e+38F, tmaxz);
++                                    for (u32 candidate = 0; candidate < candidates.count; candidate++) {
++                                        ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+                                         if ((tmaxx >= ter->minx) && (tminx < ter->maxx) &&
+                                             (tmaxz >= ter->minz) && (tminz < ter->maxz) &&
+-                                            (hitdata < maxdata)) {
+-                                            *hitdata = ter;
+-                                            hitdata++;
+-                                            hitcnt++;
++                                            (hitdata < maxdata || nw_terpc_hit_room(poll->hitdata, &hitdata, &lastwrite, &maxdata))) {
++                                            *hitdata++ = ter;
++                                            if (++hitcnt == 32767) {
++                                                lastwrite[0] = hitcnt;
++                                                lastwrite[1] = *list;
++                                                lastwrite = (short *)hitdata++;
++                                                hitcnt = 0;
++                                            }
+                                         }
+-                                        ter++;
+                                     }
++                                    ter = records + c;
+                                     group = (TerrainGroupType *)ter;
+                                 } else {
+                                     group = (TerrainGroupType *)(ter + c);
+@@ -1815,7 +1873,7 @@
+         hitdata = TerI->hitdata + 1;
+         maxdata = hitdata + 0x1FC;
+         hitcnt = 0;
+-        curdata = (short *)CurTerr->pollist[index].hitdata;
++        curdata = (short *)nw_terpc_hit_list(CurTerr->pollist[index].hitdata, 0);
+         while (*curdata > 0) {
+             curobj = curdata[1];
+             situ = &CurTerr->terr[curobj];
+@@ -1829,8 +1887,8 @@
+                 for (lp = *curdata; lp > 0; lp--, curter++) {
+                     ter = *curter;
+                     if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+-                        (tminz < ter->maxz) && (hitdata < maxdata) &&
+-                        ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))) {
++                        (tminz < ter->maxz) && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
++                        (hitdata < maxdata || nw_terpc_scan_slot(0, 0))) {
+                         *hitdata = ter;
+                         hitdata++;
+                         hitcnt++;
+@@ -1891,7 +1949,7 @@
+                 while (group->start >= 0) {
+                     ter = (tertype *)(group + 1);
+                     for (c = group->count; c > 0; c--, ter++) {
+-                        if ((hitdata < maxdata) && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))) {
++                        if (((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) && (hitdata < maxdata || nw_terpc_scan_slot(0, 0))) {
+                             rotpnts[0].x = ter->pnts[0].x;
+                             rotpnts[0].y = ter->pnts[0].y;
+                             rotpnts[0].z = ter->pnts[0].z;
+@@ -1984,16 +2042,20 @@
+                 ter = (tertype *)(group + 1);
+                 if ((tmaxx >= group->bounds[0]) && (tminx < group->bounds[1])) {
+                     if ((tmaxz >= group->bounds[2]) && (tminz < group->bounds[3])) {
+-                        for (; c > 0; c--) {
++                        tertype *records = ter;
++                        NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, -3.402823466e+38F, tminz,
++                                                                     tmaxx, 3.402823466e+38F, tmaxz);
++                        for (u32 candidate = 0; candidate < candidates.count; candidate++) {
++                            ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+                             if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+-                                (tminz < ter->maxz) && (hitdata < maxdata) &&
+-                                ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))) {
++                                (tminz < ter->maxz) && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
++                                (hitdata < maxdata || nw_terpc_scan_slot(0, 0))) {
+                                 *hitdata = ter;
+                                 hitdata++;
+                                 hitcnt++;
+                             }
+-                            ter++;
+                         }
++                        ter = records + c;
+                         group = (TerrainGroupType *)ter;
+                     } else {
+                         group = (TerrainGroupType *)(ter + c);
+@@ -2059,7 +2121,7 @@
+     castnum = -1;
+     ecastnum2 = -1;
+     ecastnum = -1;
+-    CurData = (short *)TerI->hitdata;
++    CurData = (short *)(TerI->shadowdata ? TerI->shadowdata : TerI->hitdata);
+     while (*(short *)CurData > 0) {
+         tx = pos->x - CurTerr->terr[CurData[1]].Location.x;
+         tz = pos->z - CurTerr->terr[CurData[1]].Location.z;
+@@ -2638,6 +2700,7 @@
+ }
+ 
+ s32 HitWallSpline(void) {
++    const struct nuvec_s *wall_points = nw_terpc_wall_points();
+     struct nuvec_s norm;
+     struct nuvec_s dir;
+     struct nuvec_s hitpos;
+@@ -2656,18 +2719,18 @@
+     }
+     hit = 0.0f;
+     for (lp = 0; lp < WallSplCount; lp += 2) {
+-        if (NW_REV(DABS(TerI->curpos.x - WallSplList[lp].x) < 64.0, NuFabs(TerI->curpos.x - WallSplList[lp].x) < 64.0f) &&
+-            NW_REV(DABS(TerI->curpos.z - WallSplList[lp].z) < 64.0, NuFabs(TerI->curpos.z - WallSplList[lp].z) < 64.0f)) {
+-            norm.x = WallSplList[lp + 1].z - WallSplList[lp].z;
+-            norm.z = WallSplList[lp].x - WallSplList[lp + 1].x;
++        if (NW_REV(DABS(TerI->curpos.x - wall_points[lp].x) < 64.0, NuFabs(TerI->curpos.x - wall_points[lp].x) < 64.0f) &&
++            NW_REV(DABS(TerI->curpos.z - wall_points[lp].z) < 64.0, NuFabs(TerI->curpos.z - wall_points[lp].z) < 64.0f)) {
++            norm.x = wall_points[lp + 1].z - wall_points[lp].z;
++            norm.z = wall_points[lp].x - wall_points[lp + 1].x;
+             NuVecNorm(&norm, &norm);
+-            ps = norm.x * (TerI->curpos.x - WallSplList[lp].x) +
+-                 norm.z * (TerI->curpos.z - WallSplList[lp].z) - TerI->size;
+-            pe = norm.x * (TerI->curpos.x + TerI->curvel.x - WallSplList[lp].x) +
+-                 norm.z * (TerI->curpos.z + TerI->curvel.z - WallSplList[lp].z) - TerI->size;
++            ps = norm.x * (TerI->curpos.x - wall_points[lp].x) +
++                 norm.z * (TerI->curpos.z - wall_points[lp].z) - TerI->size;
++            pe = norm.x * (TerI->curpos.x + TerI->curvel.x - wall_points[lp].x) +
++                 norm.z * (TerI->curpos.z + TerI->curvel.z - wall_points[lp].z) - TerI->size;
+             if (((pe < 0.0f) || (ps < 0.0f)) && (ps > -TerI->size)) {
+-                dir.x = WallSplList[lp + 1].x - WallSplList[lp].x;
+-                dir.z = WallSplList[lp + 1].z - WallSplList[lp].z;
++                dir.x = wall_points[lp + 1].x - wall_points[lp].x;
++                dir.z = wall_points[lp + 1].z - wall_points[lp].z;
+                 if (ps < 0.0f) {
+                     t = 1e-9f;
+                     hitpos.x = TerI->curpos.x - norm.x * ps - TerI->size * norm.x;
+@@ -2677,9 +2740,9 @@
+                     hitpos.x = TerI->curpos.x + TerI->curvel.x * t - TerI->size * norm.x;
+                     hitpos.z = TerI->curpos.z + TerI->curvel.z * t - TerI->size * norm.z;
+                 }
+-                dist = dir.x * (hitpos.x - WallSplList[lp].x) + dir.z * (hitpos.z - WallSplList[lp].z);
++                dist = dir.x * (hitpos.x - wall_points[lp].x) + dir.z * (hitpos.z - wall_points[lp].z);
+                 if ((dist >= -0.00005f) &&
+-                    (-dir.x * (hitpos.x - WallSplList[lp + 1].x) - dir.z * (hitpos.z - WallSplList[lp + 1].z) >=
++                    (-dir.x * (hitpos.x - wall_points[lp + 1].x) - dir.z * (hitpos.z - wall_points[lp + 1].z) >=
+                      -0.00005f) &&
+                     (t < TerI->hittime)) {
+                     if (ps > 0.0f) {
+@@ -2696,24 +2759,24 @@
+                 }
+             }
+             radsq = (TerI->size + 0.005f + TerI->vellen) * (TerI->size + 0.005f + TerI->vellen);
+-            if (NW_REV(DABS(WallSplList[lp].x - TerI->curpos.x) < 64.0, NuFabs(WallSplList[lp].x - TerI->curpos.x) < 64.0f) &&
+-                NW_REV(DABS(WallSplList[lp].z - TerI->curpos.z) < 64.0, NuFabs(WallSplList[lp].z - TerI->curpos.z) < 64.0f) &&
+-                ((WallSplList[lp].x - TerI->curpos.x) * (WallSplList[lp].x - TerI->curpos.x) +
+-                 (WallSplList[lp].z - TerI->curpos.z) * (WallSplList[lp].z - TerI->curpos.z) < radsq)) {
++            if (NW_REV(DABS(wall_points[lp].x - TerI->curpos.x) < 64.0, NuFabs(wall_points[lp].x - TerI->curpos.x) < 64.0f) &&
++                NW_REV(DABS(wall_points[lp].z - TerI->curpos.z) < 64.0, NuFabs(wall_points[lp].z - TerI->curpos.z) < 64.0f) &&
++                ((wall_points[lp].x - TerI->curpos.x) * (wall_points[lp].x - TerI->curpos.x) +
++                 (wall_points[lp].z - TerI->curpos.z) * (wall_points[lp].z - TerI->curpos.z) < radsq)) {
+                 dir.x = TerI->curvel.x;
+                 dir.y = 0.0f;
+                 dir.z = TerI->curvel.z;
+                 NuVecNorm(&dir, &dir);
+-                dist = dir.x * (WallSplList[lp].x - TerI->curpos.x) + dir.z * (WallSplList[lp].z - TerI->curpos.z);
++                dist = dir.x * (wall_points[lp].x - TerI->curpos.x) + dir.z * (wall_points[lp].z - TerI->curpos.z);
+                 if (dist >= 0.0f) {
+                     hitpos.x = TerI->curpos.x + dir.x * dist;
+                     hitpos.z = TerI->curpos.z + dir.z * dist;
+-                    if ((WallSplList[lp].x - hitpos.x) * (WallSplList[lp].x - hitpos.x) +
+-                        (WallSplList[lp].z - hitpos.z) * (WallSplList[lp].z - hitpos.z) <=
++                    if ((wall_points[lp].x - hitpos.x) * (wall_points[lp].x - hitpos.x) +
++                        (wall_points[lp].z - hitpos.z) * (wall_points[lp].z - hitpos.z) <=
+                         (TerI->size + 0.0005f) * (TerI->size + 0.0005f)) {
+                         dist -= NuFsqrt(TerI->size * TerI->size -
+-                                        (WallSplList[lp].x - hitpos.x) * (WallSplList[lp].x - hitpos.x) -
+-                                        (WallSplList[lp].z - hitpos.z) * (WallSplList[lp].z - hitpos.z));
++                                        (wall_points[lp].x - hitpos.x) * (wall_points[lp].x - hitpos.x) -
++                                        (wall_points[lp].z - hitpos.z) * (wall_points[lp].z - hitpos.z));
+                         if ((dist >= -0.0005f) &&
+                             (dist * dist <= TerI->curvel.x * TerI->curvel.x + TerI->curvel.z * TerI->curvel.z)) {
+                             time = dist / NuFsqrt(TerI->curvel.x * TerI->curvel.x + TerI->curvel.z * TerI->curvel.z);
+@@ -2721,8 +2784,8 @@
+                                 time = 0.0f;
+                             }
+                             if (time < TerI->hittime) {
+-                                norm.x = TerI->curpos.x + dir.x * dist - WallSplList[lp].x;
+-                                norm.z = TerI->curpos.z + dir.z * dist - WallSplList[lp].z;
++                                norm.x = TerI->curpos.x + dir.x * dist - wall_points[lp].x;
++                                norm.z = TerI->curpos.z + dir.z * dist - wall_points[lp].z;
+                                 hit = 1.0f;
+                                 NuVecNorm(&norm, &norm);
+                                 TerI->hittype = 1;
+@@ -2732,11 +2795,11 @@
+                                 TerI->hitnorm.z = norm.z;
+                                 TerI->hitterrno = -1;
+                             }
+-                        } else if ((WallSplList[lp].x - TerI->curpos.x) * (WallSplList[lp].x - TerI->curpos.x) +
+-                                   (WallSplList[lp].z - TerI->curpos.z) * (WallSplList[lp].z - TerI->curpos.z) <=
++                        } else if ((wall_points[lp].x - TerI->curpos.x) * (wall_points[lp].x - TerI->curpos.x) +
++                                   (wall_points[lp].z - TerI->curpos.z) * (wall_points[lp].z - TerI->curpos.z) <=
+                                    (TerI->size + 0.0005f) * (TerI->size + 0.0005f)) {
+-                            norm.x = TerI->curpos.x - WallSplList[lp].x;
+-                            norm.z = TerI->curpos.z - WallSplList[lp].z;
++                            norm.x = TerI->curpos.x - wall_points[lp].x;
++                            norm.z = TerI->curpos.z - wall_points[lp].z;
+                             hit = 1.0f;
+                             NuVecNorm(&norm, &norm);
+                             TerI->hittype = 0x11;
+@@ -2745,11 +2808,11 @@
+                             TerI->hitnorm.y = norm.y;
+                             TerI->hitnorm.z = norm.z;
+                         }
+-                    } else if ((WallSplList[lp].x - TerI->curpos.x) * (WallSplList[lp].x - TerI->curpos.x) +
+-                               (WallSplList[lp].z - TerI->curpos.z) * (WallSplList[lp].z - TerI->curpos.z) <=
++                    } else if ((wall_points[lp].x - TerI->curpos.x) * (wall_points[lp].x - TerI->curpos.x) +
++                               (wall_points[lp].z - TerI->curpos.z) * (wall_points[lp].z - TerI->curpos.z) <=
+                                (TerI->size + 0.0005f) * (TerI->size + 0.0005f)) {
+-                        norm.x = TerI->curpos.x - WallSplList[lp].x;
+-                        norm.z = TerI->curpos.z - WallSplList[lp].z;
++                        norm.x = TerI->curpos.x - wall_points[lp].x;
++                        norm.z = TerI->curpos.z - wall_points[lp].z;
+                         hit = 1.0f;
+                         NuVecNorm(&norm, &norm);
+                         TerI->hittype = 0x11;
+@@ -2758,11 +2821,11 @@
+                         TerI->hitnorm.y = norm.y;
+                         TerI->hitnorm.z = norm.z;
+                     }
+-                } else if ((WallSplList[lp].x - TerI->curpos.x) * (WallSplList[lp].x - TerI->curpos.x) +
+-                           (WallSplList[lp].z - TerI->curpos.z) * (WallSplList[lp].z - TerI->curpos.z) <=
++                } else if ((wall_points[lp].x - TerI->curpos.x) * (wall_points[lp].x - TerI->curpos.x) +
++                           (wall_points[lp].z - TerI->curpos.z) * (wall_points[lp].z - TerI->curpos.z) <=
+                            (TerI->size + 0.0005f) * (TerI->size + 0.0005f)) {
+-                    norm.x = TerI->curpos.x - WallSplList[lp].x;
+-                    norm.z = TerI->curpos.z - WallSplList[lp].z;
++                    norm.x = TerI->curpos.x - wall_points[lp].x;
++                    norm.z = TerI->curpos.z - wall_points[lp].z;
+                     hit = 1.0f;
+                     NuVecNorm(&norm, &norm);
+                     TerI->hittype = 0x11;
+@@ -3295,6 +3358,7 @@
+         curSphereter = 0;
+         ScaleTerrain = ScaleTerrainT2;
+         TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
++        TerI->shadowdata = 0;
+         TerI->yscale = TerITemp->yscale;
+         TerI->yscalesq = TerITemp->yscalesq;
+         TerI->inyscale = TerITemp->inyscale;
+@@ -3598,6 +3662,7 @@
+     }
+     TerITemp = TerI;
+     TerI = TerITemp2 = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     CurData = TerITemp->PlatScanStart;
+     WriteData = (short *)&TerI->hitdata[0];
+     while (*CurData > 0) {
+@@ -3841,6 +3906,7 @@
+     PlatCrush = 0;
+     terrhitflags = 0;
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     TerI->yscale = 1.0f;
+     TerI->yscalesq = TerI->yscale * TerI->yscale;
+     TerI->inyscale = 1.0f / TerI->yscale;
+@@ -3876,6 +3942,7 @@
+         return 2000000.0f;
+     }
+     TerI = NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     pos = *ppos;
+     NewScan(&pos, 0, 0);
+     NewCast(&pos, 5.0f);
+@@ -3890,6 +3957,7 @@
+         return 2000000.0f;
+     }
+     TerI = NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     pos = *ppos;
+     NewScan(&pos, extramask, 0);
+     NewCast(&pos, 5.0f);
+@@ -3904,6 +3972,7 @@
+         return 2000000.0f;
+     }
+     TerI = NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     pos = *ppos;
+     NewScan(&pos, 0, 0);
+     NewCast(&pos, tol);
+@@ -3918,6 +3987,7 @@
+         return 2000000.0f;
+     }
+     TerI = NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     pos = *ppos;
+     NewScan(&pos, extramask, 0);
+     NewCast(&pos, tol);
+@@ -3932,6 +4002,7 @@
+         return 2000000.0f;
+     }
+     TerI = NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     pos = *ppos;
+     NewScan(&pos, 0, 1);
+     NewCast(&pos, 5.0f);
+@@ -3946,6 +4017,7 @@
+         return 2000000.0f;
+     }
+     TerI = NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     pos = *ppos;
+     NewScan(&pos, extramask, 1);
+     NewCast(&pos, 5.0f);
+@@ -3960,6 +4032,7 @@
+         return 2000000.0f;
+     }
+     TerI = NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     pos = *ppos;
+     NewScanRot(&pos, extramask);
+     NewCast(&pos, 5.0f);
+@@ -3974,6 +4047,7 @@
+         return 2000000.0f;
+     }
+     TerI = NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     pos = *ppos;
+     NewScan(&pos, 0, 1);
+     NewCast(&pos, tol);
+@@ -3988,6 +4062,7 @@
+         return 2000000.0f;
+     }
+     TerI = NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     pos = *ppos;
+     NewScan(&pos, extramask, 1);
+     NewCast(&pos, tol);
+@@ -4214,20 +4289,21 @@
+ 
+ 
+ void DrawWallSpline(f32 y) {
++    const struct nuvec_s *wall_points = nw_terpc_wall_points();
+     struct nuvec_s end;
+     struct nuvec_s start;
+     s32 lp;
+ 
+     if (WallSplCount != 0) {
+         for (lp = 0; lp < WallSplCount; lp += 2) {
+-            start.x = WallSplList[lp].x;
+-            start.z = WallSplList[lp].z;
++            start.x = wall_points[lp].x;
++            start.z = wall_points[lp].z;
+             if (lp == WallSplCount) {
+                 end.x = start.x;
+                 end.z = start.z;
+             } else {
+-                end.x = WallSplList[lp + 1].x;
+-                end.z = WallSplList[lp + 1].z;
++                end.x = wall_points[lp + 1].x;
++                end.z = wall_points[lp + 1].z;
+             }
+             NuRndrLine3dDbg(start.x, y, start.z, end.x, y, end.z, 0x80808080);
+         }
+@@ -4285,6 +4361,7 @@
+     terrhitflags = 0;
+     CurTrackInfo = ScanTerrId(flags);
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     TerI->inyscalesq = TerI->inyscale = TerI->yscalesq = TerI->yscale = 1.0f;
+     TerI->size = size;
+     TerI->sizediv = NW_EE_DIV(1.0f, size);
+@@ -4490,6 +4567,7 @@
+     }
+ 
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     TerI->yscale = yscale;
+     TerI->yscalesq = TerI->yscale * TerI->yscale;
+     TerI->inyscale = 1.0f / yscale;
+@@ -4627,6 +4705,7 @@
+     TerrPolyObj = -1;
+     TerrPoly = 0;
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     TerI->inyscalesq = TerI->inyscale = TerI->yscalesq = TerI->yscale = 1.0f;
+     TerI->size = size;
+     TerI->sizediv = NW_EE_DIV(1.0f, TerI->size);
+@@ -4660,6 +4739,7 @@
+     TerrPolyObj = -1;
+     TerrPoly = 0;
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     TerI->inyscalesq = TerI->inyscale = TerI->yscalesq = TerI->yscale = 1.0f;
+     TerI->size = size;
+     TerI->sizediv = NW_EE_DIV(1.0f, TerI->size);
+@@ -4694,6 +4774,7 @@
+     TerrPolyObj = -1;
+     TerrPoly = 0;
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     TerI->inyscalesq = TerI->inyscale = TerI->yscalesq = TerI->yscale = 1.0f;
+     TerI->size = size;
+     TerI->sizediv = NW_EE_DIV(1.0f, TerI->size);
+@@ -4728,6 +4809,7 @@
+     TerrPolyObj = -1;
+     TerrPoly = 0;
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     TerI->inyscalesq = TerI->inyscale = TerI->yscalesq = TerI->yscale = 1.0f;
+     TerI->size = size;
+     TerI->sizediv = NW_EE_DIV(1.0f, TerI->size);
+@@ -4827,7 +4909,12 @@
+         if ((maxx >= CurTerr->terrgroup[a].bounds[0]) && (maxz >= CurTerr->terrgroup[a].bounds[1]) &&
+             (minx <= CurTerr->terrgroup[a].bounds[2]) && (minz <= CurTerr->terrgroup[a].bounds[3])) {
+             ttemp = &CurTerr->terrlist[CurTerr->terrgroup[a].start];
+-            for (b = 0; b < CurTerr->terrgroup[a].count; b++, ttemp++) {
++            short *pieces = ttemp;
++            NwTerScan piece_hits = nw_terpc_piece_scan(CurTerr, pieces, CurTerr->terrgroup[a].count,
++                                                         minx, miny, minz,
++                                                         maxx, maxy, maxz);
++            for (b = 0; (u32)b < piece_hits.count; b++) {
++                ttemp = pieces + (piece_hits.indices ? piece_hits.indices[b] : (u32)b);
+                 mbuf2 = &CurTerr->terr[*ttemp];
+                 if ((maxx >= mbuf2->min.x) && (maxy >= mbuf2->min.y) && (maxz >= mbuf2->min.z) &&
+                     (minx <= mbuf2->max.x) && (miny < mbuf2->max.y) && (minz < mbuf2->max.z) &&
+@@ -4844,16 +4931,20 @@
+                         ter = (tertype *)(group + 1);
+                         if ((tmaxx >= group->bounds[0]) && (tminx < group->bounds[1]) &&
+                             (tmaxz >= group->bounds[2]) && (tminz < group->bounds[3])) {
+-                            for (; c > 0; c--) {
++                            tertype *records = ter;
++                            NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, tminy, tminz,
++                                                                         tmaxx, tmaxy, tmaxz);
++                            for (u32 candidate = 0; candidate < candidates.count; candidate++) {
++                                ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+                                 if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+                                     (tminz < ter->maxz) && (tmaxy >= ter->miny) && (tminy < ter->maxy) &&
+-                                    (HitData < MaxData) &&
+-                                    ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))) {
++                                    ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
++                                    (HitData < MaxData || nw_terpc_scan_slot(0, 0))) {
+                                     *HitData++ = ter;
+                                     HitCnt++;
+                                 }
+-                                ter++;
+                             }
++                            ter = records + c;
+                             group = (TerrainGroupType *)ter;
+                         } else {
+                             group = (TerrainGroupType *)&ter[c];
+@@ -4934,17 +5025,21 @@
+                         ter = (tertype *)(group + 1);
+                         if ((tmaxx >= group->bounds[0]) && (tminx < group->bounds[1]) &&
+                             (tmaxz >= group->bounds[2]) && (tminz < group->bounds[3])) {
+-                            for (; c > 0; c--) {
++                            tertype *records = ter;
++                            NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, tminy, tminz,
++                                                                         tmaxx, tmaxy, tmaxz);
++                            for (u32 candidate = 0; candidate < candidates.count; candidate++) {
++                                ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+                                 if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+                                     (tminz < ter->maxz) && (tmaxy >= ter->miny) && (tminy < ter->maxy) &&
+-                                    (platinrange = 1, (HitData < MaxData) &&
+-                                                          ((ter->info[1] == 0) ||
+-                                                           ((ter->info[1] & extramask) != 0)))) {
++                                    (platinrange = 1, ((ter->info[1] == 0) ||
++                                                           ((ter->info[1] & extramask) != 0)) &&
++                                                          (HitData < MaxData || nw_terpc_scan_slot(0, 0)))) {
+                                     *HitData++ = ter;
+                                     HitCnt++;
+                                 }
+-                                ter++;
+                             }
++                            ter = records + c;
+                             group = (TerrainGroupType *)ter;
+                         } else {
+                             group = (TerrainGroupType *)&ter[c];
+@@ -4963,8 +5058,8 @@
+                         ter = (tertype *)(group + 1);
+                         for (; c > 0; c--) {
+                             platinrange = 1;
+-                            if ((HitData < MaxData) &&
+-                                ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))) {
++                            if (((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
++                                (HitData < MaxData || nw_terpc_scan_slot(0, 0))) {
+                                 pnts[0].x = ter->pnts[0].x;
+                                 pnts[0].y = ter->pnts[0].y;
+                                 pnts[0].z = ter->pnts[0].z;
+@@ -5056,7 +5151,9 @@
+     maxx = maxx + 0.02;
+     maxz = maxz + 0.02;
+     for (WallSpl = CurTerr->wallinfo; WallSpl != 0; WallSpl = ((WallSplineType **)WallSpl)[-1]) {
+-        for (a = 0; a < WallSpl->count; a += 0x10) {
++        NwTerScan stretches = nw_terpc_wall_scan(WallSpl, minx, minz, maxx, maxz);
++        for (u32 stretch = 0; stretch < stretches.count; stretch++) {
++            a = 16 * (stretches.indices ? stretches.indices[stretch] : stretch);
+             if (WallSpl->spl[a].y != 2147483648.0f) {
+                 if ((WallSpl->spl[a + 1].y >= minx) && (WallSpl->spl[a].y <= maxx) &&
+                     (WallSpl->spl[a + 3].y >= minz) && (WallSpl->spl[a + 2].y <= maxz)) {
+@@ -5075,7 +5172,7 @@
+                      ((WallSpl->spl[b + 1].x >= minx) && (WallSpl->spl[b].x <= maxx))) &&
+                     (((WallSpl->spl[b].z >= minz) && (WallSpl->spl[b + 1].z <= maxz)) ||
+                      ((WallSpl->spl[b + 1].z >= minz) && (WallSpl->spl[b].z <= maxz))) &&
+-                    (WallSplCount < 0x40)) {
++                    nw_terpc_scan_slot(WallSplCount < 0x40, 1)) {
+                     *walldata++ = &WallSpl->spl[b];
+                 }
+             }
+@@ -5202,8 +5299,8 @@
+                         if ((tmaxx >= (*curter)->minx) && (tminx < (*curter)->maxx) &&
+                             (tmaxz >= (*curter)->minz) && (tminz < (*curter)->maxz) &&
+                             (tmaxy >= (*curter)->miny) && (tminy < (*curter)->maxy) &&
+-                            (HitData < MaxData) &&
+-                            (((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0))) {
++                            (((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0)) &&
++                            (HitData < MaxData || nw_terpc_scan_slot(0, 0))) {
+                             *HitData++ = *curter;
+                             HitCnt++;
+                         }
+@@ -5220,8 +5317,7 @@
+                 if (tn < mbuf2->radius + radmov) {
+                     curter = (tertype **)(CurData + SCAN_SLOT);
+                     for (lp = *CurData; lp > 0; lp--, curter++) {
+-                        if ((HitData < MaxData) &&
+-                            (((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0)) &&
++                        if ((((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0)) &&
+                             (((*curter)->pnts[0].x > tminx) || ((*curter)->pnts[1].x > tminx) ||
+                              ((*curter)->pnts[2].x > tminx) || ((*curter)->pnts[3].x > tminx)) &&
+                             (((*curter)->pnts[0].x < tmaxx) || ((*curter)->pnts[1].x < tmaxx) ||
+@@ -5229,7 +5325,8 @@
+                             (((*curter)->pnts[0].z > tminz) || ((*curter)->pnts[1].z > tminz) ||
+                              ((*curter)->pnts[2].z > tminz) || ((*curter)->pnts[3].z > tminz)) &&
+                             (((*curter)->pnts[0].z < tmaxz) || ((*curter)->pnts[1].z < tmaxz) ||
+-                             ((*curter)->pnts[2].z < tmaxz) || ((*curter)->pnts[3].z < tmaxz))) {
++                             ((*curter)->pnts[2].z < tmaxz) || ((*curter)->pnts[3].z < tmaxz))
++                            && (HitData < MaxData || nw_terpc_scan_slot(0, 0))) {
+                             *HitData++ = *curter;
+                             HitCnt++;
+                         }
+@@ -5253,8 +5350,8 @@
+                     if ((tmaxx >= (*curter)->minx) && (tminx < (*curter)->maxx) &&
+                         (tmaxz >= (*curter)->minz) && (tminz < (*curter)->maxz) &&
+                         (tmaxy >= (*curter)->miny) && (tminy < (*curter)->maxy) &&
+-                        (HitData < MaxData) &&
+-                        (((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0))) {
++                        (((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0)) &&
++                        (HitData < MaxData || nw_terpc_scan_slot(0, 0))) {
+                         *HitData++ = *curter;
+                         HitCnt++;
+                     }
+@@ -5331,6 +5428,7 @@
+         return;
+     }
+     TerI->hitcnt = 0;
++    TerI->shadowdata = 0;
+     LastWrite = (short *)TerI->hitdata;
+     HitData = TerI->hitdata + 1;
+     MaxData = HitData + 0x1FC;
+@@ -5425,8 +5523,8 @@
+                         if ((tmaxx >= (*curter)->minx) && (tminx < (*curter)->maxx) &&
+                             (tmaxz >= (*curter)->minz) && (tminz < (*curter)->maxz) &&
+                             (tmaxy >= (*curter)->miny) && (tminy < (*curter)->maxy) &&
+-                            (HitData < MaxData) &&
+-                            (((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0))) {
++                            (((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0)) &&
++                            (HitData < MaxData || nw_terpc_scan_slot(0, 0))) {
+                             *HitData++ = *curter;
+                             HitCnt++;
+                         }
+@@ -5442,8 +5540,7 @@
+                      ((maxz + minz) * 0.5f - mbuf2->Location.z) * ((maxz + minz) * 0.5f - mbuf2->Location.z);
+                 if (tn < mbuf2->radius + radmov) {
+                     for (lp = *CurData; lp > 0; lp--, curter++) {
+-                        if ((HitData < MaxData) &&
+-                            (((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0)) &&
++                        if ((((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0)) &&
+                             (((*curter)->pnts[0].x > tminx) || ((*curter)->pnts[1].x > tminx) ||
+                              ((*curter)->pnts[2].x > tminx) || ((*curter)->pnts[3].x > tminx)) &&
+                             (((*curter)->pnts[0].x < tmaxx) || ((*curter)->pnts[1].x < tmaxx) ||
+@@ -5451,7 +5548,8 @@
+                             (((*curter)->pnts[0].z > tminz) || ((*curter)->pnts[1].z > tminz) ||
+                              ((*curter)->pnts[2].z > tminz) || ((*curter)->pnts[3].z > tminz)) &&
+                             (((*curter)->pnts[0].z < tmaxz) || ((*curter)->pnts[1].z < tmaxz) ||
+-                             ((*curter)->pnts[2].z < tmaxz) || ((*curter)->pnts[3].z < tmaxz))) {
++                             ((*curter)->pnts[2].z < tmaxz) || ((*curter)->pnts[3].z < tmaxz))
++                            && (HitData < MaxData || nw_terpc_scan_slot(0, 0))) {
+                             *HitData++ = *curter;
+                             HitCnt++;
+                         }
+@@ -5473,8 +5571,8 @@
+                 if ((tmaxx >= (*curter)->minx) && (tminx < (*curter)->maxx) &&
+                     (tmaxz >= (*curter)->minz) && (tminz < (*curter)->maxz) &&
+                     (tmaxy >= (*curter)->miny) && (tminy < (*curter)->maxy) &&
+-                    (HitData < MaxData) &&
+-                    (((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0))) {
++                    (((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0)) &&
++                    (HitData < MaxData || nw_terpc_scan_slot(0, 0))) {
+                     *HitData++ = *curter;
+                     HitCnt++;
+                 }
+@@ -5505,12 +5603,8 @@
+         if (((((*spl)[0].x >= minx) && ((*spl)[1].x <= maxx)) ||
+              (((*spl)[1].x >= minx) && ((*spl)[0].x <= maxx))) &&
+             ((((*spl)[0].z >= minz) && ((*spl)[1].z <= maxz)) ||
+-             (((*spl)[1].z >= minz) && ((*spl)[0].z <= maxz))) &&
+-            (WallSplCount < 0x40)) {
+-            WallSplList[WallSplCount] = (*spl)[0];
+-            WallSplCount++;
+-            WallSplList[WallSplCount] = (*spl)[1];
+-            WallSplCount++;
++             (((*spl)[1].z >= minz) && ((*spl)[0].z <= maxz))) ) {
++            nw_terpc_wall_add(*spl, 64);
+         }
+         CurData += SCAN_SLOT;
+     }
+@@ -5529,6 +5623,7 @@
+     TerrPolyObj = -1;
+     TerrPoly = 0;
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     TerI->inyscalesq = TerI->inyscale = TerI->yscalesq = TerI->yscale = 1.0f;
+     TerI->size = size;
+     TerI->sizediv = NW_EE_DIV(1.0f, TerI->size);
+@@ -5561,6 +5656,7 @@
+         return 0;
+     }
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     TerI->inyscalesq = TerI->inyscale = TerI->yscalesq = TerI->yscale = 1.0f;
+     TerI->size = size;
+     TerI->sizediv = NW_EE_DIV(1.0f, TerI->size);
+@@ -5630,6 +5726,7 @@
+     struct nuvec4_s rotpnts[4];
+     struct nuvec4_s rotnorm[2];
+ 
++    TerI->shadowdata = 0;
+     ScaleTerrain = ScaleTerrainT1;
+     scalecnt = 0;
+     TerI->hitcnt = 0;
+@@ -5739,7 +5836,7 @@
+                 ter = (tertype *)(group + 1);
+                 for (c = group->count; c > 0; c--, ter++) {
+                     platinrange = 1;
+-                    if ((hitdata < maxdata) && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))) {
++                    if (((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) && (hitdata < maxdata || nw_terpc_scan_slot(0, 0))) {
+                         rotpnts[0].x = ter->pnts[0].x;
+                         rotpnts[0].y = ter->pnts[0].y;
+                         rotpnts[0].z = ter->pnts[0].z;
+@@ -5829,12 +5926,16 @@
+             c = group->count;
+             if ((tmaxx >= group->bounds[0]) && (tminx < group->bounds[1])) {
+                 if ((tmaxz >= group->bounds[2]) && (tminz < group->bounds[3])) {
+-                    for (; c > 0; c--, ter++) {
++                    tertype *records = ter;
++                    NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, tminy, tminz,
++                                                                 tmaxx, tmaxy, tmaxz);
++                    for (u32 candidate = 0; candidate < candidates.count; candidate++) {
++                        ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+                         if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+                             (tminz < ter->maxz) && (tmaxy >= ter->miny) && (tminy < ter->maxy)) {
+                             platinrange = 1;
+-                            if ((hitdata < maxdata) &&
+-                                ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))) {
++                            if (((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
++                                (hitdata < maxdata || nw_terpc_scan_slot(0, 0))) {
+                                 if (TerI->yscale == 1.0f) {
+                                     *hitdata++ = ter;
+                                     hitcnt++;
+@@ -5882,6 +5983,7 @@
+                             }
+                         }
+                     }
++                    ter = records + c;
+                     group = (TerrainGroupType *)ter;
+                 } else {
+                     group = (TerrainGroupType *)(ter + c);
+@@ -5911,6 +6013,7 @@
+     TerrPolyObj = -1;
+     TerrPoly = 0;
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
++    TerI->shadowdata = 0;
+     TerI->inyscalesq = TerI->inyscale = TerI->yscalesq = TerI->yscale = 1.0f;
+     TerI->size = size;
+     TerI->sizediv = NW_EE_DIV(1.0f, TerI->size);
+@@ -5970,6 +6073,7 @@
+     struct nuvec4_s norm[2];
+ 
+     curscltemp = 0;
++    TerI->shadowdata = 0;
+     ScaleTerrain = ScaleTerrainT1;
+     TerI->hitcnt = 0;
+     LastWrite = (short*)TerI->hitdata;
+@@ -6031,7 +6135,12 @@
+             && (minz <= CurTerr->terrgroup[a].bounds[3])
+         ) {
+             ttemp = CurTerr->terrlist + CurTerr->terrgroup[a].start;
+-            for (b = 0; b < CurTerr->terrgroup[a].count; b++, ttemp++) {
++            short *pieces = ttemp;
++            NwTerScan piece_hits = nw_terpc_piece_scan(CurTerr, pieces, CurTerr->terrgroup[a].count,
++                                                         minx, miny, minz,
++                                                         maxx, maxy, maxz);
++            for (b = 0; (u32)b < piece_hits.count; b++) {
++                ttemp = pieces + (piece_hits.indices ? piece_hits.indices[b] : (u32)b);
+                 mbuf2 = CurTerr->terr + *ttemp;
+                 if (
+                     (maxx >= mbuf2->min.x)
+@@ -6062,7 +6171,11 @@
+                                     (tmaxz >= *(float*)&modp[6])
+                                     && (tminz < *(float*)&modp[8])
+                                 ) {
+-                                    for (; c > 0; c--) {
++                                    tertype *records = ter;
++                                    NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, tminy, tminz,
++                                                                                 tmaxx, tmaxy, tmaxz);
++                                    for (u32 candidate = 0; candidate < candidates.count; candidate++) {
++                                        ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+                                         if (
+                                             (tmaxx >= ter->minx)
+                                             && (tminx < ter->maxx)
+@@ -6070,8 +6183,8 @@
+                                             && (tminz < ter->maxz)
+                                             && (tmaxy >= ter->miny)
+                                             && (tminy < ter->maxy)
+-                                            && (HitData < MaxData)
+                                             && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))
++                                            && (HitData < MaxData || nw_terpc_scan_slot(0, 0))
+                                         ) {
+                                             if (TerI->yscale == 1.0f) {
+                                                 *HitData = ter;
+@@ -6123,8 +6236,8 @@
+                                                 curscltemp++;
+                                             }
+                                         }
+-                                        ter++;
+                                     }
++                                    ter = records + c;
+                                 modp = (short*)ter;
+                             } else {
+                                 modp = (short*)(ter + c);
+@@ -6178,7 +6291,11 @@
+                             (tmaxz >= *(float*)&modp[6])
+                             && (tminz < *(float*)&modp[8])
+                         ) {
+-                            for (; c > 0; c--) {
++                            tertype *records = ter;
++                            NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, tminy, tminz,
++                                                                         tmaxx, tmaxy, tmaxz);
++                            for (u32 candidate = 0; candidate < candidates.count; candidate++) {
++                                ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+                                 if (
+                                     (tmaxx >= ter->minx)
+                                     && (tminx < ter->maxx)
+@@ -6186,8 +6303,8 @@
+                                     && (tminz < ter->maxz)
+                                     && (tmaxy >= ter->miny)
+                                     && (tminy < ter->maxy)
+-                                    && (HitData < MaxData)
+                                     && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))
++                                    && (HitData < MaxData || nw_terpc_scan_slot(0, 0))
+                                 ) {
+                                     if (TerI->yscale == 1.0f) {
+                                         *HitData = ter;
+@@ -6235,8 +6352,8 @@
+                                         curscltemp++;
+                                     }
+                                 }
+-                                ter++;
+                             }
++                            ter = records + c;
+                             modp = (short*)ter;
+                         }
+                         else {
+@@ -6324,8 +6441,8 @@
+                         for (; c > 0; c--) {
+                             platinrange = 1;
+                             if (
+-                                (HitData < MaxData)
+-                                && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))
++                                ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))
++                                && (HitData < MaxData || nw_terpc_scan_slot(0, 0))
+                             ) {
+                                 pnts[0].x = ter->pnts[0].x;
+                                 pnts[0].y = ter->pnts[0].y;
+@@ -6469,7 +6586,11 @@
+                             (tmaxz >= *(float*)&modp[6])
+                             && (tminz < *(float*)&modp[8])
+                         ) {
+-                            for (; c > 0; c--) {
++                            tertype *records = ter;
++                            NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, tminy, tminz,
++                                                                         tmaxx, tmaxy, tmaxz);
++                            for (u32 candidate = 0; candidate < candidates.count; candidate++) {
++                                ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+                                 if (
+                                     (tmaxx >= ter->minx)
+                                     && (tminx < ter->maxx)
+@@ -6477,8 +6598,8 @@
+                                     && (tminz < ter->maxz)
+                                     && (tmaxy >= ter->miny)
+                                     && (tminy < ter->maxy)
+-                                    && (platinrange = 1,HitData < MaxData)
+-                                    && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))
++                                    && (platinrange = 1, ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))
++                                    && (HitData < MaxData || nw_terpc_scan_slot(0, 0)))
+                                 ) {
+                                     if (TerI->yscale == 1.0f) {
+                                         *HitData = ter;
+@@ -6526,8 +6647,8 @@
+                                         curscltemp++;
+                                     }
+                                 }
+-                                ter++;
+                             }
++                            ter = records + c;
+                             modp = (short *)ter;
+                         }
+                         else {
+@@ -6559,7 +6680,9 @@
+     WallSplCount = 0;
+ 
+     for (WallSpl = (WallSplineType *)CurTerr->wallinfo; WallSpl != 0; WallSpl = ((WallSplineType **)WallSpl)[-1]) {
+-        for (a = 0; a < WallSpl->count; a += 0x10) {
++        NwTerScan stretches = nw_terpc_wall_scan(WallSpl, minx, minz, maxx, maxz);
++        for (u32 stretch = 0; stretch < stretches.count; stretch++) {
++            a = 16 * (stretches.indices ? stretches.indices[stretch] : stretch);
+             if (WallSpl->spl[a].y != 2147483648.0f) {
+                 if (
+                     (WallSpl->spl[a + 1].y >= minx)
+@@ -6590,12 +6713,8 @@
+                         ((WallSpl->spl[b].z >= minz) && (WallSpl->spl[b + 1].z <= maxz))
+                         || ((WallSpl->spl[b + 1].z >= minz) && (WallSpl->spl[b].z <= maxz))
+                     )
+-                    && (WallSplCount < 0x40)
+                 ) {
+-                    WallSplList[WallSplCount] = WallSpl->spl[b];
+-                    WallSplCount++;
+-                    WallSplList[WallSplCount] = WallSpl->spl[b + 1];
+-                    WallSplCount++;
++                    nw_terpc_wall_add(&WallSpl->spl[b], 64);
+                 }
+             }
+         }

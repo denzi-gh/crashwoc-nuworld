@@ -234,6 +234,11 @@ In mode pc with `shadows on`. The player picks `[video] pc_shadows`: `off`,
   `shadow_range`, such as a sky dome.
 - With shadows on, retail's stencil shadow of the player steps aside. The disc
   under the feet stays.
+- The game's painted shadows (the `.shd` files under the characters) follow
+  `[video] shd_shadows`: `auto` (default) leaves them out where the sun's
+  shadows reach (85% of `shadow_range`, where those start to fade), `on` keeps
+  them everywhere as the game does, `off` never draws them.
+  `NUWORLD_SHD=auto`, `on` or `off` overrides it.
 
 ### Spots, animated lights, signals
 

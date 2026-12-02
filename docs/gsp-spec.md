@@ -784,11 +784,32 @@ than bit 0.
 **When it is used** is decided by the PC lighting, not by the file or the
 bridge: always for new scenes; for a scene with `flags` bit 0 (a converted
 scene) only with the option `[video] pc_indirect` (off by default), as the
-lighting decides HDR. The bake (the LGT side, a C library and the command
-`nuworld_irrv_bake <scene.GSP> -o <scene.irrv>`) reads the GSP, casts rays
-against its meshes (a hit: vertex colour × the material's mean texel × 2,
-made linear; a miss: the sky, today the LGT global ambient) and writes the
-two blocks' bytes, table headers included; `gsp_tool` embeds them as they are.
+lighting decides HDR.
+
+**The bake** (the LGT side: the library `src/port/irrvbake/` and the command
+`nuworld_irrv_bake <scene.GSP> -o <scene.irrv> [--sky r g b] [--cell c]
+[--rays n] [--max-probes n]`) reads the GSP and casts the same rays from
+every probe:
+
+- Only the visible, opaque, non-sky nodes' meshes block rays.
+- A hit sees the vertex colour (`k / 128`) × the material's alpha-weighted
+  mean texel (untextured: 128/255), made linear with gamma 2.2 (the part of a
+  colour above 1 is intensity and stays linear).
+- A miss sees the sky (`--sky`, in the game's units; the LGT global ambient).
+- A probe whose rays hit back faces is inside geometry: past 10 % of the rays
+  its validity `w` falls, and at 35 % it is 0.
+- The rays are projected on first-order spherical harmonics, cosine-convolved
+  and divided by π, so a uniform sky of colour `c` gives `E(n) = c`: the
+  volume can stand in for the global ambient.
+
+**The `.irrv` file** the bake writes holds the two blocks one after the other,
+each a 16-byte header (`id[4]`, `u16` version 1, `u16` flags 0, `u64` size)
+followed by the block's bytes, table header included (rows, row size, rows).
+`gsp_tool.py embed-irrv NAME.GSP NAME.irrv [-o OUT.GSP]` checks it with the
+reader's rules and copies the blocks into the GSP as they are, replacing any
+volume there; every other block is kept byte for byte, and the CRC is
+rewritten when the file has one. `--remove` takes the volume out (giving back
+the same bytes as before the embedding).
 
 ## 5. How the game uses a GSP (the bridge)
 
@@ -801,12 +822,12 @@ them (section 6).
 
 ### 5.1 Loading
 
-`NUWORLD_GSP=on` (section 7) enables it. In the game's `NuGScnLoad` /
+It is on by default (`NUWORLD_SCENEPC`, section 7). In the game's `NuGScnLoad` /
 `NuGScnLoadFix` (`src/port/nugscn.c`):
 
 1. `nw_gsp_read(filename)` looks for `NAME.GSP` beside the `.GSC` the game
-   asked for (levels only: the shared scenes of `STUFF/` stay on their
-   `.GSC`). It loads and checks the file (`src/port/gsp/file.c`) and refuses
+   asked for, in a level's folder or in `STUFF/` (the shared scenes: fonts,
+   crates, fruit…) alike. It loads and checks the file (`src/port/gsp/file.c`) and refuses
    it, with a log line, if `INFO.sha256` is not the SHA-256 of the `.GSC` the
    file system serves for the current revision. A GSP converted from another
    revision never runs; the `.GSC` loads instead.
@@ -865,14 +886,16 @@ specials). Both reach `nw_gsp_draw_object`, which records the object's meshes
 for the PC renderer (section 6). Objects of a `.GSC` take the legacy path.
 
 The bridge also hands the scene's irradiance volume (section 4) to the PC
-lighting: each frame, on the game thread after the scene's setup,
-`nw_rndr_pc_volume(const NwPcVolume *)` (`src/gfx/pcvolume.h`, owned by the
-lighting) with the `IRRV` row as it is, a pointer to the `IRRP` rows and a
-serial that is new for each volume loaded; NULL when the scene has none. It
-passes the volume whenever the scene has one, whatever the options: whether
-it is used is the lighting's decision. The data stay valid and unchanged
-until the bridge passes NULL or another volume (the render thread uploads
-them when the serial changes); the bridge frees them with the scene.
+lighting with `nw_rndr_pc_volume(const NwPcVolume *)` (`src/gfx/pcvolume.h`,
+owned by the lighting): the `IRRV` row as it is, a pointer to the `IRRP` rows
+and a serial that is new for each volume loaded. The volume belongs to the
+frame being recorded: `nw_gsp_draw_object` passes it the first time a scene
+with a volume draws in a frame, and a frame where no such scene draws has
+none (the packet starts each frame without). The first scene drawn wins; a
+frame normally draws one level scene. The bridge passes it whatever the
+options: whether it is used is the lighting's decision. The rows stay valid
+and unchanged while the scene lives (the render thread uploads them when the
+serial changes).
 
 ### 5.6 Binding objects by name (OBT `obj 2`)
 
@@ -914,7 +937,11 @@ nothing of the PS2's GS, VU or VIF. It lives in `src/gfx/scenepc*.c` and
   set) in the draw stream of the mesh's material, for each pass of the
   material chain, honouring the game's forced materials. The command carries
   the mesh, the object's matrix and, for a texture animation, which of the
-  scene's textures the material shows now (`scenetex`).
+  scene's textures the material shows now (`scenetex`). A forced material
+  that is another material of the same scene (the 3D font: `font3d.c`
+  colours its letters by putting the scene's material of that colour in
+  place of the letter's own, by `game id`) is drawn as that PC material,
+  with its texture; any other forced material is drawn as the game's.
 - **Render thread** (`scenepc.c`): the game's packet is replayed in the
   game's order; each `NW_CMD_SCENEPC` binds the mesh's vertex array and the
   texture, sets the shader's mode from the material, and draws.
@@ -931,17 +958,52 @@ The shader's `u_kind`:
 |---|---|
 | 0 `baked` | `shading` 0, sprite sets |
 | 1 `lambert` | `shading` 1 |
-| 2 `lambert_add` | `shading` 2 (and 5 until per-pixel lighting exists) |
+| 2 `lambert_add` | `shading` 2, and 5 in a frame without the PC world lights |
 | 3 `lambert_alpha` | `shading` 3 |
 | 4 `env` | `shading` 4, and the passes the game adds for specular (fx 0x02) and environment maps (fx 0x10) |
 | 5 `unlit` | `shading` 6 |
 | 6 `water`, 7 `water with its UVs` | the game's water passes (6.5) |
 | 8 `glass` | the game's glass pass (6.6) |
+| 9 `lit` | `shading` 5 in a frame with the PC world lights (below), and the objects the game lights with the PC lights of their own |
 
 A pass the game adds with another material is drawn by the kind its program
 implies. Colours are in the game's units: a texel at full under a vertex
 colour of 0x80 is 1. An untextured draw shows the colour as written (0x80 is
 mid grey).
+
+**`lit`** lights each pixel with the level's PC lights in the world
+(`assets/shaders/pcworld.glsl`, the LGT's world lights: ambient or the
+scene's irradiance volume, the sun with its cascaded shadow, the local
+lights of the pixel's grid cell with the spots' shadows, zones, local
+ambients and shades), then the tone (`pctone.glsl`):
+`colour = tone(albedo(vertex colour × diffuse) × albedo(texel) × light)`.
+The normal and position go to the world through the draw's matrix; the
+normal is turned toward the side the eye sees (two-sided materials). The
+world lights exist only when the level's lighting runs in the PC profile
+(`NUWORLD_LIGHTPC=pc` or the level's `.LGT` `mode pc`); otherwise `lit`
+falls back to `lambert_add`, lit per vertex.
+
+The objects the game draws itself from a PC scene (crates, fruit and the
+other `STUFF/` and level objects it lights as objects) carry the PC lights of
+the object in their command, as a legacy object does. In the PC profile they
+are drawn `lit` too, with the albedo rule of the PC-light path for legacy
+objects (`gfx/pclit.c`): a `TRIC` material (`lambert_add`) adds the vertex
+colour to the light times the diffuse; a `TRICDV` material multiplies the
+light by the vertex colour:
+`colour = tone((light_in(emit) + albedo(lit) × light) × albedo(texel))`.
+
+**Shadows** (the lighting's `gfx/pcshadow.c`, PC profile only). A PC scene
+is the level to the shadows: every mesh of the scene's own first pass that is
+opaque and writes depth (not water, glass, a sprite set or a mesh flagged
+"no shadow") is drawn into the sun's "everything" cascades and the spots'
+maps (`scenepcdepth.*.glsl`, cut-out materials keep their holes); an object
+the game lights itself is a moving object and goes into the "moving objects"
+layers too. Receiving: `lit` reads every layer; the other opaque, untested
+meshes are darkened afterwards by the moving objects' layers, as the legacy
+level's draws are (`nw_pcshadow_receive_scene`), since their own shadows are
+baked in. The program's samplers sit on
+fixed units: texture 11, frame copy depth 6, volume 7–10, sun shadow 12,
+spot shadows 13, world lights 14, cells 15.
 
 ### 6.3 Textures, filtering, LOD and alpha
 
@@ -990,8 +1052,27 @@ depth buffer, read back as distance along the view.
   with foam along them (`FOAM`), sun glints from the draw's first light (or a
   high default sun) on the relief of its texture (`BUMP`), added only for
   blend-over materials.
+- *Ripples*: procedural, no texture. Four octaves of gradient noise on the
+  surface's own plane (level water or a waterfall alike), the longest
+  `RIPPLE_SIZE` 1.6 units, each next one about half and turned, drifting with
+  the material's texture scroll (UV animation mode 2, carried to the surface
+  through the pixel's UV derivatives) or, on still water, a light wind
+  (`WIND`). They tilt the surface for Fresnel and sun glints (`RIPPLE`) and
+  bend the refraction (`REFRACT`, a part of the screen). Octaves smaller than
+  about a pixel fade out instead of shimmering. They move with the frame's
+  game time (the vblank count), so captures repeat.
 - Tunables are constants in `scenepc.frag.glsl` (`SHORE 0.35`, `DEEP 3.0`,
-  `FOAM 0.3`, `BUMP 2.5`, in game units of about a metre).
+  `FOAM 0.3`, `BUMP 2.5`, `RIPPLE 1.0`, `RIPPLE_SIZE 1.6`, `REFRACT 0.012`,
+  `SKIN 0.15`, `RING 2.0`, in game units of about a metre).
+- *Skins*: a layer laid on a bed at about its own height (`COLD_B`'s lake)
+  is thin everywhere, so the depth rules alone would make all of it a shore:
+  clear, unbent, foamy. A pixel looks at eight points on a ring of `RING`
+  (2) units around it, the water's distance there carried along its plane;
+  when nothing within the ring is deeper than `SKIN` (0.15 units), the
+  water is a skin. A skin keeps the level's own surface and its bending all
+  over, with the ripples and glints, and no foam. Land or a character in
+  front of the plane counts as no depth; the sky or a gap far behind it is
+  left out. The debug view shows a skin as half blue.
   `NUWORLD_WATER=debug` shows thickness (red), Fresnel (green) and foam (blue)
   instead of the layer.
 
@@ -1019,7 +1100,7 @@ number (`nw_scenepc_texture_of`), and the renderer binds it.
 
 | Switch | Values | Effect |
 |---|---|---|
-| `NUWORLD_GSP` (environment) | `off` (default), `on`, `check` | `on`: a level loads its GSP when there is one that matches its `.GSC`; otherwise the `.GSC`. `check`: the game uses the `.GSC`, and the bridge builds the GSP's structures apart and compares them (section 9.2). |
+| `NUWORLD_SCENEPC` (environment) | `on` (default, also when unset), `off`, `check` | `on`: a scene loads its GSP when there is one made of its `.GSC` (the SHA-256 rule, 5.1); otherwise the `.GSC`, so a data folder without GSP files plays as before. `off`: the `.GSC` only. `check`: the game uses the `.GSC`, and the bridge builds the GSP's structures apart and compares them (section 9.2). The same rule as the other PC files (`NUWORLD_PTLPC`, `NUWORLD_GRASSPC`): used wherever they are there. |
 | `[video] water` (settings), Video menu → Water | `false` (Retail, default), `true` (Enhanced) | enhanced water (6.5), PC scenes only |
 | `NUWORLD_WATER` (environment) | `retail`, `enhanced`, `debug` | overrides `[video] water`; `debug` shows the enhanced water's terms |
 | `NUWORLD_OBJPC` | `off` | disables OBT/OBP (not GSP-specific) |
@@ -1102,7 +1183,7 @@ node (world matrix, bit for bit), special and spline is what the port decodes
 from the disc; every clip channel sampled every half frame is within 1e-5 of
 the game's value **in the game's space** (with the Z flip of section 4).
 
-### 9.2 The game, in C (`NUWORLD_GSP=check`)
+### 9.2 The game, in C (`NUWORLD_SCENEPC=check`)
 
 The game loads the `.GSC`; the bridge reads the GSP, builds its structures
 apart and compares, writing the differences to the log (`gsp check …`):
@@ -1130,7 +1211,7 @@ specular (`fxid` 1 and 3), which the game's effects change after loading.
 
 ### 9.3 The image (captures)
 
-Captures of the same frame with `NUWORLD_GSP=off` and `on`, compared with
+Captures of the same frame with `NUWORLD_SCENEPC=off` and `on`, compared with
 `tools/image_parity.py` under the project's parity rules: ±2/255 per channel,
 a near-zero mean error, no area of differing pixels, pixels past the limit
 only on the edges of cutoff materials, positive controls, one GPU only (two
@@ -1211,6 +1292,7 @@ deviation where the legacy path is up to 6/255 darker (the GS's truncation).
 python gsp_tool.py dump NAME.GSP [--nodes]     # summary; --nodes lists nodes and specials by name (for OBT)
 python gsp_tool.py convert NAME.GSC [-o NAME.GSP] [--vis NAME.VIS] [--no-crc]
 python gsp_tool.py verify <folder | NAME.GSC ...> [--out <folder>]
+python gsp_tool.py embed-irrv NAME.GSP NAME.irrv [-o OUT.GSP]   # or --remove: the irradiance volume (section 4)
 python -m unittest tests.test_gsp
 ```
 
@@ -1219,12 +1301,13 @@ python -m unittest tests.test_gsp
 ```text
 nuworld_vfs_export.exe <data dir> <1.03 | late> <out> GSC VIS      # the revision's scene files
 nuworld_test_gsp.exe [folder]                                      # ctest "gsp": reader tests; with a folder, loads every .GSP
+nuworld_irrv_bake.exe NAME.GSP -o NAME.irrv [--sky r g b]          # the irradiance volume's bake (LGT side)
 NuWorld.exe --data-dir D --level N --capture F --capture-dir C     # a capture at frame F
 NuWorld.exe --data-dir D --level N --dump F --dump-dir C --dump-no-heap   # headless: runs to frame F, no window
 python tools/image_parity.py a.png b.png --brighter 6 --map map.png
 ```
 
-Set `NUWORLD_GSP=on|check` and `NUWORLD_WATER=…` in the environment for the
+Set `NUWORLD_SCENEPC=off|check` and `NUWORLD_WATER=…` in the environment for the
 runs above. For headless test runs also set `SDL_AUDIODRIVER=dummy`.
 
 ## 11. The code, and bringing GSP to another checkout
@@ -1239,7 +1322,9 @@ runs above. For headless test runs also set `SDL_AUDIODRIVER=dummy`.
 | unit treatment | `port/units.toml` | wraps `NuGScnUpdate` (`nu3d/nugscn`) and `visiLoadData` (`game/visidat`); `initWater` override (`nu3d/nuwater`) |
 | renderer, game thread | `src/gfx/scenepc_host.c` (copy for the GPU), `scenepc_rec.c` (recording) | built into the game library |
 | renderer, render thread | `src/gfx/scenepc.c`, `scenepc_internal.h`, `scenepc.h`, `scenepc_option.h` | |
-| shaders | `assets/shaders/scenepc.vert.glsl`, `scenepc.frag.glsl` | |
+| shaders | `assets/shaders/scenepc.vert.glsl`, `scenepc.frag.glsl` | `lit` includes the lighting's `pcshadow`, `pcvolume`, `pctone`, `pcworld` `.glsl` |
+| irradiance volume | reader `src/port/gsp/file.c`; hand-off in the bridge; bake `src/port/irrvbake/`, `tools/irrv_bake.c`; runtime `src/gfx/pcvolume.c` | the bake and runtime are the lighting's (LGT) |
+| shadows | `src/gfx/pcshadow.c` (the lighting's: PC scene commands cast and receive), `nw_scenepc_casts`, `nw_scenepc_bounds`, `nw_scenepc_cast` in `scenepc.c`, `assets/shaders/scenepcdepth.*.glsl` | |
 | packet command | `src/gfx/packet.h` (`NW_CMD_SCENEPC`, `scenetex`), `src/gfx/backend.c` | |
 | water | `src/gfx/nuwater.c` (`initWater`) | |
 | texture numbers | `src/gfx/nutex.c` (`nw_texture_reserve`) | |
@@ -1284,24 +1369,33 @@ time, visibility); the native renderer (meshes, sprites, water, enhanced
 water, glass, sorted meshes, texture animations); OBT name binding and the
 removal of the `GSCP` stub; the checks of all levels and the benchmark.
 
-Still to do:
+Also done: the shared `STUFF/` scenes load as GSP too; indirect light end
+to end (the reader's checks, the bridge's hand-off, `gsp_tool embed-irrv`,
+the LGT bake and lighting; tried on `WESTERN`: 139 × 12 × 142 probes baked
+in 2.4 s, 15 MB); `shading` 5 drawn per pixel (kind 9 `lit`); the PC
+shadows cast and received by PC scenes, and the game's objects of a PC scene
+lit per pixel as legacy objects are; `NUWORLD_SCENEPC` on by default; the
+3D font's colours (forced materials of the same scene); procedural ripples
+on the enhanced water.
 
-- **Indirect light** (`IRRV`/`IRRP`, section 4): specified with the LGT
-  session in December 2026, not yet implemented: the reader's checks, the
-  bridge's `nw_rndr_pc_volume` call, `gsp_tool` embedding (here); the bake
-  and the lighting (LGT).
+Still to do:
 
 - **Installation**: convert at install time, as ANP and CSP do (today the
   scenes are converted by hand with the editor).
-- **The default** of `NUWORLD_GSP` (and its name) once the tests are green.
-- **The shared `STUFF/` scenes** (fonts, crates…), still `.GSC`.
 - **Editor and Blender**: a glTF bridge for GSP, as for CSP/ANP.
 - **New-level blocks** (reserved tags, section 4), normals and tangents from
-  the user's optional Xbox ISO, per-pixel lighting (`shading` 5) through the
-  PC lights.
-- **Water, later**: per-pixel normal/flow maps instead of the texture's
-  relief; real reflections (planar or cubemaps, with optional assets from the
-  user's Xbox disc, never in the repository).
+  the user's optional Xbox ISO, normal maps and the other `MATL` maps in the
+  `lit` shading (today the base texture only).
+- **Water, later**: painted flow maps (today the flow is the material's
+  scroll or the wind); reflections: screen space first, cubemaps as the
+  fall-back (captured per level, or optional assets from the user's Xbox
+  disc, never in the repository), planar only if those are not enough.
+- **`COLD_B` water**: with `NUWORLD_SCENEPC` on, the refraction differs from
+  the `.GSC` along the edges of what the water shows (bands of 1–2 pixels,
+  about 3,500 pixels past the limit at frame 200); not yet explained.
+- **Warp room (level 37)**: the TV static and the side columns differ
+  between `NUWORLD_SCENEPC` off and on (about 750 pixels past the limit at
+  frame 200); the rest of the room matches. Not yet explained.
 
 Decisions closed in December 2026:
 

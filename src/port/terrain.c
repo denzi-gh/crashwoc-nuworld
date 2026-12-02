@@ -94,12 +94,14 @@ void nw_ter_wall_boxes(TerrainSetType *terrset)
 }
 
 void nw_terpc_stats_level(const char *name); /* terrainpc_stats.c */
+void nw_terpc_scan_reset(const char *name); /* terrainpc_scan.c */
 
 /* terraininit, with its scene and buffer end told to the PC collision while it runs. */
 short *terraininit(s32 levelnum, short **store, short *endstore, s32 opt, char *name, struct nugscn_s *gscene,
                    s32 gsid)
 {
     nw_terpc_stats_level(name);
+    nw_terpc_scan_reset(name);
     nw_terpc_level(gscene, endstore);
     short *rv = terraininit__retail(levelnum, store, endstore, opt, name, gscene, gsid);
     nw_terpc_level(NULL, NULL);

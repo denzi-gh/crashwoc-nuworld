@@ -1,0 +1,51 @@
+--- a/include/gamelib/terrain.h
++++ b/include/gamelib/terrain.h
+@@ -89,6 +89,48 @@
+     s16 terrlist[4096];                   /* 0x4654 */
+     TerrainPollType pollist[9];           /* 0x6654 */
+ } TerrainSetType;
++
++typedef struct NwTerrainExtension {
++    TerrainSetType *owner;
++    struct NwTerrainExtension *next;
++    TerrainPlatformType *platforms;
++    s16 *pieces;
++    s32 piece_capacity;
++    s32 platform_capacity;
++} NwTerrainExtension;
++
++extern NwTerrainExtension *nw_terrain_extensions;
++NwTerrainExtension *nw_terrain_extension_find(const TerrainSetType *terrain);
++
++static inline NwTerrainExtension *TerrainExtension(const TerrainSetType *terrain)
++{
++    NwTerrainExtension *first = nw_terrain_extensions;
++    return !first || first->owner == terrain ? first : nw_terrain_extension_find(terrain);
++}
++
++static inline TerrainPlatformType *TerrainPlatforms(TerrainSetType *terrain)
++{
++    NwTerrainExtension *ext = TerrainExtension(terrain);
++    return ext && ext->platforms ? ext->platforms : terrain->platdata;
++}
++
++static inline s16 *TerrainPieceList(TerrainSetType *terrain)
++{
++    NwTerrainExtension *ext = TerrainExtension(terrain);
++    return ext && ext->pieces ? ext->pieces : terrain->terrlist;
++}
++
++static inline s32 TerrainPieceCapacity(const TerrainSetType *terrain)
++{
++    NwTerrainExtension *ext = TerrainExtension(terrain);
++    return ext ? ext->piece_capacity : 2048;
++}
++
++static inline s32 TerrainPlatformCapacity(const TerrainSetType *terrain)
++{
++    NwTerrainExtension *ext = TerrainExtension(terrain);
++    return ext ? ext->platform_capacity : 128;
++}
+ 
+ typedef struct {
+     s32 offset;

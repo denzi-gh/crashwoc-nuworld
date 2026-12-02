@@ -45,6 +45,7 @@
 /* Texture units: the PC lighting's are fixed (pcshadow.c 12 and 13, pcvolume.c 7-10, pcworld.c 14 and 15); the
    texture shares pclit.c's unit, the depth a legacy unit every legacy draw binds again. */
 #define UNIT_TEX 11
+#define UNIT_MAPS 3       /* shading lit: the normal, emissive and ORM textures, 3 to 5 */
 #define UNIT_DEPTH 6      /* the frame copy's depth, for the enhanced water */
 #define UNIT_SHADOW 12
 #define UNIT_SPOT 13
@@ -229,20 +230,29 @@ typedef struct Program {
     GLuint prog;
     GLint lv, kind, diffuse, uvoff, ambient, dir, col, uv, attribs, texmode, texalpha, lod, atest, sprite, spritemode;
     GLint waves, water, screen, screenmode, surface;
-    GLint wfx, depthab, eye, sun, suncol;
+    GLint wfx, depthab, eye, sun, suncol, wtime, flow;
     /* shading lit: the PC lighting's uniforms (gfx/pcworld.h, pcvolume.h, pctone.h, pcshadow.h) */
-    GLint world, shadow_map, shadow_vp, shadow_sphere, shadow_info, spot_map, spot_vp;
+    GLint world, litmode, shadow_map, shadow_vp, shadow_sphere, shadow_info, spot_map, spot_vp, maps, emissive;
     NwPcWorldLocations lights;
     NwPcVolumeLocations volume;
     NwPcToneLocations tone;
 } Program;
 
+/* The shadows' depth of a mesh (scenepcdepth.*.glsl). */
+typedef struct DepthProgram {
+    GLuint prog;
+    GLint world, vp, uvoff, cutout, aref, texalpha;
+} DepthProgram;
+
 static struct {
     Program program;
+    DepthProgram depth;
+    bool depth_tried;
     bool tried;
     bool alpha_writes;
     bool warned_program[NW_VU_PROGRAMS + 1];
     float waves[32][4];
+    float seconds; /* the frame's game time: the enhanced water's ripples */
     /* The frame copy the water passes read: the viewport's pixels as the first water pass of a run finds them. */
     GLuint copy_tex, copy_fbo;
     GLint copy_w, copy_h;
@@ -317,13 +327,18 @@ static const Program *scene_program(void)
     p->eye = glGetUniformLocation(g, "u_eye");
     p->sun = glGetUniformLocation(g, "u_sun");
     p->suncol = glGetUniformLocation(g, "u_suncol");
+    p->wtime = glGetUniformLocation(g, "u_wtime");
+    p->flow = glGetUniformLocation(g, "u_flow");
     p->world = glGetUniformLocation(g, "u_world");
+    p->litmode = glGetUniformLocation(g, "u_litmode");
     p->shadow_map = glGetUniformLocation(g, "u_shadow_map");
     p->shadow_vp = glGetUniformLocation(g, "u_shadow_vp");
     p->shadow_sphere = glGetUniformLocation(g, "u_shadow_sphere");
     p->shadow_info = glGetUniformLocation(g, "u_shadow_info");
     p->spot_map = glGetUniformLocation(g, "u_spot_map");
     p->spot_vp = glGetUniformLocation(g, "u_spot_vp");
+    p->maps = glGetUniformLocation(g, "u_maps");
+    p->emissive = glGetUniformLocation(g, "u_emissive");
     nw_pcworld_locate(g, &p->lights);
     nw_pcvolume_locate(g, &p->volume);
     nw_pctone_locate(g, &p->tone);
@@ -332,6 +347,9 @@ static const Program *scene_program(void)
        every draw of the program fail, whatever u_kind it takes. */
     glUniform1i(glGetUniformLocation(g, "u_tex"), UNIT_TEX);
     glUniform1i(glGetUniformLocation(g, "u_depth"), UNIT_DEPTH);
+    glUniform1i(glGetUniformLocation(g, "u_normal_map"), UNIT_MAPS);
+    glUniform1i(glGetUniformLocation(g, "u_emissive_map"), UNIT_MAPS + 1);
+    glUniform1i(glGetUniformLocation(g, "u_orm_map"), UNIT_MAPS + 2);
     glUniform1i(p->shadow_map, UNIT_SHADOW);
     glUniform1i(p->spot_map, UNIT_SPOT);
     for (int k = 0; k < 4; k++) {
@@ -347,9 +365,10 @@ void nw_scenepc_alpha_writes(bool on)
     sp.alpha_writes = on;
 }
 
-void nw_scenepc_run_begin(void)
+void nw_scenepc_run_begin(float seconds)
 {
     sp.copied = false;
+    sp.seconds = seconds;
 }
 
 void nw_scenepc_waves(const float waves[32][4])
@@ -467,6 +486,11 @@ void nw_scenepc_shutdown(void)
     }
     sp.program = (Program){ 0 };
     sp.tried = false;
+    if (sp.depth.prog) {
+        glDeleteProgram(sp.depth.prog);
+    }
+    sp.depth = (DepthProgram){ 0 };
+    sp.depth_tried = false;
 }
 
 static int kind_of_shading(uint8_t shading)
@@ -523,6 +547,13 @@ static bool is_own(const NwCmd *c)
     return c->count != NW_SCENEPC_OWN_NONE && !(c->count & NW_SCENEPC_CHAIN);
 }
 
+/* The row of the PC material c draws with (scenepc.h, NW_SCENEPC_CHAIN): its own pass's, else the mesh's. */
+static uint32_t material_row(const NwGpuScenePC *s, const NwCmd *c, const Mesh *mesh)
+{
+    uint32_t row = c->count != NW_SCENEPC_OWN_NONE ? (c->count & ~NW_SCENEPC_CHAIN) : mesh->material;
+    return row < s->material_count ? row : mesh->material;
+}
+
 /* The water kind of c's pass, by the game's program for it; 0 not water. */
 static int kind_of_water(const NwCmd *c)
 {
@@ -571,7 +602,7 @@ static bool bind_texture(const NwPacket *p, const NwCmd *c, const NwGpuScenePC *
 {
     *b = (Bound){ 0 };
     if (own) {
-        b->mat = &s->materials[mesh->material];
+        b->mat = &s->materials[material_row(s, c, mesh)];
         /* a texture animation's frame in place of the material's texture (the game set the material's tid) */
         uint32_t texture = c->scenetex ? c->scenetex - 1 : b->mat->texture;
         if (texture == NUGSCNPC_NONE || texture >= s->texture_count) {
@@ -746,6 +777,37 @@ static void uv_offset(const NwCmd *c, const Mesh *mesh, int kind, const NwVuMate
     }
 }
 
+/* A lit draw's material maps (the normal, emissive and ORM textures, each on its unit with the material's filtering),
+   whether the mesh has tangents, and the emissive colour: those of the PC material the pass draws (is_own), none for
+   a material the game forced in or a later pass of the chain. */
+static void map_uniforms(const Program *prog, const NwGpuScenePC *s, const NwCmd *c, const Mesh *mesh,
+                         const NwMtlState *state)
+{
+    int on[4] = { 0, 0, 0, 0 };
+    float emissive[3] = { 0.0f, 0.0f, 0.0f };
+    if (is_own(c)) {
+        const Material *mat = &s->materials[material_row(s, c, mesh)];
+        for (int k = 0; k < 3; k++) {
+            uint32_t t = mat->maps[k];
+            if (t == NUGSCNPC_NONE || t >= s->texture_count || !s->textures[t].gl) {
+                continue;
+            }
+            glActiveTexture(GL_TEXTURE0 + UNIT_MAPS + k);
+            glBindTexture(GL_TEXTURE_2D, s->textures[t].gl);
+            sampling(mat, state, s->textures[t].levels);
+            on[k] = 1;
+        }
+        glActiveTexture(GL_TEXTURE0);
+        memcpy(emissive, mat->emissive, sizeof(emissive));
+        const Format *f = &s->formats[mesh->format];
+        for (uint32_t i = 0; i < f->element_count; i++) {
+            on[3] |= f->elements[i].use == NUGSCNPC_USE_TANGENT;
+        }
+    }
+    glUniform4i(prog->maps, on[0], on[1], on[2], on[3]);
+    glUniform3fv(prog->emissive, 1, emissive);
+}
+
 static void attribs_of(const NwGpuScenePC *s, const Mesh *mesh, int out[4])
 {
     const Format *f = &s->formats[mesh->format];
@@ -766,10 +828,133 @@ bool nw_scenepc_uvrow(const NwCmd *c)
     }
     const Mesh *mesh = &s->meshes[c->first];
     return (mesh->flags & NUGSCNPC_MESH_UV_ANIM) &&
-           kind_of_shading(s->materials[mesh->material].shading) == KIND_BAKED;
+           kind_of_shading(s->materials[material_row(s, c, mesh)].shading) == KIND_BAKED;
 }
 
-void nw_scenepc_draw(const NwPacket *p, const NwCmd *c, const NwVuObject *o, const NwVuMaterial *m)
+/* --- The PC shadows (gfx/pcshadow.c) -------------------------------------------------------------------------------- */
+
+/* The mesh c draws when it is one that may cast or receive a shadow: the scene's own pass of a mesh, not water or
+   glass. */
+static const Mesh *shadow_mesh(const NwCmd *c)
+{
+    const NwGpuScenePC *s = c->scenepc;
+    if (!s || !s->uploaded || c->first >= s->mesh_count || !is_own(c) || kind_of_water(c)) {
+        return NULL;
+    }
+    const NwVuProg *mpg = c->mpg;
+    const Mesh *mesh = &s->meshes[c->first];
+    if (nw_vu_program(mpg ? mpg->name : NULL) == NW_VU_TRIGLASS || !mesh->indices || !s->formats[mesh->format].vao) {
+        return NULL;
+    }
+    return mesh;
+}
+
+bool nw_scenepc_casts(const NwPacket *p, const NwCmd *c)
+{
+    const Mesh *mesh = shadow_mesh(c);
+    if (!mesh || (mesh->flags & NUGSCNPC_MESH_NO_SHADOW)) {
+        return false;
+    }
+    if (c->mtl != NW_MTL_NONE) {
+        const NwMtlState *st = &p->mtls[c->mtl].gs;
+        if (st->zmsk || (st->abe && !st->ate)) {
+            return false; /* no depth, or see-through */
+        }
+    }
+    return true;
+}
+
+static void world_sphere(const Mesh *mesh, const float l[16], float w[3], float *radius)
+{
+    float centre[3], half = 0.0f, scale = 0.0f;
+    for (int k = 0; k < 3; k++) {
+        centre[k] = (mesh->box[k] + mesh->box[3 + k]) * 0.5f;
+        half = fmaxf(half, (mesh->box[3 + k] - mesh->box[k]) * 0.5f);
+    }
+    for (int r = 0; r < 3; r++) {
+        scale = fmaxf(scale, sqrtf(l[r * 4] * l[r * 4] + l[r * 4 + 1] * l[r * 4 + 1] + l[r * 4 + 2] * l[r * 4 + 2]));
+    }
+    for (int k = 0; k < 3; k++) {
+        w[k] = centre[0] * l[k] + centre[1] * l[4 + k] + centre[2] * l[8 + k] + l[12 + k];
+    }
+    *radius = half * 1.7321f * scale;
+}
+
+bool nw_scenepc_bounds(const NwCmd *c, float centre[3], float *radius)
+{
+    const NwGpuScenePC *s = c->scenepc;
+    if (!s || c->first >= s->mesh_count) {
+        return false;
+    }
+    world_sphere(&s->meshes[c->first], c->local, centre, radius);
+    return true;
+}
+
+static const DepthProgram *depth_program(void)
+{
+    DepthProgram *d = &sp.depth;
+    if (!sp.depth_tried) {
+        sp.depth_tried = true;
+        d->prog = nw_pc_program("scenepcdepth.vert.glsl", "scenepcdepth.frag.glsl", NULL, false);
+        if (d->prog) {
+            d->world = glGetUniformLocation(d->prog, "u_world");
+            d->vp = glGetUniformLocation(d->prog, "u_vp");
+            d->uvoff = glGetUniformLocation(d->prog, "u_uvoff");
+            d->cutout = glGetUniformLocation(d->prog, "u_cutout");
+            d->aref = glGetUniformLocation(d->prog, "u_aref");
+            d->texalpha = glGetUniformLocation(d->prog, "u_texalpha");
+            glUseProgram(d->prog);
+            glUniform1i(glGetUniformLocation(d->prog, "u_tex"), UNIT_TEX);
+        }
+    }
+    return d->prog ? d : NULL;
+}
+
+void nw_scenepc_cast(const NwPacket *p, const NwCmd *c, const float vp[16])
+{
+    const Mesh *mesh = shadow_mesh(c);
+    const DepthProgram *d = mesh ? depth_program() : NULL;
+    if (!d) {
+        return;
+    }
+    const NwGpuScenePC *s = c->scenepc;
+    const Material *mat = &s->materials[material_row(s, c, mesh)];
+    glUseProgram(d->prog);
+    glUniformMatrix4fv(d->world, 1, GL_FALSE, c->local);
+    glUniformMatrix4fv(d->vp, 1, GL_FALSE, vp);
+    /* A cut-out (an alpha test keeping the texels at or past the reference) keeps its holes, moved as drawn. */
+    int cutout = 0;
+    float uv[2] = { 0.0f, 0.0f };
+    if (c->mtl != NW_MTL_NONE) {
+        const NwMtlSnap *snap = &p->mtls[c->mtl];
+        uint32_t texture = c->scenetex ? c->scenetex - 1 : mat->texture;
+        bool test = snap->gs.ate && (snap->gs.atst == 5 || snap->gs.atst == 6);
+        if (test && texture < s->texture_count && s->textures[texture].gl) {
+            cutout = 1;
+            glActiveTexture(GL_TEXTURE0 + UNIT_TEX);
+            glBindTexture(GL_TEXTURE_2D, s->textures[texture].gl);
+            glActiveTexture(GL_TEXTURE0);
+            glUniform1f(d->aref, (float)snap->gs.aref);
+            glUniform1f(d->texalpha, s->textures[texture].alpha_scale);
+        }
+        if (mesh->flags & NUGSCNPC_MESH_UV_ANIM) {
+            uv[0] = (float)snap->row[0] / 4096.0f;
+            uv[1] = (float)snap->row[1] / 4096.0f;
+            if (kind_of_shading(mat->shading) != KIND_BAKED) {
+                uv[0] += snap->vu[0];
+                uv[1] += snap->vu[1];
+            }
+        }
+    }
+    glUniform1i(d->cutout, cutout);
+    glUniform2fv(d->uvoff, 1, uv);
+    glBindVertexArray(s->formats[mesh->format].vao);
+    glDrawElements(GL_TRIANGLES, (GLsizei)mesh->indices, GL_UNSIGNED_INT,
+                   (const void *)(uintptr_t)((size_t)mesh->first_index * sizeof(uint32_t)));
+    glBindVertexArray(0);
+}
+
+void nw_scenepc_draw(const NwPacket *p, const NwCmd *c, const NwVuObject *o, const NwVuMaterial *m, bool back)
 {
     const NwGpuScenePC *s = c->scenepc;
     if (!s || !s->uploaded || c->first >= s->mesh_count + s->set_count) {
@@ -781,7 +966,7 @@ void nw_scenepc_draw(const NwPacket *p, const NwCmd *c, const NwVuObject *o, con
     Mesh set_mesh = { 0 };
     if (sprite) {
         const SpriteSet *set = &s->sets[c->first - s->mesh_count];
-        set_mesh = (Mesh){ 0, set->material, set->first_index, set->indices, 0, -1 };
+        set_mesh = (Mesh){ 0, set->material, set->first_index, set->indices, 0, -1, { 0 } };
     }
     const Mesh *mesh = sprite ? &set_mesh : &s->meshes[c->first];
     GLuint vao = sprite ? s->sprite_vao : s->formats[mesh->format].vao;
@@ -797,13 +982,25 @@ void nw_scenepc_draw(const NwPacket *p, const NwCmd *c, const NwVuObject *o, con
     int kind = sprite  ? KIND_BAKED
                : water ? water
                : glass ? KIND_GLASS
-               : own   ? kind_of_shading(s->materials[mesh->material].shading)
+               : own   ? kind_of_shading(s->materials[material_row(s, c, mesh)].shading)
                        : kind_of_program(c);
-    /* shading lit: per pixel by the level's PC lights in the world (pcworld.glsl), with the scene's irradiance
-       volume, the shadows and the tone, when the level has them this frame. */
-    if (own && !sprite && !water && !glass && s->materials[mesh->material].shading == NUGSCNPC_LIT &&
-        nw_pcworld_active()) {
-        kind = KIND_LIT;
+    /* Lit per pixel by the level's PC lights in the world (pcworld.glsl), with the scene's irradiance volume, the
+       shadows and the tone, when the level has them this frame: the shading lit, and the objects the game draws
+       with the PC lights of their own (crates, fruit...: c->pclight), as the PC-light path lights a legacy object
+       (pclit.c): TRIC adds the vertex colour to the light times the diffuse, TRICDV multiplies the vertex colour. */
+    int litmode = 0;
+    if (!sprite && !water && !glass && nw_pcworld_active()) {
+        NwVuProgram program = nw_vu_program(mpg ? mpg->name : NULL);
+        bool object = c->pclight != NW_PCLIGHT_NONE && c->pclight < p->npclights &&
+                      p->pclights[c->pclight].shading[0] > 0.0f && !c->heroes_black && m->fx[0] == 0.0f &&
+                      (program == NW_VU_TRIC || program == NW_VU_TRICDV) &&
+                      (kind == KIND_LAMBERT || kind == KIND_LAMBERT_ADD);
+        if (own && s->materials[material_row(s, c, mesh)].shading == NUGSCNPC_LIT) {
+            kind = KIND_LIT;
+        } else if (object) {
+            kind = KIND_LIT;
+            litmode = program == NW_VU_TRIC ? 1 : 2;
+        }
     }
     NwMtlBlend blend = { 0 };
     if (kind < 0 || !mesh->indices || !vao ||
@@ -874,6 +1071,8 @@ void nw_scenepc_draw(const NwPacket *p, const NwCmd *c, const NwVuObject *o, con
         wfx[1] = m->state.abe && blend.op == NW_BLEND_ADD && blend.src == NW_BLEND_SRC_ALPHA &&
                  blend.dst == NW_BLEND_ONE_MINUS_SRC_ALPHA; /* (Cs - Cd) x As + Cd: the glints add */
         water_look(prog, o);
+        glUniform1f(prog->wtime, sp.seconds);
+        glUniform2fv(prog->flow, 1, s->materials[material_row(s, c, mesh)].flow);
         const char *env = SDL_getenv("NUWORLD_WATER");
         wfx[2] = env && !SDL_strcmp(env, "debug");
     }
@@ -883,6 +1082,8 @@ void nw_scenepc_draw(const NwPacket *p, const NwCmd *c, const NwVuObject *o, con
     set_lights(prog, o);
     if (kind == KIND_LIT) {
         lit_uniforms(prog, c);
+        glUniform1i(prog->litmode, litmode);
+        map_uniforms(prog, s, c, mesh, &m->state);
     }
     glUniform1i(prog->spritemode, sprite);
     glUniform4fv(prog->sprite, 1, o->sprite);
@@ -919,6 +1120,15 @@ void nw_scenepc_draw(const NwPacket *p, const NwCmd *c, const NwVuObject *o, con
         glColorMask(pass[k].rgb, pass[k].rgb, pass[k].rgb, pass[k].alpha && sp.alpha_writes);
         glDepthMask(pass[k].z);
         glDrawElements(GL_TRIANGLES, (GLsizei)mesh->indices, GL_UNSIGNED_INT, first);
+    }
+    /* The moving objects' shadows on what is lit as the level was (as nw_pcshadow_receive for its legacy draws):
+       opaque, depth-writing, untested, without effects. */
+    if (back && !sprite && shadow_mesh(c) && c->pclight == NW_PCLIGHT_NONE &&
+        (kind == KIND_BAKED || kind == KIND_LAMBERT || kind == KIND_LAMBERT_ADD || kind == KIND_LAMBERT_ALPHA) &&
+        !m->state.abe && !m->state.zmsk && !m->state.ate && m->fx[0] == 0.0f) {
+        float centre[3], radius;
+        world_sphere(mesh, c->local, centre, &radius);
+        nw_pcshadow_receive_scene(c, o->lv, centre, radius, (int)mesh->indices, first);
     }
     if (sorted) {
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, s->ibo);

@@ -13,6 +13,7 @@
 #include "port/heap.h"
 #include "port/terrain.h"
 #include "port/terrainpc/nuterrpc.h"
+#include "port/terrainpc_scan.h"
 #include "vfs/vfs.h"
 
 /* What the game's structures hold (road A): past these the file is refused, not cut. */
@@ -37,6 +38,29 @@ extern const struct nw_embed_file nw_terrain_assets[];
 extern const size_t nw_terrain_assets_count;
 
 extern void *crashdata;
+
+NwTerrainExtension *nw_terrain_extensions;
+
+NwTerrainExtension *nw_terrain_extension_find(const TerrainSetType *terrain)
+{
+    for (NwTerrainExtension *ext = nw_terrain_extensions; ext; ext = ext->next) {
+        if (ext->owner == terrain) {
+            return ext;
+        }
+    }
+    return NULL;
+}
+
+static void release_terrain_extension(void *user)
+{
+    NwTerrainExtension **link = &nw_terrain_extensions;
+    while (*link && *link != user) {
+        link = &(*link)->next;
+    }
+    if (*link) {
+        *link = (*link)->next;
+    }
+}
 
 static struct {
     struct nugscn_s *scene;
@@ -111,6 +135,7 @@ typedef struct Loaded {
     int32_t *layers;   /* of each layer row + 1; [0] = 0 */
     int32_t *instances; /* of each piece: its special's instance, 0 for a fixed piece */
     size_t store_bytes;
+    uint32_t platform_count;
     char file[NW_VFS_PATH_MAX];
 } Loaded;
 
@@ -179,15 +204,20 @@ static bool piece_instances(Loaded *ld, NUCOREPCERROR_s *error)
     }
     for (uint32_t k = 0; k < terr->piece_count; k++) {
         const NUTERRPCPIECE_s *p = &terr->pieces[k];
-        if (p->kind == NUTERRPC_PLATFORM && !special_instance(p->special, &ld->instances[k])) {
-            return fail(error, ld->file, "platform %u: the scene has no special '%s' of its own", k, p->special);
+        if (p->kind == NUTERRPC_PLATFORM) {
+            if (!special_instance(p->special, &ld->instances[k])) {
+                return fail(error, ld->file, "platform %u: the scene has no special '%s' of its own", k, p->special);
+            }
+            if (ld->instances[k] < 0 || ld->instances[k] > INT16_MAX) {
+                return fail(error, ld->file, "platform %u: instance is outside the runtime ID range", k);
+            }
         }
     }
     return true;
 }
 
 /* The tops of the structures of today, and the superbuffer bytes the pieces take. */
-static bool road_a(Loaded *ld, s32 situ, NUCOREPCERROR_s *error)
+static bool runtime_limits(Loaded *ld, s32 situ, NUCOREPCERROR_s *error)
 {
     const NUTERRPC_s *terr = ld->terr;
     uint32_t platforms = 0;
@@ -205,10 +235,12 @@ static bool road_a(Loaded *ld, s32 situ, NUCOREPCERROR_s *error)
         ld->store_bytes += sizeof(TerrainGroupType) * m->group_count + sizeof(tertype) * m->record_count +
                            GROUP_END_BYTES;
     }
-    if (situ < 0 || terr->piece_count > (uint32_t)(NW_TER_SITUS - situ)) {
-        return fail(error, ld->file, "%u pieces, the game holds %d", terr->piece_count, NW_TER_SITUS);
+    bool bvh = nw_terpc_bvh_enabled();
+    int piece_limit = bvh ? NW_TER_BVH_SITUS : NW_TER_SITUS;
+    if (situ < 0 || situ > piece_limit || terr->piece_count > (uint32_t)(piece_limit - situ)) {
+        return fail(error, ld->file, "%u pieces, the runtime holds %d", terr->piece_count, piece_limit);
     }
-    if (platforms > ROAD_A_PLATFORMS) {
+    if (!bvh && platforms > ROAD_A_PLATFORMS) {
         return fail(error, ld->file, "%u platforms, the game holds %d", platforms, ROAD_A_PLATFORMS);
     }
     for (uint32_t k = 0; k < terr->wall_count; k++) {
@@ -217,6 +249,7 @@ static bool road_a(Loaded *ld, s32 situ, NUCOREPCERROR_s *error)
                         ROAD_A_WALL_POINTS);
         }
     }
+    ld->platform_count = platforms;
     return true;
 }
 
@@ -235,7 +268,7 @@ static bool load(const char *name, s32 situ, Loaded *ld, NUCOREPCERROR_s *error)
     }
     ld->terr = NuTerrPCLoad(bytes, size, ld->file, error);
     SDL_free(bytes);
-    if (!ld->terr || !name_numbers(ld, error) || !piece_instances(ld, error) || !road_a(ld, situ, error)) {
+    if (!ld->terr || !name_numbers(ld, error) || !piece_instances(ld, error) || !runtime_limits(ld, situ, error)) {
         loaded_free(ld);
         return false;
     }
@@ -378,6 +411,32 @@ bool nw_terpc_read(const char *name, s32 situ, short **store, TerrainSetType *te
     }
     char *base = (char *)*store;
     NwHeapSide *side = nw_heap_side();
+    uint32_t pieces = (uint32_t)situ + ld.terr->piece_count;
+    if (pieces > NW_TER_SITUS || ld.platform_count > ROAD_A_PLATFORMS) {
+        NwTerrainExtension *ext = nw_heap_side_new(side, sizeof(*ext), _Alignof(NwTerrainExtension));
+        ext->owner = terrset;
+        ext->piece_capacity = NW_TER_SITUS;
+        ext->platform_capacity = ROAD_A_PLATFORMS;
+        if (pieces > NW_TER_SITUS) {
+            uint32_t capacity = SDL_min(pieces + 128, NW_TER_BVH_SITUS);
+            TerrainSituType *grown = nw_heap_side_new(side, (capacity + NW_TER_PICKUPS) * sizeof(*grown),
+                                                      _Alignof(TerrainSituType));
+            SDL_memcpy(grown, terrset->terr, (size_t)situ * sizeof(*grown));
+            terrset->terr = grown;
+            ext->piece_capacity = (s32)capacity;
+            if (capacity > SDL_arraysize(terrset->terrlist)) {
+                ext->pieces = nw_heap_side_new(side, capacity * sizeof(*ext->pieces), _Alignof(s16));
+            }
+        }
+        if (ld.platform_count > ROAD_A_PLATFORMS) {
+            uint32_t capacity = SDL_min(ld.platform_count + 128, NW_TER_BVH_SITUS);
+            ext->platforms = nw_heap_side_new(side, capacity * sizeof(*ext->platforms), _Alignof(TerrainPlatformType));
+            ext->platform_capacity = (s32)capacity;
+        }
+        ext->next = nw_terrain_extensions;
+        nw_terrain_extensions = ext;
+        nw_heap_side_cleanup(side, release_terrain_extension, ext);
+    }
     terrset->wallinfo = 0;
     crashdata = 0;
     write_pieces(&ld, situ, base, terrset);
@@ -386,8 +445,8 @@ bool nw_terpc_read(const char *name, s32 situ, short **store, TerrainSetType *te
     nw_heap_side_own(side, base, base + ld.store_bytes);
     *count = (s32)ld.terr->piece_count;
     SDL_AddAtomicInt(&bridge.loaded_files, 1);
-    nw_log_info(NW_LOG_LOAD, "terpc: %s loaded (%u pieces, %u triangles, %u walls)", ld.file, ld.terr->piece_count,
-                ld.terr->triangle_count, ld.terr->wall_count);
+    nw_log_info(NW_LOG_LOAD, "terpc: %s loaded (%u pieces, %u platforms, %u triangles, %u walls)", ld.file,
+                ld.terr->piece_count, ld.platform_count, ld.terr->triangle_count, ld.terr->wall_count);
     loaded_free(&ld);
     return true;
 }
@@ -528,7 +587,7 @@ void nw_terpc_check(const char *name, s32 situ, const TerrainSetType *terrset, s
         return;
     }
     TerrainSetType *pc = SDL_calloc(1, sizeof(*pc));
-    TerrainSituType *terr = SDL_calloc(NW_TER_SITUS, sizeof(*terr));
+    TerrainSituType *terr = SDL_calloc(SDL_max(NW_TER_SITUS, (uint32_t)situ + ld.terr->piece_count), sizeof(*terr));
     char *store = SDL_malloc(ld.store_bytes ? ld.store_bytes : 1);
     Aside aside = { NULL, 0 };
     char why[256] = "out of memory";

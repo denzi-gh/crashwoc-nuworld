@@ -10,6 +10,7 @@
 #include "gfx/scenepc_option.h"
 #include "platform/log.h"
 #include "port/lightpc_option.h"
+#include "port/shadcom_option.h"
 #include "port/wide.h"
 
 #define NW_VIDEO_SIZES 32
@@ -234,6 +235,11 @@ static void nw_video_panel(void *user)
         nw_lightpc_set_shadows(s->pc_shadows);
     }
     nw_debug_tooltip("With PC lights: real shadows of the sun and of the lamps that cast them");
+    static const char *const shd_names[] = { "Auto", "On", "Off" };
+    if (nw_debug_combo("Painted shadows", &s->shd_shadows, shd_names, 3)) {
+        nw_shd_set_option(s->shd_shadows);
+    }
+    nw_debug_tooltip("The game's shadows under the characters; Auto: not where the sun's real shadows reach");
     static const char *const hdr_names[] = { "Off", "On" };
     int pc_hdr = s->pc_hdr;
     if (nw_debug_combo("HDR", &pc_hdr, hdr_names, 2)) {
@@ -349,6 +355,7 @@ float nw_video_start(NwPlatform *p, NwSettings *s)
     nw_fog_options(s->fog, s->blur, s->haze);
     nw_lightpc_set_option(s->pc_lights);
     nw_lightpc_set_shadows(s->pc_shadows);
+    nw_shd_set_option(s->shd_shadows);
     nw_lightpc_set_hdr(s->pc_hdr);
     nw_lightpc_set_indirect(s->pc_indirect);
     nw_scenepc_set_water(s->water);
@@ -402,6 +409,9 @@ void nw_video_apply(const NwSettings *s, const NwSettings *was)
     }
     if (s->water != was->water) {
         nw_scenepc_set_water(s->water);
+    }
+    if (s->shd_shadows != was->shd_shadows) {
+        nw_shd_set_option(s->shd_shadows);
     }
     if (s->fog != was->fog || s->blur != was->blur || s->haze != was->haze) {
         nw_fog_options(s->fog, s->blur, s->haze);

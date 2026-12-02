@@ -1,8 +1,8 @@
-/* The PC path for particle effects (gfx/pcptl.h): the groups of effects read from PTL 16 files, drawn with
+/* The PC path for particle effects (gfx/pcptl.h): the groups of effects read from PTL 22 files, drawn with
    assets/shaders/pcptl.*.glsl. The particles, their birth times, the effect's gravity, time and texture rectangle are
    the game's (the command's list); how the effect looks over its life is the file's (NwPcPtl). Float colours, an RGBA8
    copy of the texture with the hardware's filtering, GL blending, the alpha test as discard. An effect in mode pc may
-   have an image of its own (PTL 18: mipmapped, clamped) and a flipbook, its cells picked in the vertex shader. */
+   have an image of its own (mipmapped, clamped) and a flipbook, its cells picked in the vertex shader. */
 #include "gfx/pcptl.h"
 
 #include <SDL3/SDL.h>
@@ -14,7 +14,10 @@
 #include "gfx/vu.h"
 #include "platform/log.h"
 
-enum { UNIT_TEX = 12, UNIT_DEPTH = 16 }; /* 16: past every unit the other paths keep bound */
+enum { UNIT_TEX = 12, UNIT_DEPTH = 16, UNIT_LIT = 17 }; /* 16 on: past every unit the other paths keep bound */
+/* lit's lights in a buffer texture, from NwPcPtl.lit_frame on: frame 4, ambient 1, sun and zones 3 + 3, points 16,
+   cones 8 texels. The vertex shader's uniforms are full: a buffer texture has room. */
+enum { LIT_TEXELS = 4 + 1 + 3 + 3 + 16 + 8 };
 
 static struct {
     GLuint prog;
@@ -22,11 +25,13 @@ static struct {
     bool tried;
     GLuint own_linear, own_nearest; /* an effect's own image: mipmapped and clamped, or nearest */
     GLint lv, sprite, head, uv, corner, colour, rules, flip, vary, wobble, colour2, tex, texmode, atest, soft, depthab;
+    GLint lit, trail, repeat;
+    GLuint lit_buf, lit_tex; /* the lights of the lit group being drawn */
     bool loaded;    /* look holds the corners and colours the program has */
     NwPcPtl look;
 } pc;
 
-/* PTL 20's soft sprites: the frame's depth as the first soft group of a run finds it (the viewport's, resolved if
+/* soft sprites: the frame's depth as the first soft group of a run finds it (the viewport's, resolved if
    multisampled), copied once a run. ok false once a copy failed for the surface's size: the sprites are drawn hard. */
 static struct {
     GLuint tex, fbo;
@@ -81,7 +86,15 @@ static bool depth_copy(void)
     }
     glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)fbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, depth.fbo);
+    GLint scissor = 0; /* a blit is cut by the scissor: the copy is whole */
+    glGetIntegerv(GL_SCISSOR_TEST, &scissor);
+    if (scissor) {
+        glDisable(GL_SCISSOR_TEST);
+    }
     glBlitFramebuffer(vp[0], vp[1], vp[0] + vp[2], vp[1] + vp[3], 0, 0, vp[2], vp[3], GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    if (scissor) {
+        glEnable(GL_SCISSOR_TEST);
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)fbo);
     if (glGetError() != GL_NO_ERROR) {
         depth.ok = false; /* a depth of another format: hard sprites until the surface changes */
@@ -204,9 +217,13 @@ static bool pcptl_program(void)
     pc.atest = glGetUniformLocation(prog, "u_atest");
     pc.soft = glGetUniformLocation(prog, "u_soft");
     pc.depthab = glGetUniformLocation(prog, "u_depthab");
-    glUniform1i(glGetUniformLocation(prog, "u_depth"), UNIT_DEPTH);
+    pc.lit = glGetUniformLocation(prog, "u_lit");
+    pc.trail = glGetUniformLocation(prog, "u_trail");
+    pc.repeat = glGetUniformLocation(prog, "u_repeat");
     glUseProgram(prog);
     glUniform1i(pc.tex, UNIT_TEX);
+    glUniform1i(glGetUniformLocation(prog, "u_depth"), UNIT_DEPTH);
+    glUniform1i(glGetUniformLocation(prog, "u_lit_lights"), UNIT_LIT);
     glGenSamplers(1, &pc.sampler);
     glSamplerParameteri(pc.sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glSamplerParameteri(pc.sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -228,12 +245,13 @@ static bool pcptl_program(void)
 }
 
 /* Whether any particle of the group can be seen: the vertex shader's test (t < 0 or age > 62.9 hides it) with a margin,
-   so that a group skipped here is one the GPU would not have drawn a pixel of. */
-static bool pcptl_any(const NwPtl *parts, uint32_t n, float now)
+   so that a group skipped here is one the GPU would not have drawn a pixel of. tail: trail, the seconds its
+   last copy is behind the particle. */
+static bool pcptl_any(const NwPtl *parts, uint32_t n, float now, float tail)
 {
     for (uint32_t i = 0; i < n; i++) {
         float t = now - parts[i].birth;
-        if (t >= -1e-3f && parts[i].rate * t <= 63.0f) {
+        if (t >= -1e-3f && parts[i].rate * (t - tail) <= 63.0f) {
             return true;
         }
     }
@@ -263,7 +281,8 @@ bool nw_pcptl_draw(const NwPacket *p, const NwCmd *c, const float lv[16], const 
         }
     }
     const NwPtlList *l = &p->ptllists[c->ptllist];
-    if (c->first + c->count > p->nptls || !pcptl_any(&p->ptls[c->first], c->count, l->head[3])) {
+    const float tail = look->trail[0] * look->trail[1];
+    if (c->first + c->count > p->nptls || !pcptl_any(&p->ptls[c->first], c->count, l->head[3], tail)) {
         return true; /* nothing alive: no pixel to draw */
     }
     glUseProgram(pc.prog);
@@ -277,7 +296,7 @@ bool nw_pcptl_draw(const NwPacket *p, const NwCmd *c, const float lv[16], const 
     glUniform4fv(pc.flip, 1, look->flip);
     glUniform4fv(pc.vary, 2, look->vary);
     glUniform4fv(pc.wobble, 1, look->wobble);
-    /* PTL 19's second colour: 1 KB more, only for the effects that have one */
+    /* second colour: 1 KB more, only for the effects that have one */
     if (look->vary[7] == 2.0f && (!pc.loaded || pc.look.vary[7] != 2.0f ||
                                   SDL_memcmp(pc.look.colour2, look->colour2, sizeof(look->colour2)))) {
         glUniform4fv(pc.colour2, NW_PCPTL_AGES, look->colour2[0]);
@@ -325,7 +344,7 @@ bool nw_pcptl_draw(const NwPacket *p, const NwCmd *c, const float lv[16], const 
         glDisable(GL_BLEND);
     }
     glUniform4fv(pc.rules, 1, rules);
-    /* PTL 20's soft sprites: the frame's depth, and how a depth reads back as a distance (clip z = a w + b) */
+    /* soft sprites: the frame's depth, and how a depth reads back as a distance (clip z = a w + b) */
     float soft[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     if (look->soft[0] > 0.0f && depth_copy()) {
         int k = 0;
@@ -342,18 +361,48 @@ bool nw_pcptl_draw(const NwPacket *p, const NwCmd *c, const float lv[16], const 
         glActiveTexture(GL_TEXTURE0);
     }
     glUniform4fv(pc.soft, 1, soft);
-    if (soft[0] > 0.0f) { glDisable(GL_BLEND); }
+    /* the level's lights where the group is (its own copy of the look, made by the bridge each frame) */
+    glUniform4fv(pc.lit, 1, look->lit);
+    glUniform4fv(pc.trail, 1, look->trail);
+    glUniform4fv(pc.repeat, 1, look->repeat);
+    if (look->lit[0] > 0.0f) {
+        _Static_assert(sizeof(look->lit_frame) + sizeof(look->lit_ambient) + sizeof(look->lit_dir) +
+                               sizeof(look->lit_col) + sizeof(look->lit_point) + sizeof(look->lit_cone) ==
+                           LIT_TEXELS * 16 &&
+                       offsetof(NwPcPtl, lit_cone) + sizeof(look->lit_cone) ==
+                           offsetof(NwPcPtl, lit_frame) + LIT_TEXELS * 16,
+                       "the lights are one run of texels");
+        if (!pc.lit_buf) {
+            glGenBuffers(1, &pc.lit_buf);
+            glGenTextures(1, &pc.lit_tex);
+        }
+        glBindBuffer(GL_TEXTURE_BUFFER, pc.lit_buf);
+        glBufferData(GL_TEXTURE_BUFFER, LIT_TEXELS * 16, look->lit_frame, GL_STREAM_DRAW);
+        glActiveTexture(GL_TEXTURE0 + UNIT_LIT);
+        glBindTexture(GL_TEXTURE_BUFFER, pc.lit_tex);
+        glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, pc.lit_buf);
+        glActiveTexture(GL_TEXTURE0);
+        glBindBuffer(GL_TEXTURE_BUFFER, 0);
+    }
+    /* trail: each particle's attributes held for its copies, the instance's place among them its copy */
+    const GLuint copies = 1u + (GLuint)look->trail[0];
+    if (copies > 1) {
+        glVertexAttribDivisor(0, copies);
+        glVertexAttribDivisor(1, copies);
+    }
     static const GLenum ztst[4] = { GL_NEVER, GL_ALWAYS, GL_LEQUAL, GL_LESS };
     glDepthFunc(ztst[m->state.ztst & 3]);
-    { static int dbg; if (look->soft[0] > 0.0f && dbg++ < 3) { GLint fb = 0, rb = 0; float dr[2] = {0, 0}; glGetIntegerv(0x8CA6, &fb); glGetIntegerv(0x8CAA, &rb);
-      nw_log_info(NW_LOG_GFX, "DBG soft ztst %d zmsk %d fb %d rb %d range %g %g lv z %g %g %g %g w %g %g %g %g ok %d", m->state.ztst, m->state.zmsk, fb, rb, dr[0], dr[1], lv[2], lv[6], lv[10], lv[14], lv[3], lv[7], lv[11], lv[15], depth.ok); } }
     NwMtlPass pass[2];
     uint32_t n = nw_mtl_passes(&m->state, pass);
     for (uint32_t k = 0; k < n; k++) {
         glUniform4i(pc.atest, m->state.ate ? m->state.atst : 1, m->state.aref, pass[k].failed, 0);
         glColorMask(pass[k].rgb, pass[k].rgb, pass[k].rgb, pass[k].alpha && nw_pclit_alpha_on());
         glDepthMask(pass[k].z);
-        glDrawArraysInstanced(GL_TRIANGLES, 0, 6, (GLsizei)c->count);
+        glDrawArraysInstanced(GL_TRIANGLES, 0, 6, (GLsizei)c->count * copies);
+    }
+    if (copies > 1) {
+        glVertexAttribDivisor(0, 1);
+        glVertexAttribDivisor(1, 1);
     }
     glBindSampler(UNIT_TEX, 0); /* the unit's textures keep their own sampling for the other paths */
     return true;
@@ -367,6 +416,10 @@ void nw_pcptl_shutdown(void)
     if (pc.sampler) {
         GLuint samplers[3] = { pc.sampler, pc.own_linear, pc.own_nearest };
         glDeleteSamplers(3, samplers);
+    }
+    if (pc.lit_buf) {
+        glDeleteBuffers(1, &pc.lit_buf);
+        glDeleteTextures(1, &pc.lit_tex);
     }
     SDL_zero(pc);
     /* the images stay, their GL textures made again by the next context */

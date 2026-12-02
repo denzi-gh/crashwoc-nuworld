@@ -225,6 +225,7 @@ static const char *const nw_settings_windows[NW_WINDOW_MODES] = { "windowed", "b
 static const char *const nw_settings_vsyncs[NW_VSYNC_MODES] = { "off", "on", "adaptive" };
 static const char *const nw_settings_filters[NW_FILTERS] = { "retail", "nearest", "bilinear" };
 static const char *const nw_settings_shadows[3] = { "off", "low", "high" };
+static const char *const nw_settings_shd[3] = { "auto", "on", "off" };
 _Static_assert(sizeof(NwWindowMode) == sizeof(int) && sizeof(NwVsync) == sizeof(int) &&
                    sizeof(NwTexFilter) == sizeof(int) && sizeof(NwPromptStyle) == sizeof(int),
                "NW_SETTING_ENUM fields are int-sized");
@@ -321,6 +322,10 @@ static const NwSettingKey nw_settings_keys[] = {
       .names = nw_settings_shadows,
       .help = "with pc_lights: the sun's and the lamps' real shadows; off, low (maps of 1024 at most: cheaper, "
                "softer) or high" },
+    { .table = "video", .name = "shd_shadows", .kind = NW_SETTING_ENUM, NW_FIELD(shd_shadows), .hi = 3,
+      .names = nw_settings_shd,
+      .help = "the game's painted shadows under the characters: auto (not where the sun's real shadows reach, "
+              "which draw their own), on (always, as the game) or off" },
     { .table = "video", .name = "pc_hdr", .kind = NW_SETTING_BOOL, NW_FIELD(pc_hdr),
       .help = "with pc_lights: light in linear space, with an exposure and a soft roll-off to white, on the old "
               "levels too (the new ones choose it themselves); false: as the game lights" },
@@ -471,6 +476,7 @@ void nw_settings_defaults(NwSettings *s)
     s->silhouettes = true;
     s->pc_lights = false;
     s->pc_shadows = 2;
+    s->shd_shadows = 0;
     s->pc_hdr = false;
     s->pc_indirect = false;
     s->water = false;

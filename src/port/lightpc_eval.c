@@ -401,6 +401,16 @@ static void world_lights(const float pos[3], NwPcLights *out)
     state_block(&s, 1.0f, out);
 }
 
+bool nw_lightpc_at(const float pos[3], NwPcLights *out)
+{
+    if (!nw_lightpc_loaded()) {
+        return false;
+    }
+    nw_lightpc_animate();
+    world_lights(pos, out);
+    return true;
+}
+
 bool nw_lightpc_shadows(void)
 {
     return nw_lightpc_pc() && nw_lightpc_level()->shadows && nw_lightpc_shadow_quality() > 0;

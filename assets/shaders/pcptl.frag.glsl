@@ -9,7 +9,7 @@ uniform sampler2D u_tex;
 uniform ivec4 u_texmode; /* x textured, y its alpha counts, z an RGBA image (alpha 255 = 1) */
 uniform vec4 u_rules;    /* x 1: an effect in mode retail, its colour and alpha rounded down to the game's steps;
                             y 1: its texture filtered on the first level, repeating, at full precision */
-uniform sampler2D u_depth; /* PTL 20: the frame's depth before the soft sprites */
+uniform sampler2D u_depth; /* the frame's depth before the soft sprites */
 uniform vec4 u_soft;       /* x the depth (game units) a sprite fades over into what is behind it, 0 hard; zw the
                               viewport's corner, where the depth copy starts */
 uniform vec4 u_depthab;    /* a depth's clip z = x * w + y */
@@ -76,7 +76,7 @@ void main()
         c.rgb *= 128.0 / 255.0;
     }
     if (u_soft.x > 0.0) {
-        /* PTL 20: the alpha fades over the last u_soft.x units before the geometry behind the sprite */
+        /* the alpha fades over the last u_soft.x units before the geometry behind the sprite */
         float behind = distance_of(texelFetch(u_depth, ivec2(gl_FragCoord.xy - u_soft.zw), 0).r);
         c.a *= clamp((behind - distance_of(gl_FragCoord.z)) / u_soft.x, 0.0, 1.0);
     }

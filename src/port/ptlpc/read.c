@@ -1,4 +1,4 @@
-/* PTL 16 text (docs/ptl-spec.md, paragraphs 2-6): the vocabulary, and the checks that do not depend on the mode. */
+/* PTL 22 text (docs/formats/ptl.md): the vocabulary, and the checks that do not depend on the mode. */
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -84,7 +84,7 @@ EFFECT_WORD(tilt_step, NW_PTLPC_W_TILT_STEP, return NuCorePCTxtDouble(txt, &e->t
 EFFECT_WORD(turn_step, NW_PTLPC_W_TURN_STEP, return NuCorePCTxtDouble(txt, &e->turn_step);)
 EFFECT_WORD(speed, NW_PTLPC_W_SPEED, return doubles(txt, e->speed, 2);)
 EFFECT_WORD(axes, NW_PTLPC_W_AXES, return floats(txt, e->axes, 3);)
-/* texture particle: the game's particle page; texture "fire.png" (PTL 18, mode pc): an image of the effect's own */
+/* texture particle: the game's particle page; texture "fire.png" (mode pc): an image of the effect's own */
 EFFECT_WORD(texture, NW_PTLPC_W_TEXTURE,
             const char *word;
             if (!NuCorePCTxtString(txt, &word)) return false;
@@ -112,6 +112,15 @@ EFFECT_WORD(flipbook_start, NW_PTLPC_W_FLIPBOOK_START,
 EFFECT_WORD(life_var, NW_PTLPC_W_LIFE_VAR, return floats(txt, e->life_var, 2);)
 EFFECT_WORD(order, NW_PTLPC_W_ORDER, return NuCorePCTxtInt(txt, &e->order);)
 EFFECT_WORD(soft, NW_PTLPC_W_SOFT, return NuCorePCTxtFloat(txt, &e->soft);)
+EFFECT_WORD(lit, NW_PTLPC_W_LIT, return NuCorePCTxtFloat(txt, &e->lit);)
+EFFECT_WORD(trail, NW_PTLPC_W_TRAIL,
+            return NuCorePCTxtInt(txt, &e->trail_count) && NuCorePCTxtFloat(txt, &e->trail_time);)
+EFFECT_WORD(repeat, NW_PTLPC_W_REPEAT, return floats(txt, e->repeat, 3);)
+/* on_death NAME [count] */
+EFFECT_WORD(on_death, NW_PTLPC_W_ON_DEATH,
+            e->on_death_count = 1;
+            return NuCorePCTxtString(txt, &e->on_death) &&
+                   (!NuCorePCTxtMore(txt) || NuCorePCTxtInt(txt, &e->on_death_count));)
 EFFECT_WORD(size_var, NW_PTLPC_W_SIZE_VAR, return floats(txt, e->size_var, 2);)
 EFFECT_WORD(rotation_start, NW_PTLPC_W_ROTATION_START, return doubles(txt, e->rotation_start, 2);)
 /* spin from to [both] */
@@ -155,7 +164,7 @@ static bool curve_key(NUCOREPCTXT_s *txt, void *target)
     return true;
 }
 
-/* smooth (PTL 19, mode pc): the curve through its keys as a monotone cubic */
+/* smooth (mode pc): the curve through its keys as a monotone cubic */
 static bool curve_smooth(NUCOREPCTXT_s *txt, void *target)
 {
     (void)txt;
@@ -201,7 +210,8 @@ static const NUCOREPCWORD_s effect_words[] = {
     WORD(turn_spread), WORD(tilt_step), WORD(turn_step), WORD(speed), WORD(axes), WORD(texture), WORD(rect),
     WORD(blend), WORD(depth_test), WORD(depth_write), WORD(filter), WORD(wobble_x), WORD(wobble_y), WORD(spheres),
     WORD(space), WORD(flipbook), WORD(flipbook_rate), WORD(flipbook_start), WORD(life_var), WORD(size_var),
-    WORD(rotation_start), WORD(spin), WORD(order), WORD(soft),
+    WORD(rotation_start), WORD(spin), WORD(order), WORD(soft), WORD(lit), WORD(trail),
+    WORD(repeat), WORD(on_death),
     { .name = "sound", .read = effect_sound, .repeat = true },
     CURVE(colour), CURVE(alpha), CURVE(width), CURVE(height), CURVE(angle), CURVE(sphere_radius), CURVE(colour_var),
 };
@@ -300,7 +310,7 @@ static bool finite_all(const double *v, int n)
     return true;
 }
 
-/* The words each shape takes beyond the common ones (docs/ptl-spec.md, paragraph 5). */
+/* The words each shape takes beyond the common ones (docs/formats/ptl.md). */
 static uint64_t shape_words(int32_t shape)
 {
     switch (shape) {
@@ -423,20 +433,20 @@ static bool emitter_check(const Reader *r, NUCOREPCERROR_s *error, const NwPtlPC
         !finite_all(m->bounce_rot, 2)) {
         return NuCorePCFail(error, "%s:%d: emitter %u: values are finite", r->where, m->line, index + 1);
     }
-    if ((m->given & 1u << E_SWITCH) && m->switch_id < 0) {
-        return NuCorePCFail(error, "%s:%d: emitter %u: switch is 0 or more", r->where, m->line, index + 1);
+    if ((m->given & 1u << E_SWITCH) && (m->switch_id < 0 || m->switch_id > 127)) {
+        return NuCorePCFail(error, "%s:%d: emitter %u: switch goes from 0 to 127", r->where, m->line, index + 1);
     }
     return true;
 }
 
-/* PTL 18's words: an effect's own image and its flipbook, in mode pc only. */
+/* The words of an effect's own image and its flipbook, in mode pc only. */
 static bool pc18_check(const Reader *r, NUCOREPCERROR_s *error, const NwPtlPCEffect *e)
 {
     const NwPtlPCFile *f = r->file;
     const uint64_t flip_words = GIVEN(NW_PTLPC_W_FLIPBOOK) | GIVEN(NW_PTLPC_W_FLIPBOOK_RATE) |
                                 GIVEN(NW_PTLPC_W_FLIPBOOK_START);
-    if ((e->texture || (e->given & flip_words)) && (f->version < 18 || f->mode != NW_PTLPC_MODE_PC)) {
-        return effect_fail(r, error, e, "an image of its own and the flipbook are words of PTL 18 in mode pc");
+    if ((e->texture || (e->given & flip_words)) && f->mode != NW_PTLPC_MODE_PC) {
+        return effect_fail(r, error, e, "an image of its own and the flipbook are words of mode pc");
     }
     if (e->texture) {
         const char *p = e->texture_path;
@@ -469,7 +479,7 @@ static bool pc18_check(const Reader *r, NUCOREPCERROR_s *error, const NwPtlPCEff
     return true;
 }
 
-/* PTL 19's words: smooth curves and each particle's own life, size, angle, spin and colour, in mode pc only. */
+/* The words of smooth curves and each particle's own life, size, angle, spin and colour, in mode pc only. */
 static bool pc19_check(const Reader *r, NUCOREPCERROR_s *error, const NwPtlPCEffect *e)
 {
     const NwPtlPCFile *f = r->file;
@@ -480,8 +490,8 @@ static bool pc19_check(const Reader *r, NUCOREPCERROR_s *error, const NwPtlPCEff
     for (int c = 0; c < NW_PTLPC_CURVES; c++) {
         smooth |= e->curves[c].smooth;
     }
-    if ((smooth || (e->given & words)) && (f->version < 19 || f->mode != NW_PTLPC_MODE_PC)) {
-        return effect_fail(r, error, e, "smooth curves and the words of each particle's own values are PTL 19 in "
+    if ((smooth || (e->given & words)) && f->mode != NW_PTLPC_MODE_PC) {
+        return effect_fail(r, error, e, "smooth curves and the words of each particle's own values are words of "
                            "mode pc");
     }
     if ((e->given & GIVEN(NW_PTLPC_W_LIFE_VAR)) &&
@@ -499,13 +509,12 @@ static bool pc19_check(const Reader *r, NUCOREPCERROR_s *error, const NwPtlPCEff
     return true;
 }
 
-/* PTL 20's words: the drawing order and the soft edge, in mode pc only. */
+/* The words of the drawing order and the soft edge, in mode pc only. */
 static bool pc20_check(const Reader *r, NUCOREPCERROR_s *error, const NwPtlPCEffect *e)
 {
     const NwPtlPCFile *f = r->file;
-    if ((e->given & (GIVEN(NW_PTLPC_W_ORDER) | GIVEN(NW_PTLPC_W_SOFT))) &&
-        (f->version < 20 || f->mode != NW_PTLPC_MODE_PC)) {
-        return effect_fail(r, error, e, "order and soft are PTL 20 in mode pc");
+    if ((e->given & (GIVEN(NW_PTLPC_W_ORDER) | GIVEN(NW_PTLPC_W_SOFT))) && f->mode != NW_PTLPC_MODE_PC) {
+        return effect_fail(r, error, e, "order and soft are words of mode pc");
     }
     if ((e->given & GIVEN(NW_PTLPC_W_ORDER)) && (e->order < -1000 || e->order > 1000)) {
         return effect_fail(r, error, e, "order goes from -1000 to 1000");
@@ -521,14 +530,79 @@ static bool pc20_check(const Reader *r, NUCOREPCERROR_s *error, const NwPtlPCEff
     return true;
 }
 
+/* The word of the level's lights, in mode pc only. */
+static bool pc21_check(const Reader *r, NUCOREPCERROR_s *error, const NwPtlPCEffect *e)
+{
+    const NwPtlPCFile *f = r->file;
+    if (!(e->given & GIVEN(NW_PTLPC_W_LIT))) {
+        return true;
+    }
+    if (f->mode != NW_PTLPC_MODE_PC) {
+        return effect_fail(r, error, e, "lit is a word of mode pc");
+    }
+    if (!(e->lit >= 0.0f && e->lit <= 1.0f)) {
+        return effect_fail(r, error, e, "lit goes from 0 to 1");
+    }
+    return true;
+}
+
+/* The words of trails, the repeating box and the effect a particle's death starts, in mode pc only. */
+static bool pc22_check(const Reader *r, NUCOREPCERROR_s *error, const NwPtlPCEffect *e)
+{
+    const NwPtlPCFile *f = r->file;
+    const uint64_t words = GIVEN(NW_PTLPC_W_TRAIL) | GIVEN(NW_PTLPC_W_REPEAT) | GIVEN(NW_PTLPC_W_ON_DEATH);
+    if (!(e->given & words)) {
+        return true;
+    }
+    if (f->mode != NW_PTLPC_MODE_PC) {
+        return effect_fail(r, error, e, "trail, repeat and on_death are words of mode pc");
+    }
+    if ((e->given & GIVEN(NW_PTLPC_W_TRAIL)) &&
+        (e->trail_count < 1 || e->trail_count > 16 || !(e->trail_time > 0.0f) || !isfinite(e->trail_time))) {
+        return effect_fail(r, error, e, "trail: 1 to 16 copies, then the seconds between two, above 0");
+    }
+    for (int k = 0; (e->given & GIVEN(NW_PTLPC_W_REPEAT)) && k < 3; k++) {
+        if (!(e->repeat[k] > 0.0f) || !isfinite(e->repeat[k])) {
+            return effect_fail(r, error, e, "repeat: the box's three sides, each above 0");
+        }
+    }
+    if ((e->given & GIVEN(NW_PTLPC_W_REPEAT)) && (e->given & (GIVEN(NW_PTLPC_W_EMIT_RANGE) | GIVEN(NW_PTLPC_W_DRAW_RANGE)))) {
+        return effect_fail(r, error, e, "repeat: the particles are round the camera, so no emit_range or draw_range");
+    }
+    if (e->given & GIVEN(NW_PTLPC_W_ON_DEATH)) {
+        if (!e->on_death[0] || e->on_death_count < 1 || e->on_death_count > 64) {
+            return effect_fail(r, error, e, "on_death: an effect's name, then 1 to 64 particles");
+        }
+    }
+    return true;
+}
+
+/* no chain of on_death in the file comes back to where it started. A chain through an effect of another
+   file is the bridge's to see, when the effects of the level are all there. */
+static bool death_check(const Reader *r, NUCOREPCERROR_s *error)
+{
+    const NwPtlPCFile *f = r->file;
+    for (uint32_t i = 0; i < f->effect_count; i++) {
+        const NwPtlPCEffect *e = &f->effects[i];
+        for (uint32_t steps = 0; e && e->on_death && steps <= f->effect_count; steps++) {
+            const NwPtlPCEffect *next = NULL;
+            for (uint32_t j = 0; j < f->effect_count && !next; j++) {
+                next = !strcmp(f->effects[j].name, e->on_death) ? &f->effects[j] : NULL;
+            }
+            if (next == &f->effects[i]) {
+                return effect_fail(r, error, &f->effects[i], "on_death: a chain of effects that comes back to this one");
+            }
+            e = next;
+        }
+    }
+    return true;
+}
+
 static bool file_check(const Reader *r, NUCOREPCERROR_s *error)
 {
     const NwPtlPCFile *f = r->file;
-    if (f->version < 16 || f->version > 20) {
-        return NuCorePCFail(error, "%s: expected PTL 16 to 20 on the first line", r->where);
-    }
-    if (f->mode == NW_PTLPC_MODE_PC && f->version < 17) {
-        return NuCorePCFail(error, "%s: mode pc needs PTL 17", r->where);
+    if (f->version != NW_PTLPC_VERSION) {
+        return NuCorePCFail(error, "%s: expected PTL 22 on the first line", r->where);
     }
     for (uint32_t i = 0; i < f->effect_count; i++) {
         const NwPtlPCEffect *e = &f->effects[i];
@@ -538,13 +612,17 @@ static bool file_check(const Reader *r, NUCOREPCERROR_s *error)
         if (f->mode == NW_PTLPC_MODE_PC && (e->shape == NW_PTLPC_BOUNCE_FLOOR || e->shape == NW_PTLPC_BOUNCE_WALL)) {
             return effect_fail(r, error, e, "the bounce shapes are not in mode pc yet");
         }
-        if (f->mode == NW_PTLPC_MODE_PC && (e->given & GIVEN(NW_PTLPC_W_CYCLE)) && !(e->cycle[0] > 0.0f)) {
-            return effect_fail(r, error, e, "in mode pc the cycle is on for some time");
+        if (f->mode == NW_PTLPC_MODE_PC && (e->given & GIVEN(NW_PTLPC_W_CYCLE)) && !(e->cycle[0] >= NW_PTLPC_MIN_ON)) {
+            return effect_fail(r, error, e, "in mode pc the cycle is on for 0.001 s at least");
+        }
+        if (f->mode == NW_PTLPC_MODE_PC && e->rate > NW_PTLPC_MAX_RATE) {
+            return effect_fail(r, error, e, "in mode pc the rate is 100000 a second at most");
         }
         if (f->mode == NW_PTLPC_MODE_PC && e->sound_count > 4) {
             return effect_fail(r, error, e, "4 sounds at most");
         }
-        if (!pc18_check(r, error, e) || !pc19_check(r, error, e) || !pc20_check(r, error, e)) {
+        if (!pc18_check(r, error, e) || !pc19_check(r, error, e) || !pc20_check(r, error, e) ||
+            !pc21_check(r, error, e) || !pc22_check(r, error, e)) {
             return false;
         }
     }
@@ -558,6 +636,9 @@ static bool file_check(const Reader *r, NUCOREPCERROR_s *error)
                 return effect_fail(r, error, e, "the name is taken by the effect at line %d", f->effects[j].line);
             }
         }
+    }
+    if (!death_check(r, error)) {
+        return false;
     }
     for (uint32_t i = 0; i < f->emitter_count; i++) {
         const NwPtlPCEmitter *m = &f->emitters[i];
@@ -574,10 +655,14 @@ static bool file_check(const Reader *r, NUCOREPCERROR_s *error)
     return true;
 }
 
-/* The first line is "PTL 16": the reader takes it as any other word, then the version must be there. */
+/* The first line is "PTL 22": the reader takes it as any other word, then the version must be there. */
 bool NwPtlPCRead(NwPtlPCFile *file, const char *text, size_t size, const char *where, NUCOREPCERROR_s *error)
 {
     memset(file, 0, sizeof(*file));
+    if (size >= 3 && !memcmp(text, "\xEF\xBB\xBF", 3)) {
+        text += 3; /* a UTF-8 mark, as some editors save one */
+        size -= 3;
+    }
     file->version = -1;
     file->arena = NuCorePCArenaCreate();
     if (!file->arena) {
@@ -587,10 +672,8 @@ bool NwPtlPCRead(NwPtlPCFile *file, const char *text, size_t size, const char *w
     while (start < size && (text[start] == ' ' || text[start] == '\t' || text[start] == '\r' || text[start] == '\n')) {
         start++;
     }
-    if (size - start < 6 || (memcmp(text + start, "PTL 16", 6) != 0 && memcmp(text + start, "PTL 17", 6) != 0 &&
-                             memcmp(text + start, "PTL 18", 6) != 0 && memcmp(text + start, "PTL 19", 6) != 0 &&
-                             memcmp(text + start, "PTL 20", 6) != 0)) {
-        return NuCorePCFail(error, "%s: the first line must be PTL 16 to 20", where);
+    if (size - start < 6 || memcmp(text + start, "PTL 22", 6) != 0) {
+        return NuCorePCFail(error, "%s: the first line must be PTL 22", where);
     }
     Reader r = { file, where };
     NUCOREPCTXT_s txt = { .text = text, .size = size, .where = where, .arena = file->arena, .error = error };

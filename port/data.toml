@@ -7,6 +7,7 @@ schema = 1
 "nw_wide" = "the widescreen view (src/port/wide.c) the NW_WIDE seams read; retail has none"
 "nw_hz" = "the game logic's rate (src/port/hz.c) the NW_HZ seams read; retail has none"
 "nw_rev" = "the revision (src/port/rev.c) the NW_REV seams read; retail has none"
+"nw_terrain_extensions" = "host allocations for larger PC terrain sets (src/port/terrainpc_bridge.c)"
 
 # Roots plain in one unit and with pointer slots in another, accepted with a reason.
 [conflicts]

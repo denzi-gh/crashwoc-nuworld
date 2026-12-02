@@ -1,4 +1,4 @@
-/* The particle effects' own images (PTL 18, gfx/pcptl.h): the game's thread adds them as it reads a mode pc file, the
+/* The particle effects' own images (gfx/pcptl.h): the game's thread adds them as it reads a mode pc file, the
    render thread reads them to make their GL textures (gfx/pcptl.c). Kept for the process's life: an id stays valid. */
 #include "gfx/pcptl.h"
 

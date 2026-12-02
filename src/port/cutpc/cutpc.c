@@ -525,10 +525,13 @@ static void shot_fades(struct instNUGCUTSCENE_s *scene)
     const NUGCUTPCCONFIG_s *txt = nw_cut_config(scene->def);
     if (movie_starting) {
         movie_starting = false;
-        if (txt && txt->fade_in > 0 && fadeval == 0xFF && fade_rate == (nw_hz == 60 ? -8 : -10))
-            fade_rate = -SDL_max(1, (int)(255.0f / (txt->fade_in * (float)nw_hz)));
+        if (txt && isfinite(txt->fade_in) && txt->fade_in > 0 && fadeval == 0xFF &&
+            fade_rate == (nw_hz == 60 ? -8 : -10)) {
+            float ticks = txt->fade_in * (float)nw_hz;
+            fade_rate = ticks <= 1.0f ? -255 : -SDL_max(1, (int)(255.0f / ticks));
+        }
     }
-    if (!txt || !txt->wipe_out || wiping == scene || !(txt->fpsec > 0)) return;
+    if (!txt || !txt->wipe_out || wiping == scene || !isfinite(txt->fpsec) || !(txt->fpsec > 0)) return;
     float left = (scene->def->duration - scene->time) / txt->fpsec * (float)nw_hz; /* game ticks */
     if (left > 0.51f * (float)nw_hz) return;
     wiping = scene;

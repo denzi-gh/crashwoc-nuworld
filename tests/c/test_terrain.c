@@ -88,7 +88,59 @@ static void test_read(const GscBuild *b, const TerFile *f)
     CHECK(ReadTerrain("missing", 0, &store, &ter_set) == -1 && store == keep);
 }
 
-static void test_init(const TerFile *f)
+static void test_dense_handles(TerrainSetType *terrain, bool bvh)
+{
+    enum { RECORDS = 700, POINTER_SHORTS = sizeof(tertype *) / sizeof(short) };
+    TerrainSituType *piece = &terrain->terr[0];
+    s16 *original = piece->model;
+    const TerrainGroupType *old = (const TerrainGroupType *)original;
+    const tertype *ground = (const tertype *)(old + 1) + 1;
+    TerrainGroupType *group = SDL_calloc(1, sizeof(*group) + RECORDS * sizeof(*ground) + sizeof(s32));
+    CHECK(group);
+    if (!group) {
+        return;
+    }
+    *group = *old;
+    group->count = RECORDS;
+    group->bounds[1] = 32.0f;
+    tertype *records = (tertype *)(group + 1);
+    for (int k = 0; k < RECORDS; k++) {
+        records[k] = *ground;
+        if (k + 1 < RECORDS) {
+            /* Conservative bounds include the probe, while the actual floor is farther away. */
+            records[k].maxx = 32.0f;
+            records[k].miny = -20.0f;
+            for (int vertex = 0; vertex < 4; vertex++) {
+                records[k].pnts[vertex].x += 30.0f;
+                records[k].pnts[vertex].y -= 20.0f;
+            }
+        }
+    }
+    ((short *)(records + RECORDS))[0] = -1;
+    piece->model = (s16 *)group;
+    struct nuvec_s from = { 10.5f, 2.0f, 0.5f }, down = { 0.0f, -3.0f, 0.0f };
+    CHECK((NewRayCast(&from, &down, 0.1f) != 0) == bvh);
+    down = (struct nuvec_s){ 0.0f, -3.0f, 0.0f };
+    NewScanInit();
+    short *first = NewScanHandel(&from, &down, 0, NULL, 0.1f);
+    CHECK(first && first[0] == (bvh ? RECORDS : 508) && first[1] == 0);
+    for (int i = 0; bvh && first && i < 6; i++) {
+        short *next = NewScanHandel(&from, &down, 0, first, 0.1f);
+        CHECK(next && next[0] == RECORDS && next[1] == 0);
+    }
+    if (first) {
+        tertype *const *items = (tertype *const *)(first + POINTER_SHORTS);
+        if (bvh && first[0] == RECORDS) {
+            CHECK(items[RECORDS - 1] == &records[RECORDS - 1]);
+        }
+        CHECK((NewRayCastSetHandel(&from, &down, 0.1f, 0.01f, 0.0f, first) != 0) == bvh);
+    }
+    NewScanInit();
+    piece->model = original;
+    SDL_free(group);
+}
+
+static void test_init(const TerFile *f, bool bvh)
 {
     static struct nuinstance_s inst[1];
     struct nugscn_s scene;
@@ -127,11 +179,14 @@ static void test_init(const TerFile *f)
     struct nuvec_s scan = { 0.0f, -3.0f, 0.0f }, hit = scan, miss = part;
     NewScanInit();
     short *handle = NewScanHandel(&from, &scan, 0, NULL, 0.1f);
-    CHECK(handle == (short *)TempScanStack && handle[0] == 1 && handle[1] == 0);
+    CHECK(handle && handle[0] == 1 && handle[1] == 0 && (bvh || handle == (short *)TempScanStack));
     CHECK(handle && NewRayCastSetHandel(&from, &hit, 0.1f, 0.01f, 0.0f, handle) != 0);
     CHECK(handle && NewRayCastSetHandel(&from, &miss, 0.1f, 0.01f, 0.0f, handle) == 0);
-    TempStackPtr = (tertype **)TempScanStack + 0x800 - 50;
-    CHECK(NewScanHandel(&from, &scan, 0, NULL, 0.1f) == NULL);
+    test_dense_handles(set, bvh);
+    if (!bvh) {
+        TempStackPtr = (tertype **)TempScanStack + 0x800 - 50;
+        CHECK(NewScanHandel(&from, &scan, 0, NULL, 0.1f) == NULL);
+    }
     NewScanInit();
 }
 
@@ -166,7 +221,7 @@ static int corrupt_main(int argc, char **argv)
     return 0;
 }
 
-static void test_load(const char *scratch)
+static void test_load(const char *scratch, bool bvh)
 {
     char *root = NULL, *disc = NULL, *path = NULL;
     GscBuild b;
@@ -193,7 +248,7 @@ static void test_load(const char *scratch)
     nw_shim_file_init(&vfs);
     NuFileInitEx(1, 1);
     test_read(&b, &f);
-    test_init(&f);
+    test_init(&f, bvh);
 
     CHECK(nw_game_init(NW_CLOCK_REALTIME, 50));
     CHECK(nw_game_start(corrupt_main, 0, NULL));
@@ -382,15 +437,17 @@ int main(int argc, char *argv[])
     if (argc > 1 && strcmp(argv[1], "retail") == 0) {
         return test_retail();
     }
-    if (argc != 2) {
-        fprintf(stderr, "usage: test_terrain <scratch dir> | retail\n");
+    bool bvh = argc == 3 && strcmp(argv[2], "bvh") == 0;
+    if (argc != 2 && !bvh) {
+        fprintf(stderr, "usage: test_terrain <scratch dir> [bvh] | retail\n");
         return 2;
     }
+    SDL_setenv_unsafe("NUWORLD_TERPC_BROADPHASE", bvh ? "bvh" : "retail", 1);
     char *scratch = NULL;
     SDL_asprintf(&scratch, "%s/", argv[1]);
     SDL_CreateDirectory(scratch);
     test_scratch();
-    test_load(scratch);
+    test_load(scratch, bvh);
     SDL_free(scratch);
     printf("%s\n", failures ? "FAILED" : "terrain: all checks passed");
     return failures ? 1 : 0;

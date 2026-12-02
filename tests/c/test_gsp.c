@@ -386,6 +386,37 @@ static void test_refused(void)
     refuse(size, "must be understood");
 }
 
+/* A material's maps: the test texture as a normal map once it is data, refused while it is a colour. */
+static void set_maps(Builder *b, uint8_t flags, uint32_t normal)
+{
+    build(b);
+    for (int k = 0; k < b->count; k++) {
+        if (!memcmp(b->ids[k], "TEXR", 4)) {
+            b->body[k].data[8 + 14] = flags;
+        }
+        if (!memcmp(b->ids[k], "MATL", 4)) {
+            memcpy(b->body[k].data + 8 + 8, &normal, 4);
+        }
+    }
+}
+
+static void test_maps(void)
+{
+    Builder b;
+    set_maps(&b, NUGSCNPC_TEX_DATA, 0);
+    NUCOREPCERROR_s error = { { 0 } };
+    NUGSCNPC_s *s = load(assemble(&b, file, false), &error);
+    CHECK(s && s->materials[0].tex[NUGSCNPC_TEX_NORMAL] == 0 && s->textures[0].flags == NUGSCNPC_TEX_DATA);
+    if (s) {
+        NuGScnPCFree(s);
+    } else {
+        fprintf(stderr, "maps: %s
+", error.text);
+    }
+    set_maps(&b, 0, 0);
+    refuse(assemble(&b, file, false), "normal texture must be a flat data texture");
+}
+
 static void test_volume(void)
 {
     Builder b;
@@ -468,6 +499,7 @@ int main(int argc, char **argv)
 {
     test_read_back();
     test_refused();
+    test_maps();
     test_volume();
     if (argc > 1) {
         test_folder(argv[1]);

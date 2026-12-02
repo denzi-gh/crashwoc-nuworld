@@ -180,7 +180,7 @@ static uint32_t nw_interp_object(const void *src, const void *obj, const void *p
         return 0;
     }
     NwObj *o = &f->objs[f->n];
-    NwPose p;
+    NwPose p = { 0 };
     float scale = 1.0f;
     memset(o, 0, sizeof(*o));
     memcpy(o->wm, pose, sizeof(o->wm));

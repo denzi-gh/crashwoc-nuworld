@@ -23,6 +23,20 @@ static float radius_of(const struct nuvec_s *min, const struct nuvec_s *max)
     return 0.5f * sqrtf(x * x + y * y + z * z);
 }
 
+/* The row of mtl among the scene's own materials, or NW_SCENEPC_OWN_NONE: a material the game's forced table puts in
+   place of the mesh's own may be another of the same scene (font3d.c colours its letters so), whose PC material
+   the renderer then draws. */
+static uint32_t row_in_scene(const NwGpuScenePC *scene, struct numtl_s *const *mtls, const struct numtl_s *mtl)
+{
+    uint32_t n = nw_scenepc_material_count(scene);
+    for (uint32_t k = 0; k < n; k++) {
+        if (mtls[k] == mtl) {
+            return k;
+        }
+    }
+    return NW_SCENEPC_OWN_NONE;
+}
+
 /* The material the game draws a mesh with: its own, unless a forced material or a forced table takes its place. */
 static struct numtl_s *material_of(struct numtl_s *own)
 {
@@ -60,9 +74,14 @@ int nw_scenepc_object(const NwGpuScenePC *scene, uint32_t object, struct numtl_s
                 NwCmd *c = nw_rndr_cmd(rndrstream_3d, NW_CMD_SCENEPC);
                 c->scenepc = scene;
                 c->first = part;
-                c->count = mtl == own ? row : (own && pass && !nurndr_forced_mtl) ? row | NW_SCENEPC_CHAIN
-                                                                                   : NW_SCENEPC_OWN_NONE;
-                c->scenetex = mtl == own ? nw_scenepc_texture_of(scene, row, mtl->tid) : 0;
+                uint32_t stand_in = mtl != own && !pass ? row_in_scene(scene, mtls, mtl) : NW_SCENEPC_OWN_NONE;
+                c->count = mtl == own                              ? row
+                           : stand_in != NW_SCENEPC_OWN_NONE       ? stand_in
+                           : (own && pass && !nurndr_forced_mtl) ? row | NW_SCENEPC_CHAIN
+                                                                   : NW_SCENEPC_OWN_NONE;
+                c->scenetex = mtl == own ? nw_scenepc_texture_of(scene, row, mtl->tid)
+                              : stand_in != NW_SCENEPC_OWN_NONE ? nw_scenepc_texture_of(scene, stand_in, mtl->tid)
+                                                                : 0;
             }
         }
     }

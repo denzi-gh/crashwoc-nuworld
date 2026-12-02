@@ -105,6 +105,9 @@ void nw_lightpc_get(const struct nuvec_s *pos, struct Nearest_Light_s *nl, int f
 /* nl's object's lights, times fade, as the PC render path takes them (gfx/pclit.h); false for an object
    nw_lightpc_get has not seen. */
 bool nw_lightpc_block(const struct Nearest_Light_s *nl, float fade, struct NwPcLights *out);
+/* The lights at pos as one object there would get them, without smoothing and whatever the player's choice of lights:
+   for things lit where they are that are not objects (PTL 21's lit particles). false when the level has no lights. */
+bool nw_lightpc_at(const float pos[3], struct NwPcLights *out);
 /* SetLights's place for nl's object: nw_lightpc_block to the renderer. */
 void nw_lightpc_apply(const struct Nearest_Light_s *nl, float fade);
 /* SetLevelLights's place: every lit draw until the next lights takes the lights at its own position; with shadows,

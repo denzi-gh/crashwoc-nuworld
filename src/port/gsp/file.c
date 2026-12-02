@@ -428,6 +428,15 @@ static bool read_materials(Reader *r)
             if (!ref(r, m->tex[slot], s->texture_count, true, "material", k)) {
                 return false;
             }
+            /* a map is a flat texture: the normal and ORM maps data, the emissive a colour */
+            const NUGSCNPCTEXTURE_s *x = m->tex[slot] != NUGSCNPC_NONE ? &s->textures[m->tex[slot]] : NULL;
+            bool data = slot == NUGSCNPC_TEX_NORMAL || slot == NUGSCNPC_TEX_ORM;
+            if (x && slot != NUGSCNPC_TEX_BASE &&
+                ((x->flags & NUGSCNPC_TEX_CUBE) || !(x->flags & NUGSCNPC_TEX_DATA) != !data)) {
+                static const char *const slots[] = { "base", "normal", "emissive", "ORM" };
+                return NuCorePCFail(r->error, "%s: material %u: its %s texture must be a flat %s texture", r->where,
+                                    k, slots[slot], data ? "data" : "colour");
+            }
         }
         floats(p + 0x14, m->diffuse, 4);
         floats(p + 0x24, m->ambient, 3);

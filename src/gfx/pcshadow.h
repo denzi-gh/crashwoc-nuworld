@@ -26,6 +26,10 @@ void nw_pcshadow_spot_uniforms(int map, int vp);
 /* After a legacy draw of the level on the back buffer: darkens it where a moving object shades it. */
 void nw_pcshadow_receive(const struct NwPacket *p, const struct NwCmd *c, int program, const float lv[16],
                          const struct NwVuMaterial *m, int count, const void *first);
+/* The same for a PC scene's mesh (gfx/scenepc.c), with its VAO and indices bound: centre and radius its bounding
+   sphere in the world. */
+void nw_pcshadow_receive_scene(const struct NwCmd *c, const float lv[16], const float centre[3], float radius,
+                               int count, const void *first);
 void nw_pcshadow_shutdown(void);
 
 #endif

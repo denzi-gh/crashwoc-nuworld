@@ -1,0 +1,3129 @@
+--- a/src/gamelib/terrain.c
++++ b/src/gamelib/terrain.c
+@@ -131,6 +131,17 @@
+ extern tertype **nw_terpc_hit_list(tertype **inline_data, tertype ***limit);
+ extern _Bool nw_terpc_hit_room(tertype **inline_data, tertype ***write, short **header, tertype ***limit);
+ extern int nw_terpc_scan_slot(int available, int wall);
++extern _Bool nw_terpc_bvh_enabled(void);
++extern NwTerScan nw_terpc_cell_scan(const TerrainSetType *terrain, float minx, float minz, float maxx, float maxz);
++extern void nw_terpc_handles_rewind(void);
++extern short *nw_terpc_handle_begin(tertype ***limit);
++extern _Bool nw_terpc_handle_room(short **base, tertype ***write, short **header, tertype ***limit,
++                                  short **platform);
++extern _Bool nw_terpc_motion_room(tertype **inline_data, tertype ***write, short **header, tertype ***limit,
++                                  short **platform);
++extern tertype *nw_terpc_scale_item(tertype *inline_data, int index);
++extern void *nw_terpc_grid_memory(size_t bytes);
++extern _Bool nw_terpc_copy_hits(tertype **inline_data, short **output, const short *input);
+ #include "nups2/ps2ctl.h"
+ 
+ /* Terrain collision info structures (offsets verified against retail asm). */
+@@ -180,7 +191,7 @@
+     struct nuvec_s tempvec[2];/* 0xB4 */
+     tertype rotter;           /* 0xCC */
+     tertype *hitdata[512];    /* 0x130 */
+-    tertype **shadowdata;     /* Host-side list from NewScan, when it grows. */
++    tertype **listdata;     /* Host-side candidate list when it grows. */
+ } TerTempInfoType;
+ 
+ typedef struct {
+@@ -396,11 +407,10 @@
+     s32 xsteps;
+     s32 zsteps;
+     s32 lp;
+-    short id[2048];
+-    f32 minx[2048];
+-    f32 maxx[2048];
+-    f32 minz[2048];
+-    f32 maxz[2048];
++    struct {
++        f32 minx, maxx, minz, maxz;
++        short cell;
++    } *grid;
+     s32 platid;
+     s32 index;
+     s32 buffering;
+@@ -431,12 +441,12 @@
+         terrset->terrgroup[c].count = 0;
+     }
+     for (c = 0; c < 128; c++) {
+-        terrset->platdata[c].curmtx = 0;
+-        terrset->platdata[c].plrgrav = 0.0f;
+-        terrset->platdata[c].ypos = 0.0f;
+-        terrset->platdata[c].yvel = 0.0f;
+-        terrset->platdata[c].damp = 0.0f;
+-        terrset->platdata[c].tension = 0.0f;
++        TerrainPlatforms(terrset)[c].curmtx = 0;
++        TerrainPlatforms(terrset)[c].plrgrav = 0.0f;
++        TerrainPlatforms(terrset)[c].ypos = 0.0f;
++        TerrainPlatforms(terrset)[c].yvel = 0.0f;
++        TerrainPlatforms(terrset)[c].damp = 0.0f;
++        TerrainPlatforms(terrset)[c].tension = 0.0f;
+     }
+     for (c = 0; c < 4; c++) {
+         terrset->TrackInfo[c].ptrid = 0;
+@@ -452,13 +462,20 @@
+     PlatImpactId = 0;
+     situtotal = ReadTerrain(name, 0, store, terrset);
+     if (situtotal < 0) {
++        nufile_buffering_enabled = buffering;
++        *store = rv;
++        return 0;
++    }
++    grid = nw_terpc_grid_memory((situtotal ? situtotal : 1) * sizeof(*grid));
++    if (!grid) {
++        nufile_buffering_enabled = buffering;
+         *store = rv;
+         return 0;
+     }
+     terrset->miny = 0x7FFFFFFF;
+     c = 0;
+     mbuf = terrset->terr;
+-    while (c < 0x800) {
++    while (c < situtotal) {
+         if ((mbuf->type == 0) || (mbuf->type == 1)) {
+             maxradius = 0.0f;
+             terminx = 200000000.0f;
+@@ -561,7 +578,7 @@
+     termaxz = -200000000.0f;
+     c = 0;
+     mbuf = &terrset->terr[c];
+-    while (c < 0x800) {
++    while (c < situtotal) {
+         if ((mbuf->type == 0) || (mbuf->type == 1)) {
+             group = (TerrainGroupType *)mbuf->model;
+             while (group->start >= 0) {
+@@ -590,47 +607,47 @@
+     zsteps = 5;
+     c = 0;
+     mbuf = &terrset->terr[c];
+-    while (c < 0x800) {
++    while (c < situtotal) {
+         if (mbuf->type == 0) {
+             group = (TerrainGroupType *)mbuf->model;
+-            minx[c] = 200000000.0f;
+-            minz[c] = 200000000.0f;
+-            maxx[c] = -200000000.0f;
+-            maxz[c] = -200000000.0f;
++            grid[c].minx = 200000000.0f;
++            grid[c].minz = 200000000.0f;
++            grid[c].maxx = -200000000.0f;
++            grid[c].maxz = -200000000.0f;
+             while (group->start >= 0) {
+                 b = group->count;
+-                if (group->bounds[0] + mbuf->Location.x < minx[c]) {
+-                    minx[c] = group->bounds[0] + mbuf->Location.x;
+-                }
+-                if (group->bounds[1] + mbuf->Location.x > maxx[c]) {
+-                    maxx[c] = group->bounds[1] + mbuf->Location.x;
+-                }
+-                if (group->bounds[2] + mbuf->Location.z < minz[c]) {
+-                    minz[c] = group->bounds[2] + mbuf->Location.z;
+-                }
+-                if (group->bounds[3] + mbuf->Location.z > maxz[c]) {
+-                    maxz[c] = group->bounds[3] + mbuf->Location.z;
++                if (group->bounds[0] + mbuf->Location.x < grid[c].minx) {
++                    grid[c].minx = group->bounds[0] + mbuf->Location.x;
++                }
++                if (group->bounds[1] + mbuf->Location.x > grid[c].maxx) {
++                    grid[c].maxx = group->bounds[1] + mbuf->Location.x;
++                }
++                if (group->bounds[2] + mbuf->Location.z < grid[c].minz) {
++                    grid[c].minz = group->bounds[2] + mbuf->Location.z;
++                }
++                if (group->bounds[3] + mbuf->Location.z > grid[c].maxz) {
++                    grid[c].maxz = group->bounds[3] + mbuf->Location.z;
+                 }
+                 ter = (tertype *)(group + 1);
+                 group = (TerrainGroupType *)&ter[b];
+             }
+-            tx = ((minx[c] + maxx[c]) / 2.0f) - terminx;
+-            tx = (tx * xsteps) / (termaxx - terminx);
++            tx = ((grid[c].minx + grid[c].maxx) / 2.0f) - terminx;
++            tx = termaxx > terminx ? (tx * xsteps) / (termaxx - terminx) : 0;
+             if (tx < 0) {
+                 tx = 0;
+             }
+             if (tx > xsteps - 1) {
+                 tx = xsteps - 1;
+             }
+-            tz = ((minz[c] + maxz[c]) / 2.0f) - terminz;
+-            tz = (tz * zsteps) / (termaxz - terminz);
++            tz = ((grid[c].minz + grid[c].maxz) / 2.0f) - terminz;
++            tz = termaxz > terminz ? (tz * zsteps) / (termaxz - terminz) : 0;
+             if (tz < 0) {
+                 tz = 0;
+             }
+             if (tz > zsteps - 1) {
+                 tz = zsteps - 1;
+             }
+-            id[c] = tx + tz * xsteps;
++            grid[c].cell = tx + tz * xsteps;
+         }
+         mbuf++;
+         c++;
+@@ -646,22 +663,22 @@
+         terrset->terrgroup[terrset->terrgroupcnt].start = terlistptr;
+         c = 0;
+         mbuf = &terrset->terr[c];
+-        while (c < 0x800) {
+-            if ((id[c] == lp) && (mbuf->type == 0)) {
+-                if (minx[c] < terminx) {
+-                    terminx = minx[c];
+-                }
+-                if (minz[c] < terminz) {
+-                    terminz = minz[c];
+-                }
+-                if (maxx[c] > termaxx) {
+-                    termaxx = maxx[c];
+-                }
+-                if (maxz[c] > termaxz) {
+-                    termaxz = maxz[c];
++        while (c < situtotal) {
++            if ((mbuf->type == 0) && (grid[c].cell == lp)) {
++                if (grid[c].minx < terminx) {
++                    terminx = grid[c].minx;
++                }
++                if (grid[c].minz < terminz) {
++                    terminz = grid[c].minz;
++                }
++                if (grid[c].maxx > termaxx) {
++                    termaxx = grid[c].maxx;
++                }
++                if (grid[c].maxz > termaxz) {
++                    termaxz = grid[c].maxz;
+                 }
+                 terrset->terrgroup[terrset->terrgroupcnt].count++;
+-                terrset->terrlist[terlistptr++] = c;
++                TerrainPieceList(terrset)[terlistptr++] = c;
+             }
+             mbuf++;
+             c++;
+@@ -677,22 +694,22 @@
+     terrset->terrgroup[256].start = terlistptr;
+     c = 0;
+     mbuf = &terrset->terr[c];
+-    while (c < 0x800) {
++    while (c < situtotal) {
+         if (mbuf->type == 1) {
+-            terrset->terrlist[terlistptr++] = c;
++            TerrainPieceList(terrset)[terlistptr++] = c;
+             terrset->terrgroup[256].count++;
+-            if (platid < 128) {
++            if (platid < TerrainPlatformCapacity(terrset)) {
+                 index = mbuf->info;
+                 mbuf->info = platid;
+-                if (index < gscene->numinstance) {
+-                    terrset->platdata[mbuf->info].status.bit.rotate = mbuf->flags & 1;
++                if (gscene && index >= 0 && index < gscene->numinstance) {
++                    TerrainPlatforms(terrset)[mbuf->info].status.bit.rotate = mbuf->flags & 1;
+                     if (gscene->instances[index].anim != 0) {
+-                        terrset->platdata[mbuf->info].curmtx = &gscene->instances[index].anim->mtx;
++                        TerrainPlatforms(terrset)[mbuf->info].curmtx = &gscene->instances[index].anim->mtx;
+                     } else {
+-                        terrset->platdata[mbuf->info].curmtx = &gscene->instances[index].mtx;
+-                    }
+-                    terrset->platdata[mbuf->info].instance = index;
+-                    terrset->platdata[mbuf->info].terrno = c;
++                        TerrainPlatforms(terrset)[mbuf->info].curmtx = &gscene->instances[index].mtx;
++                    }
++                    TerrainPlatforms(terrset)[mbuf->info].instance = index;
++                    TerrainPlatforms(terrset)[mbuf->info].terrno = c;
+                     if (gscene->instances[index].flags.visible == 0) {
+                         mbuf->type = -1;
+                     }
+@@ -902,9 +919,9 @@
+     s32 i;
+ 
+     if (CurTerr != 0) {
+-        for (i = 0; i < 128; i++) {
+-            if (CurTerr->platdata[i].curmtx != 0) {
+-                CurTerr->platdata[i].oldmtx = *CurTerr->platdata[i].curmtx;
++        for (i = 0; i < TerrainPlatformCapacity(CurTerr); i++) {
++            if (TerrainPlatforms(CurTerr)[i].curmtx != 0) {
++                TerrainPlatforms(CurTerr)[i].oldmtx = *TerrainPlatforms(CurTerr)[i].curmtx;
+             }
+         }
+         for (i = 0; i < 4; i++) {
+@@ -925,40 +942,40 @@
+     s32 i;
+ 
+     if (CurTerr != 0) {
+-        list = CurTerr->terrlist + CurTerr->terrgroup[256].start;
++        list = TerrainPieceList(CurTerr) + CurTerr->terrgroup[256].start;
+         for (i = 0; i < CurTerr->terrgroup[256].count; i++, list++) {
+             situ = &CurTerr->terr[*list];
+-            if (CurTerr->platdata[situ->info].curmtx != 0) {
+-                if (CurTerr->platdata[situ->info].hitcnt != 0) {
+-                    if (CurTerr->platdata[situ->info].hitcnt >= 0x7D) {
+-                        CurTerr->platdata[situ->info].yvel +=
+-                            CurTerr->platdata[situ->info].plrgrav -
+-                            CurTerr->platdata[situ->info].yvel * CurTerr->platdata[situ->info].damp;
++            if (TerrainPlatforms(CurTerr)[situ->info].curmtx != 0) {
++                if (TerrainPlatforms(CurTerr)[situ->info].hitcnt != 0) {
++                    if (TerrainPlatforms(CurTerr)[situ->info].hitcnt >= 0x7D) {
++                        TerrainPlatforms(CurTerr)[situ->info].yvel +=
++                            TerrainPlatforms(CurTerr)[situ->info].plrgrav -
++                            TerrainPlatforms(CurTerr)[situ->info].yvel * TerrainPlatforms(CurTerr)[situ->info].damp;
+                     } else {
+-                        CurTerr->platdata[situ->info].yvel +=
+-                            -CurTerr->platdata[situ->info].yvel * CurTerr->platdata[situ->info].damp;
+-                    }
+-                    CurTerr->platdata[situ->info].yvel = NW_REV(
+-                        CurTerr->platdata[situ->info].yvel +
+-                            (DABS(CurTerr->platdata[situ->info].ypos) * -CurTerr->platdata[situ->info].ypos *
+-                                 CurTerr->platdata[situ->info].tension * 0.5 -
+-                             CurTerr->platdata[situ->info].ypos * CurTerr->platdata[situ->info].tension),
+-                        CurTerr->platdata[situ->info].yvel +
+-                            (NuFabs(CurTerr->platdata[situ->info].ypos) * -CurTerr->platdata[situ->info].ypos *
+-                                 CurTerr->platdata[situ->info].tension * 0.5f -
+-                             CurTerr->platdata[situ->info].ypos * CurTerr->platdata[situ->info].tension));
+-                    CurTerr->platdata[situ->info].ypos += CurTerr->platdata[situ->info].yvel;
+-                    CurTerr->platdata[situ->info].hitcnt--;
+-                    CurTerr->platdata[situ->info].curmtx->_31 += CurTerr->platdata[situ->info].ypos;
+-                }
+-                situ->Location.x = CurTerr->platdata[situ->info].curmtx->_30;
+-                situ->Location.y = CurTerr->platdata[situ->info].curmtx->_31;
+-                situ->Location.z = CurTerr->platdata[situ->info].curmtx->_32;
+-            }
+-            if (CurTerr->platdata[situ->info].status.bit.hit) {
+-                CurTerr->platdata[situ->info].hitcnt = 0x80;
+-            }
+-            CurTerr->platdata[situ->info].status.bit.hit = 0;
++                        TerrainPlatforms(CurTerr)[situ->info].yvel +=
++                            -TerrainPlatforms(CurTerr)[situ->info].yvel * TerrainPlatforms(CurTerr)[situ->info].damp;
++                    }
++                    TerrainPlatforms(CurTerr)[situ->info].yvel = NW_REV(
++                        TerrainPlatforms(CurTerr)[situ->info].yvel +
++                            (DABS(TerrainPlatforms(CurTerr)[situ->info].ypos) * -TerrainPlatforms(CurTerr)[situ->info].ypos *
++                                 TerrainPlatforms(CurTerr)[situ->info].tension * 0.5 -
++                             TerrainPlatforms(CurTerr)[situ->info].ypos * TerrainPlatforms(CurTerr)[situ->info].tension),
++                        TerrainPlatforms(CurTerr)[situ->info].yvel +
++                            (NuFabs(TerrainPlatforms(CurTerr)[situ->info].ypos) * -TerrainPlatforms(CurTerr)[situ->info].ypos *
++                                 TerrainPlatforms(CurTerr)[situ->info].tension * 0.5f -
++                             TerrainPlatforms(CurTerr)[situ->info].ypos * TerrainPlatforms(CurTerr)[situ->info].tension));
++                    TerrainPlatforms(CurTerr)[situ->info].ypos += TerrainPlatforms(CurTerr)[situ->info].yvel;
++                    TerrainPlatforms(CurTerr)[situ->info].hitcnt--;
++                    TerrainPlatforms(CurTerr)[situ->info].curmtx->_31 += TerrainPlatforms(CurTerr)[situ->info].ypos;
++                }
++                situ->Location.x = TerrainPlatforms(CurTerr)[situ->info].curmtx->_30;
++                situ->Location.y = TerrainPlatforms(CurTerr)[situ->info].curmtx->_31;
++                situ->Location.z = TerrainPlatforms(CurTerr)[situ->info].curmtx->_32;
++            }
++            if (TerrainPlatforms(CurTerr)[situ->info].status.bit.hit) {
++                TerrainPlatforms(CurTerr)[situ->info].hitcnt = 0x80;
++            }
++            TerrainPlatforms(CurTerr)[situ->info].status.bit.hit = 0;
+         }
+     }
+ }
+@@ -1090,12 +1107,12 @@
+     pnts[4].y = ter->norm[0].y * 0.2f;
+     pnts[4].z = ter->norm[0].z * 0.2f;
+     pnts[4].w = 0.0f;
+-    if (CurTerr->platdata[CurTerr->terr[terrno].info].status.bit.rotate) {
+-        NuVec4MtxTransformVU0(&pnts[0], &pnts[0], CurTerr->platdata[CurTerr->terr[terrno].info].curmtx);
+-        NuVec4MtxTransformVU0(&pnts[1], &pnts[1], CurTerr->platdata[CurTerr->terr[terrno].info].curmtx);
+-        NuVec4MtxTransformVU0(&pnts[2], &pnts[2], CurTerr->platdata[CurTerr->terr[terrno].info].curmtx);
+-        NuVec4MtxTransformVU0(&pnts[3], &pnts[3], CurTerr->platdata[CurTerr->terr[terrno].info].curmtx);
+-        NuVec4MtxTransformVU0(&pnts[4], &pnts[4], CurTerr->platdata[CurTerr->terr[terrno].info].curmtx);
++    if (TerrainPlatforms(CurTerr)[CurTerr->terr[terrno].info].status.bit.rotate) {
++        NuVec4MtxTransformVU0(&pnts[0], &pnts[0], TerrainPlatforms(CurTerr)[CurTerr->terr[terrno].info].curmtx);
++        NuVec4MtxTransformVU0(&pnts[1], &pnts[1], TerrainPlatforms(CurTerr)[CurTerr->terr[terrno].info].curmtx);
++        NuVec4MtxTransformVU0(&pnts[2], &pnts[2], TerrainPlatforms(CurTerr)[CurTerr->terr[terrno].info].curmtx);
++        NuVec4MtxTransformVU0(&pnts[3], &pnts[3], TerrainPlatforms(CurTerr)[CurTerr->terr[terrno].info].curmtx);
++        NuVec4MtxTransformVU0(&pnts[4], &pnts[4], TerrainPlatforms(CurTerr)[CurTerr->terr[terrno].info].curmtx);
+     }
+     if (ter->norm[1].y > 65535.0f) {
+         for (i = 0; i < 2; i++) {
+@@ -1499,10 +1516,12 @@
+         maxz = pos.z + 1.0f;
+         minx = pos.x - 1.0f;
+         minz = pos.z - 1.0f;
+-        for (a = 0; a < CurTerr->terrgroupcnt; a++) {
++        NwTerScan cells = nw_terpc_cell_scan(CurTerr, minx, minz, maxx, maxz);
++        for (u32 cell = 0; cell < cells.count; cell++) {
++            a = cells.indices ? cells.indices[cell] : cell;
+             if ((maxx >= CurTerr->terrgroup[a].bounds[0]) && (maxz >= CurTerr->terrgroup[a].bounds[1]) &&
+                 (minx <= CurTerr->terrgroup[a].bounds[2]) && (minz <= CurTerr->terrgroup[a].bounds[3])) {
+-                list = CurTerr->terrlist + CurTerr->terrgroup[a].start;
++                list = TerrainPieceList(CurTerr) + CurTerr->terrgroup[a].start;
+                 short *pieces = list;
+                 NwTerScan piece_hits = nw_terpc_piece_scan(CurTerr, pieces, CurTerr->terrgroup[a].count,
+                                                              minx, -3.402823466e+38F, minz,
+@@ -1523,7 +1542,7 @@
+                             if ((tmaxx >= group->bounds[0]) && (tminx < group->bounds[1])) {
+                                 if ((tmaxz >= group->bounds[2]) && (tminz < group->bounds[3])) {
+                                     tertype *records = ter;
+-                                    NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, -3.402823466e+38F, tminz,
++                                    NwTerScan candidates = c < 32 ? (NwTerScan){0, c > 0 ? (u32)c : 0} : nw_terpc_record_scan(records, c, tminx, -3.402823466e+38F, tminz,
+                                                                                  tmaxx, 3.402823466e+38F, tmaxz);
+                                     for (u32 candidate = 0; candidate < candidates.count; candidate++) {
+                                         ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+@@ -1615,27 +1634,27 @@
+     minz -= 0.05f;
+     maxz += 0.05f;
+     if (platscan != 0) {
+-        list = CurTerr->terrlist + CurTerr->terrgroup[a].start;
++        list = TerrainPieceList(CurTerr) + CurTerr->terrgroup[a].start;
+         for (b = 0; b < CurTerr->terrgroup[a].count; b++, list++) {
+             situ = &CurTerr->terr[*list];
+-            if (CurTerr->platdata[situ->info].curmtx != 0) {
+-                if (CurTerr->platdata[situ->info].curmtx->_30 > CurTerr->platdata[situ->info].oldmtx._30) {
++            if (TerrainPlatforms(CurTerr)[situ->info].curmtx != 0) {
++                if (TerrainPlatforms(CurTerr)[situ->info].curmtx->_30 > TerrainPlatforms(CurTerr)[situ->info].oldmtx._30) {
+                     tminx = minx - situ->Location.x;
+-                    tmaxx = (maxx + (CurTerr->platdata[situ->info].curmtx->_30 -
+-                              CurTerr->platdata[situ->info].oldmtx._30) * 1.5f) - situ->Location.x;
++                    tmaxx = (maxx + (TerrainPlatforms(CurTerr)[situ->info].curmtx->_30 -
++                              TerrainPlatforms(CurTerr)[situ->info].oldmtx._30) * 1.5f) - situ->Location.x;
+                 } else {
+                     tmaxx = maxx - situ->Location.x;
+-                    tminx = (minx + (CurTerr->platdata[situ->info].curmtx->_30 -
+-                              CurTerr->platdata[situ->info].oldmtx._30) * 1.5f) - situ->Location.x;
+-                }
+-                if (CurTerr->platdata[situ->info].curmtx->_32 > CurTerr->platdata[situ->info].oldmtx._32) {
++                    tminx = (minx + (TerrainPlatforms(CurTerr)[situ->info].curmtx->_30 -
++                              TerrainPlatforms(CurTerr)[situ->info].oldmtx._30) * 1.5f) - situ->Location.x;
++                }
++                if (TerrainPlatforms(CurTerr)[situ->info].curmtx->_32 > TerrainPlatforms(CurTerr)[situ->info].oldmtx._32) {
+                     tminz = minz - situ->Location.z;
+-                    tmaxz = (maxz + (CurTerr->platdata[situ->info].curmtx->_32 -
+-                              CurTerr->platdata[situ->info].oldmtx._32) * 1.5f) - situ->Location.z;
++                    tmaxz = (maxz + (TerrainPlatforms(CurTerr)[situ->info].curmtx->_32 -
++                              TerrainPlatforms(CurTerr)[situ->info].oldmtx._32) * 1.5f) - situ->Location.z;
+                 } else {
+                     tmaxz = maxz - situ->Location.z;
+-                    tminz = (minz + (CurTerr->platdata[situ->info].curmtx->_32 -
+-                              CurTerr->platdata[situ->info].oldmtx._32) * 1.5f) - situ->Location.z;
++                    tminz = (minz + (TerrainPlatforms(CurTerr)[situ->info].curmtx->_32 -
++                              TerrainPlatforms(CurTerr)[situ->info].oldmtx._32) * 1.5f) - situ->Location.z;
+                 }
+             } else {
+                 tmaxx = maxx - situ->Location.x;
+@@ -1652,7 +1671,7 @@
+                     if ((tmaxx >= group->bounds[0]) && (tminx < group->bounds[1])) {
+                         if ((tmaxz >= group->bounds[2]) && (tminz < group->bounds[3])) {
+                             tertype *records = ter;
+-                            NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, -3.402823466e+38F, tminz,
++                            NwTerScan candidates = c < 32 ? (NwTerScan){0, c > 0 ? (u32)c : 0} : nw_terpc_record_scan(records, c, tminx, -3.402823466e+38F, tminz,
+                                                                          tmaxx, 3.402823466e+38F, tmaxz);
+                             for (u32 candidate = 0; candidate < candidates.count; candidate++) {
+                                 ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+@@ -1689,7 +1708,7 @@
+     }
+     lastwrite[0] = 0;
+     lastwrite[1] = 0;
+-    TerI->shadowdata = nw_terpc_hit_list(TerI->hitdata, 0);
++    TerI->listdata = nw_terpc_hit_list(TerI->hitdata, 0);
+ }
+ 
+ 
+@@ -1727,7 +1746,7 @@
+     f32 mag;
+     s32 scalecnt;
+ 
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     pos = *ppos;
+     scalecnt = 0;
+     index = -1;
+@@ -1747,15 +1766,14 @@
+         }
+     }
+     if (id >= 0) {
+-        lastwrite = (short *)TerI->hitdata;
++        lastwrite = (short *)nw_terpc_hit_list(TerI->hitdata, &maxdata);
+         index = id;
+         CurTerr->pollist[index].timer = 8;
+         maxx = pos.x + 0.1f;
+         maxz = pos.z + 0.1f;
+         minx = pos.x - 0.1f;
+         minz = pos.z - 0.1f;
+-        hitdata = TerI->hitdata + 1;
+-        maxdata = hitdata + 0x1FC;
++        hitdata = (tertype **)lastwrite + 1;
+         hitcnt = 0;
+         curdata = (short *)nw_terpc_hit_list(CurTerr->pollist[index].hitdata, 0);
+         while (*curdata > 0) {
+@@ -1772,10 +1790,15 @@
+                     ter = *curter;
+                     if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+                         (tminz < ter->maxz) && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
+-                        (hitdata < maxdata || nw_terpc_scan_slot(0, 0))) {
++                        (hitdata < maxdata || nw_terpc_motion_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata, 0))) {
+                         *hitdata = ter;
+                         hitdata++;
+-                        hitcnt++;
++                        if (++hitcnt == 32767) {
++                            lastwrite[0] = hitcnt;
++                            lastwrite[1] = curobj;
++                            lastwrite = (short *)hitdata++;
++                            hitcnt = 0;
++                        }
+                     }
+                 }
+                 if (hitcnt != 0) {
+@@ -1800,10 +1823,12 @@
+         maxz = pos.z + 1.0f;
+         minx = pos.x - 1.0f;
+         minz = pos.z - 1.0f;
+-        for (a = 0; a < CurTerr->terrgroupcnt; a++) {
++        NwTerScan cells = nw_terpc_cell_scan(CurTerr, minx, minz, maxx, maxz);
++        for (u32 cell = 0; cell < cells.count; cell++) {
++            a = cells.indices ? cells.indices[cell] : cell;
+             if ((maxx >= CurTerr->terrgroup[a].bounds[0]) && (maxz >= CurTerr->terrgroup[a].bounds[1]) &&
+                 (minx <= CurTerr->terrgroup[a].bounds[2]) && (minz <= CurTerr->terrgroup[a].bounds[3])) {
+-                list = CurTerr->terrlist + CurTerr->terrgroup[a].start;
++                list = TerrainPieceList(CurTerr) + CurTerr->terrgroup[a].start;
+                 short *pieces = list;
+                 NwTerScan piece_hits = nw_terpc_piece_scan(CurTerr, pieces, CurTerr->terrgroup[a].count,
+                                                              minx, -3.402823466e+38F, minz,
+@@ -1824,7 +1849,7 @@
+                             if ((tmaxx >= group->bounds[0]) && (tminx < group->bounds[1])) {
+                                 if ((tmaxz >= group->bounds[2]) && (tminz < group->bounds[3])) {
+                                     tertype *records = ter;
+-                                    NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, -3.402823466e+38F, tminz,
++                                    NwTerScan candidates = c < 32 ? (NwTerScan){0, c > 0 ? (u32)c : 0} : nw_terpc_record_scan(records, c, tminx, -3.402823466e+38F, tminz,
+                                                                                  tmaxx, 3.402823466e+38F, tmaxz);
+                                     for (u32 candidate = 0; candidate < candidates.count; candidate++) {
+                                         ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+@@ -1865,13 +1890,12 @@
+         CurTerr->pollist[index].z = ppos->z;
+         lastwrite[0] = 0;
+         lastwrite[1] = 0;
+-        lastwrite = (short *)TerI->hitdata;
++        lastwrite = (short *)nw_terpc_hit_list(TerI->hitdata, &maxdata);
+         maxx = pos.x + 0.1f;
+         maxz = pos.z + 0.1f;
+         minx = pos.x - 0.1f;
+         minz = pos.z - 0.1f;
+-        hitdata = TerI->hitdata + 1;
+-        maxdata = hitdata + 0x1FC;
++        hitdata = (tertype **)lastwrite + 1;
+         hitcnt = 0;
+         curdata = (short *)nw_terpc_hit_list(CurTerr->pollist[index].hitdata, 0);
+         while (*curdata > 0) {
+@@ -1888,10 +1912,15 @@
+                     ter = *curter;
+                     if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+                         (tminz < ter->maxz) && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
+-                        (hitdata < maxdata || nw_terpc_scan_slot(0, 0))) {
++                        (hitdata < maxdata || nw_terpc_motion_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata, 0))) {
+                         *hitdata = ter;
+                         hitdata++;
+-                        hitcnt++;
++                        if (++hitcnt == 32767) {
++                            lastwrite[0] = hitcnt;
++                            lastwrite[1] = curobj;
++                            lastwrite = (short *)hitdata++;
++                            hitcnt = 0;
++                        }
+                     }
+                 }
+                 if (hitcnt != 0) {
+@@ -1912,27 +1941,27 @@
+     maxx += 0.05f;
+     minz -= 0.05f;
+     maxz += 0.05f;
+-    list = CurTerr->terrlist + CurTerr->terrgroup[a].start;
++    list = TerrainPieceList(CurTerr) + CurTerr->terrgroup[a].start;
+     for (b = 0; b < CurTerr->terrgroup[a].count; b++, list++) {
+         situ = &CurTerr->terr[*list];
+-        if (CurTerr->platdata[situ->info].curmtx != 0) {
+-            if (CurTerr->platdata[situ->info].curmtx->_30 > CurTerr->platdata[situ->info].oldmtx._30) {
++        if (TerrainPlatforms(CurTerr)[situ->info].curmtx != 0) {
++            if (TerrainPlatforms(CurTerr)[situ->info].curmtx->_30 > TerrainPlatforms(CurTerr)[situ->info].oldmtx._30) {
+                 tminx = minx - situ->Location.x;
+-                tmaxx = (maxx + (CurTerr->platdata[situ->info].curmtx->_30 -
+-                          CurTerr->platdata[situ->info].oldmtx._30) * 1.5f) - situ->Location.x;
++                tmaxx = (maxx + (TerrainPlatforms(CurTerr)[situ->info].curmtx->_30 -
++                          TerrainPlatforms(CurTerr)[situ->info].oldmtx._30) * 1.5f) - situ->Location.x;
+             } else {
+                 tmaxx = maxx - situ->Location.x;
+-                tminx = (minx + (CurTerr->platdata[situ->info].curmtx->_30 -
+-                          CurTerr->platdata[situ->info].oldmtx._30) * 1.5f) - situ->Location.x;
+-            }
+-            if (CurTerr->platdata[situ->info].curmtx->_32 > CurTerr->platdata[situ->info].oldmtx._32) {
++                tminx = (minx + (TerrainPlatforms(CurTerr)[situ->info].curmtx->_30 -
++                          TerrainPlatforms(CurTerr)[situ->info].oldmtx._30) * 1.5f) - situ->Location.x;
++            }
++            if (TerrainPlatforms(CurTerr)[situ->info].curmtx->_32 > TerrainPlatforms(CurTerr)[situ->info].oldmtx._32) {
+                 tminz = minz - situ->Location.z;
+-                tmaxz = (maxz + (CurTerr->platdata[situ->info].curmtx->_32 -
+-                          CurTerr->platdata[situ->info].oldmtx._32) * 1.5f) - situ->Location.z;
++                tmaxz = (maxz + (TerrainPlatforms(CurTerr)[situ->info].curmtx->_32 -
++                          TerrainPlatforms(CurTerr)[situ->info].oldmtx._32) * 1.5f) - situ->Location.z;
+             } else {
+                 tmaxz = maxz - situ->Location.z;
+-                tminz = (minz + (CurTerr->platdata[situ->info].curmtx->_32 -
+-                          CurTerr->platdata[situ->info].oldmtx._32) * 1.5f) - situ->Location.z;
++                tminz = (minz + (TerrainPlatforms(CurTerr)[situ->info].curmtx->_32 -
++                          TerrainPlatforms(CurTerr)[situ->info].oldmtx._32) * 1.5f) - situ->Location.z;
+             }
+         } else {
+             tmaxx = maxx - situ->Location.x;
+@@ -1940,7 +1969,7 @@
+             tmaxz = maxz - situ->Location.z;
+             tminz = minz - situ->Location.z;
+         }
+-        if (CurTerr->platdata[situ->info].status.bit.rotate) {
++        if (TerrainPlatforms(CurTerr)[situ->info].status.bit.rotate) {
+             dx = (maxx + minx) * 0.5f - situ->Location.x;
+             dz = (maxz + minz) * 0.5f - situ->Location.z;
+             mag = dx * dx + dz * dz;
+@@ -1949,7 +1978,7 @@
+                 while (group->start >= 0) {
+                     ter = (tertype *)(group + 1);
+                     for (c = group->count; c > 0; c--, ter++) {
+-                        if (((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) && (hitdata < maxdata || nw_terpc_scan_slot(0, 0))) {
++                        if (((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) && (hitdata < maxdata || nw_terpc_motion_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata, 0))) {
+                             rotpnts[0].x = ter->pnts[0].x;
+                             rotpnts[0].y = ter->pnts[0].y;
+                             rotpnts[0].z = ter->pnts[0].z;
+@@ -1962,25 +1991,25 @@
+                             rotpnts[2].y = ter->pnts[2].y;
+                             rotpnts[2].z = ter->pnts[2].z;
+                             rotpnts[2].w = 0.0f;
+-                            NuVec4MtxTransformVU0(&rotpnts[0], &rotpnts[0], CurTerr->platdata[situ->info].curmtx);
+-                            NuVec4MtxTransformVU0(&rotpnts[1], &rotpnts[1], CurTerr->platdata[situ->info].curmtx);
+-                            NuVec4MtxTransformVU0(&rotpnts[2], &rotpnts[2], CurTerr->platdata[situ->info].curmtx);
++                            NuVec4MtxTransformVU0(&rotpnts[0], &rotpnts[0], TerrainPlatforms(CurTerr)[situ->info].curmtx);
++                            NuVec4MtxTransformVU0(&rotpnts[1], &rotpnts[1], TerrainPlatforms(CurTerr)[situ->info].curmtx);
++                            NuVec4MtxTransformVU0(&rotpnts[2], &rotpnts[2], TerrainPlatforms(CurTerr)[situ->info].curmtx);
+                             rotnorm[0].x = ter->norm[0].x;
+                             rotnorm[0].y = ter->norm[0].y;
+                             rotnorm[0].z = ter->norm[0].z;
+                             rotnorm[0].w = 0.0f;
+-                            NuVec4MtxTransformVU0(&rotnorm[0], &rotnorm[0], CurTerr->platdata[situ->info].curmtx);
++                            NuVec4MtxTransformVU0(&rotnorm[0], &rotnorm[0], TerrainPlatforms(CurTerr)[situ->info].curmtx);
+                             if (ter->norm[1].y < 65535.0f) {
+                                 rotpnts[3].x = ter->pnts[3].x;
+                                 rotpnts[3].y = ter->pnts[3].y;
+                                 rotpnts[3].z = ter->pnts[3].z;
+                                 rotpnts[3].w = 0.0f;
+-                                NuVec4MtxTransformVU0(&rotpnts[3], &rotpnts[3], CurTerr->platdata[situ->info].curmtx);
++                                NuVec4MtxTransformVU0(&rotpnts[3], &rotpnts[3], TerrainPlatforms(CurTerr)[situ->info].curmtx);
+                                 rotnorm[1].x = ter->norm[1].x;
+                                 rotnorm[1].y = ter->norm[1].y;
+                                 rotnorm[1].z = ter->norm[1].z;
+                                 rotnorm[1].w = 0.0f;
+-                                NuVec4MtxTransformVU0(&rotnorm[1], &rotnorm[1], CurTerr->platdata[situ->info].curmtx);
++                                NuVec4MtxTransformVU0(&rotnorm[1], &rotnorm[1], TerrainPlatforms(CurTerr)[situ->info].curmtx);
+                             } else {
+                                 rotpnts[3] = rotpnts[2];
+                             }
+@@ -1992,40 +2021,48 @@
+                                  (rotpnts[3].z > tminz)) &&
+                                 ((rotpnts[0].z < tmaxz) || (rotpnts[1].z < tmaxz) || (rotpnts[2].z < tmaxz) ||
+                                  (rotpnts[3].z < tmaxz))) {
+-                                ScaleTerrain[scalecnt].info[0] = ter->info[0];
+-                                ScaleTerrain[scalecnt].info[1] = ter->info[1];
+-                                ScaleTerrain[scalecnt].info[2] = ter->info[2];
+-                                ScaleTerrain[scalecnt].info[3] = ter->info[3];
+-                                ScaleTerrain[scalecnt].pnts[0].x = rotpnts[0].x;
+-                                ScaleTerrain[scalecnt].pnts[0].y = rotpnts[0].y;
+-                                ScaleTerrain[scalecnt].pnts[0].z = rotpnts[0].z;
+-                                ScaleTerrain[scalecnt].pnts[1].x = rotpnts[1].x;
+-                                ScaleTerrain[scalecnt].pnts[1].y = rotpnts[1].y;
+-                                ScaleTerrain[scalecnt].pnts[1].z = rotpnts[1].z;
+-                                ScaleTerrain[scalecnt].pnts[2].x = rotpnts[2].x;
+-                                ScaleTerrain[scalecnt].pnts[2].y = rotpnts[2].y;
+-                                ScaleTerrain[scalecnt].pnts[2].z = rotpnts[2].z;
+-                                if (ter->norm[1].y < 65535.0f) {
+-                                    ScaleTerrain[scalecnt].pnts[3].x = rotpnts[3].x;
+-                                    ScaleTerrain[scalecnt].pnts[3].y = rotpnts[3].y;
+-                                    ScaleTerrain[scalecnt].pnts[3].z = rotpnts[3].z;
+-                                    mag = 1.0f / NuFsqrt(rotnorm[1].x * rotnorm[1].x + rotnorm[1].y * rotnorm[1].y +
+-                                                         rotnorm[1].z * rotnorm[1].z);
+-                                    ScaleTerrain[scalecnt].norm[1].x = rotnorm[1].x * mag;
+-                                    ScaleTerrain[scalecnt].norm[1].y = rotnorm[1].y * mag;
+-                                    ScaleTerrain[scalecnt].norm[1].z = rotnorm[1].z * mag;
+-                                } else {
+-                                    ScaleTerrain[scalecnt].norm[1].y = 65536.0f;
++                                tertype *scaled = (scalecnt < 512 ? ScaleTerrain + scalecnt : nw_terpc_scale_item(ScaleTerrain, scalecnt));
++                                if (scaled) {
++                                    scaled->info[0] = ter->info[0];
++                                    scaled->info[1] = ter->info[1];
++                                    scaled->info[2] = ter->info[2];
++                                    scaled->info[3] = ter->info[3];
++                                    scaled->pnts[0].x = rotpnts[0].x;
++                                    scaled->pnts[0].y = rotpnts[0].y;
++                                    scaled->pnts[0].z = rotpnts[0].z;
++                                    scaled->pnts[1].x = rotpnts[1].x;
++                                    scaled->pnts[1].y = rotpnts[1].y;
++                                    scaled->pnts[1].z = rotpnts[1].z;
++                                    scaled->pnts[2].x = rotpnts[2].x;
++                                    scaled->pnts[2].y = rotpnts[2].y;
++                                    scaled->pnts[2].z = rotpnts[2].z;
++                                    if (ter->norm[1].y < 65535.0f) {
++                                        scaled->pnts[3].x = rotpnts[3].x;
++                                        scaled->pnts[3].y = rotpnts[3].y;
++                                        scaled->pnts[3].z = rotpnts[3].z;
++                                        mag = 1.0f / NuFsqrt(rotnorm[1].x * rotnorm[1].x + rotnorm[1].y * rotnorm[1].y +
++                                                             rotnorm[1].z * rotnorm[1].z);
++                                        scaled->norm[1].x = rotnorm[1].x * mag;
++                                        scaled->norm[1].y = rotnorm[1].y * mag;
++                                        scaled->norm[1].z = rotnorm[1].z * mag;
++                                    } else {
++                                        scaled->norm[1].y = 65536.0f;
++                                    }
++                                    mag = 1.0f / NuFsqrt(rotnorm[0].x * rotnorm[0].x + rotnorm[0].y * rotnorm[0].y +
++                                                         rotnorm[0].z * rotnorm[0].z);
++                                    scaled->norm[0].x = rotnorm[0].x * mag;
++                                    scaled->norm[0].y = rotnorm[0].y * mag;
++                                    scaled->norm[0].z = rotnorm[0].z * mag;
++                                    *hitdata = scaled;
++                                    hitdata++;
++                                    if (++hitcnt == 32767) {
++                                        lastwrite[0] = hitcnt;
++                                        lastwrite[1] = *list;
++                                        lastwrite = (short *)hitdata++;
++                                        hitcnt = 0;
++                                    }
++                                    scalecnt++;
+                                 }
+-                                mag = 1.0f / NuFsqrt(rotnorm[0].x * rotnorm[0].x + rotnorm[0].y * rotnorm[0].y +
+-                                                     rotnorm[0].z * rotnorm[0].z);
+-                                ScaleTerrain[scalecnt].norm[0].x = rotnorm[0].x * mag;
+-                                ScaleTerrain[scalecnt].norm[0].y = rotnorm[0].y * mag;
+-                                ScaleTerrain[scalecnt].norm[0].z = rotnorm[0].z * mag;
+-                                *hitdata = &ScaleTerrain[scalecnt];
+-                                hitdata++;
+-                                hitcnt++;
+-                                scalecnt++;
+                             }
+                         }
+                     }
+@@ -2043,16 +2080,21 @@
+                 if ((tmaxx >= group->bounds[0]) && (tminx < group->bounds[1])) {
+                     if ((tmaxz >= group->bounds[2]) && (tminz < group->bounds[3])) {
+                         tertype *records = ter;
+-                        NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, -3.402823466e+38F, tminz,
++                        NwTerScan candidates = c < 32 ? (NwTerScan){0, c > 0 ? (u32)c : 0} : nw_terpc_record_scan(records, c, tminx, -3.402823466e+38F, tminz,
+                                                                      tmaxx, 3.402823466e+38F, tmaxz);
+                         for (u32 candidate = 0; candidate < candidates.count; candidate++) {
+                             ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+                             if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+                                 (tminz < ter->maxz) && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
+-                                (hitdata < maxdata || nw_terpc_scan_slot(0, 0))) {
++                                (hitdata < maxdata || nw_terpc_motion_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata, 0))) {
+                                 *hitdata = ter;
+                                 hitdata++;
+-                                hitcnt++;
++                                if (++hitcnt == 32767) {
++                                    lastwrite[0] = hitcnt;
++                                    lastwrite[1] = *list;
++                                    lastwrite = (short *)hitdata++;
++                                    hitcnt = 0;
++                                }
+                             }
+                         }
+                         ter = records + c;
+@@ -2077,6 +2119,7 @@
+     }
+     lastwrite[0] = 0;
+     lastwrite[1] = 0;
++    TerI->listdata = nw_terpc_hit_list(TerI->hitdata, 0);
+ }
+ 
+ 
+@@ -2121,7 +2164,7 @@
+     castnum = -1;
+     ecastnum2 = -1;
+     ecastnum = -1;
+-    CurData = (short *)(TerI->shadowdata ? TerI->shadowdata : TerI->hitdata);
++    CurData = (short *)(TerI->listdata ? TerI->listdata : TerI->hitdata);
+     while (*(short *)CurData > 0) {
+         tx = pos->x - CurTerr->terr[CurData[1]].Location.x;
+         tz = pos->z - CurTerr->terr[CurData[1]].Location.z;
+@@ -2856,7 +2899,7 @@
+     s32 check;
+     s32 hit;
+ 
+-    CurData = (short *)TerI->hitdata;
++    CurData = (short *)(TerI->listdata ? TerI->listdata : TerI->hitdata);
+     size = TerI->size;
+     hit = 0;
+     TerI->hittype = 0;
+@@ -3257,7 +3300,7 @@
+     f32 hittime;
+ 
+     curdata = TerI->PlatScanStart;
+-    terrno = CurTerr->platdata[platid].terrno;
++    terrno = TerrainPlatforms(CurTerr)[platid].terrno;
+     while (*curdata > 0) {
+         if (curdata[1] == terrno) {
+             *curdata = -((*curdata < 0) ? -*curdata : *curdata);
+@@ -3321,6 +3364,7 @@
+     s32 curscltemp;
+     TerrainSituType *mbuf2;
+     tertype **HitData;
++    tertype **MaxData;
+     tertype *ter;
+     short *LastWrite;
+     TerrainGroupType *group;
+@@ -3334,22 +3378,22 @@
+ 
+     curscltemp = 0;
+     platid = CurTerr->terr[TerI->hitterrno].info;
+-    if (CurTerr->platdata[platid].curmtx != 0) {
+-        if ((CurTerr->platdata[platid].oldmtx._30 == CurTerr->platdata[platid].curmtx->_30) &&
+-            (CurTerr->platdata[platid].oldmtx._31 == CurTerr->platdata[platid].curmtx->_31) &&
+-            (CurTerr->platdata[platid].oldmtx._32 == CurTerr->platdata[platid].curmtx->_32)) {
+-            if (CurTerr->platdata[platid].status.bit.rotate == 0) {
++    if (TerrainPlatforms(CurTerr)[platid].curmtx != 0) {
++        if ((TerrainPlatforms(CurTerr)[platid].oldmtx._30 == TerrainPlatforms(CurTerr)[platid].curmtx->_30) &&
++            (TerrainPlatforms(CurTerr)[platid].oldmtx._31 == TerrainPlatforms(CurTerr)[platid].curmtx->_31) &&
++            (TerrainPlatforms(CurTerr)[platid].oldmtx._32 == TerrainPlatforms(CurTerr)[platid].curmtx->_32)) {
++            if (TerrainPlatforms(CurTerr)[platid].status.bit.rotate == 0) {
+                 return 1;
+             }
+-            if ((CurTerr->platdata[platid].oldmtx._00 == CurTerr->platdata[platid].curmtx->_00) &&
+-                (CurTerr->platdata[platid].oldmtx._01 == CurTerr->platdata[platid].curmtx->_01) &&
+-                (CurTerr->platdata[platid].oldmtx._02 == CurTerr->platdata[platid].curmtx->_02) &&
+-                (CurTerr->platdata[platid].oldmtx._10 == CurTerr->platdata[platid].curmtx->_10) &&
+-                (CurTerr->platdata[platid].oldmtx._11 == CurTerr->platdata[platid].curmtx->_11) &&
+-                (CurTerr->platdata[platid].oldmtx._12 == CurTerr->platdata[platid].curmtx->_12) &&
+-                (CurTerr->platdata[platid].oldmtx._20 == CurTerr->platdata[platid].curmtx->_20) &&
+-                (CurTerr->platdata[platid].oldmtx._21 == CurTerr->platdata[platid].curmtx->_21) &&
+-                (CurTerr->platdata[platid].oldmtx._22 == CurTerr->platdata[platid].curmtx->_22)) {
++            if ((TerrainPlatforms(CurTerr)[platid].oldmtx._00 == TerrainPlatforms(CurTerr)[platid].curmtx->_00) &&
++                (TerrainPlatforms(CurTerr)[platid].oldmtx._01 == TerrainPlatforms(CurTerr)[platid].curmtx->_01) &&
++                (TerrainPlatforms(CurTerr)[platid].oldmtx._02 == TerrainPlatforms(CurTerr)[platid].curmtx->_02) &&
++                (TerrainPlatforms(CurTerr)[platid].oldmtx._10 == TerrainPlatforms(CurTerr)[platid].curmtx->_10) &&
++                (TerrainPlatforms(CurTerr)[platid].oldmtx._11 == TerrainPlatforms(CurTerr)[platid].curmtx->_11) &&
++                (TerrainPlatforms(CurTerr)[platid].oldmtx._12 == TerrainPlatforms(CurTerr)[platid].curmtx->_12) &&
++                (TerrainPlatforms(CurTerr)[platid].oldmtx._20 == TerrainPlatforms(CurTerr)[platid].curmtx->_20) &&
++                (TerrainPlatforms(CurTerr)[platid].oldmtx._21 == TerrainPlatforms(CurTerr)[platid].curmtx->_21) &&
++                (TerrainPlatforms(CurTerr)[platid].oldmtx._22 == TerrainPlatforms(CurTerr)[platid].curmtx->_22)) {
+                 return 1;
+             }
+         }
+@@ -3358,7 +3402,7 @@
+         curSphereter = 0;
+         ScaleTerrain = ScaleTerrainT2;
+         TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
+-        TerI->shadowdata = 0;
++        TerI->listdata = 0;
+         TerI->yscale = TerITemp->yscale;
+         TerI->yscalesq = TerITemp->yscalesq;
+         TerI->inyscale = TerITemp->inyscale;
+@@ -3372,18 +3416,18 @@
+         TerI->flags = TerITemp->flags;
+         TerI->scanmode = TerITemp->scanmode;
+         TerI->stopflag = TerITemp->stopflag;
+-        TerI->curvel.x = (CurTerr->platdata[platid].oldmtx._30 - CurTerr->platdata[platid].curmtx->_30) * 1.3f;
+-        TerI->curvel.y = (CurTerr->platdata[platid].oldmtx._31 - CurTerr->platdata[platid].curmtx->_31) * 1.3f *
++        TerI->curvel.x = (TerrainPlatforms(CurTerr)[platid].oldmtx._30 - TerrainPlatforms(CurTerr)[platid].curmtx->_30) * 1.3f;
++        TerI->curvel.y = (TerrainPlatforms(CurTerr)[platid].oldmtx._31 - TerrainPlatforms(CurTerr)[platid].curmtx->_31) * 1.3f *
+                          TerI->inyscale;
+-        TerI->curvel.z = (CurTerr->platdata[platid].oldmtx._32 - CurTerr->platdata[platid].curmtx->_32) * 1.3f;
+-        if (CurTerr->platdata[platid].status.bit.rotate != 0) {
+-            tertempmat = CurTerr->platdata[platid].oldmtx;
++        TerI->curvel.z = (TerrainPlatforms(CurTerr)[platid].oldmtx._32 - TerrainPlatforms(CurTerr)[platid].curmtx->_32) * 1.3f;
++        if (TerrainPlatforms(CurTerr)[platid].status.bit.rotate != 0) {
++            tertempmat = TerrainPlatforms(CurTerr)[platid].oldmtx;
+             tertempvec4.x = TerITemp->curpos.x;
+             tertempvec4.y = TerITemp->curpos.y * TerI->yscale;
+             tertempvec4.z = TerITemp->curpos.z;
+             tertempvec4.w = 1.0f;
+             NuVec4MtxInvTransformVU0(&tertempvec4, &tertempvec4, &tertempmat);
+-            tertempmat = *CurTerr->platdata[platid].curmtx;
++            tertempmat = *TerrainPlatforms(CurTerr)[platid].curmtx;
+             NuVec4MtxTransformVU0(&tertempvec4, &tertempvec4, &tertempmat);
+             tertempvec4.y = tertempvec4.y * TerI->inyscale;
+             TerI->curvel.x = (TerITemp->curpos.x - tertempvec4.x) * 1.3f;
+@@ -3393,8 +3437,8 @@
+         TerI->curpos.x = TerITemp->curpos.x - TerI->curvel.x * 0.91f;
+         TerI->curpos.y = TerITemp->curpos.y - TerI->curvel.y * 0.91f;
+         TerI->curpos.z = TerITemp->curpos.z - TerI->curvel.z * 0.91f;
+-        LastWrite = (short *)TerI->hitdata;
+-        HitData = TerI->hitdata + 1;
++        LastWrite = (short *)nw_terpc_hit_list(TerI->hitdata, &MaxData);
++        HitData = (tertype **)LastWrite + 1;
+         HitCnt = 0;
+         mbuf2 = &CurTerr->terr[TerITemp->hitterrno];
+         group = (TerrainGroupType *)mbuf2->model;
+@@ -3402,12 +3446,17 @@
+             while (group->start >= 0) {
+                 for (c = group->count, ter = (tertype *)(group + 1); c > 0; c--) {
+                     *HitData++ = ter;
+-                    HitCnt++;
++                    if (++HitCnt == 32767) {
++                        LastWrite[0] = HitCnt;
++                        LastWrite[1] = TerITemp->hitterrno;
++                        LastWrite = (short *)HitData++;
++                        HitCnt = 0;
++                    }
+                     ter++;
+                 }
+                 group = (TerrainGroupType *)ter;
+             }
+-        } else if (CurTerr->platdata[platid].status.bit.rotate != 0) {
++        } else if (TerrainPlatforms(CurTerr)[platid].status.bit.rotate != 0) {
+             while (group->start >= 0) {
+                 for (c = group->count, ter = (tertype *)(group + 1); c > 0; c--) {
+                     pnts[0].x = ter->pnts[0].x;
+@@ -3422,65 +3471,74 @@
+                     pnts[2].y = ter->pnts[2].y;
+                     pnts[2].z = ter->pnts[2].z;
+                     pnts[2].w = 0.0f;
+-                    NuVec4MtxTransformVU0(&pnts[0], &pnts[0], CurTerr->platdata[mbuf2->info].curmtx);
+-                    NuVec4MtxTransformVU0(&pnts[1], &pnts[1], CurTerr->platdata[mbuf2->info].curmtx);
+-                    NuVec4MtxTransformVU0(&pnts[2], &pnts[2], CurTerr->platdata[mbuf2->info].curmtx);
++                    NuVec4MtxTransformVU0(&pnts[0], &pnts[0], TerrainPlatforms(CurTerr)[mbuf2->info].curmtx);
++                    NuVec4MtxTransformVU0(&pnts[1], &pnts[1], TerrainPlatforms(CurTerr)[mbuf2->info].curmtx);
++                    NuVec4MtxTransformVU0(&pnts[2], &pnts[2], TerrainPlatforms(CurTerr)[mbuf2->info].curmtx);
+                     norm[0].x = ter->norm[0].x;
+                     norm[0].y = ter->norm[0].y;
+                     norm[0].z = ter->norm[0].z;
+                     norm[0].w = 0.0f;
+-                    NuVec4MtxTransformVU0(&norm[0], &norm[0], CurTerr->platdata[mbuf2->info].curmtx);
++                    NuVec4MtxTransformVU0(&norm[0], &norm[0], TerrainPlatforms(CurTerr)[mbuf2->info].curmtx);
+                     if (ter->norm[1].y < 65535.0f) {
+                         pnts[3].x = ter->pnts[3].x;
+                         pnts[3].y = ter->pnts[3].y;
+                         pnts[3].z = ter->pnts[3].z;
+                         pnts[3].w = 0.0f;
+-                        NuVec4MtxTransformVU0(&pnts[3], &pnts[3], CurTerr->platdata[mbuf2->info].curmtx);
++                        NuVec4MtxTransformVU0(&pnts[3], &pnts[3], TerrainPlatforms(CurTerr)[mbuf2->info].curmtx);
+                         norm[1].x = ter->norm[1].x;
+                         norm[1].y = ter->norm[1].y;
+                         norm[1].z = ter->norm[1].z;
+                         norm[1].w = 0.0f;
+-                        NuVec4MtxTransformVU0(&norm[1], &norm[1], CurTerr->platdata[mbuf2->info].curmtx);
++                        NuVec4MtxTransformVU0(&norm[1], &norm[1], TerrainPlatforms(CurTerr)[mbuf2->info].curmtx);
+                     } else {
+                         pnts[3] = pnts[2];
+                     }
+-                    ScaleTerrain[curscltemp].info[0] = ter->info[0];
+-                    ScaleTerrain[curscltemp].info[1] = ter->info[1];
+-                    ScaleTerrain[curscltemp].info[2] = ter->info[2];
+-                    ScaleTerrain[curscltemp].info[3] = ter->info[3];
+-                    ScaleTerrain[curscltemp].pnts[0].x = pnts[0].x;
+-                    ScaleTerrain[curscltemp].pnts[0].z = pnts[0].z;
+-                    ScaleTerrain[curscltemp].pnts[0].y =
+-                        (pnts[0].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                    ScaleTerrain[curscltemp].pnts[1].x = pnts[1].x;
+-                    ScaleTerrain[curscltemp].pnts[1].z = pnts[1].z;
+-                    ScaleTerrain[curscltemp].pnts[1].y =
+-                        (pnts[1].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                    ScaleTerrain[curscltemp].pnts[2].x = pnts[2].x;
+-                    ScaleTerrain[curscltemp].pnts[2].z = pnts[2].z;
+-                    ScaleTerrain[curscltemp].pnts[2].y =
+-                        (pnts[2].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                    if (norm[1].y < 65535.0f) {
+-                        ScaleTerrain[curscltemp].pnts[3].x = pnts[3].x;
+-                        ScaleTerrain[curscltemp].pnts[3].z = pnts[3].z;
+-                        ScaleTerrain[curscltemp].pnts[3].y =
+-                            (pnts[3].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                        len = 1.0f / NuFsqrt(norm[1].x * norm[1].x + norm[1].y * norm[1].y * TerI->yscalesq +
+-                                             norm[1].z * norm[1].z);
+-                        ScaleTerrain[curscltemp].norm[1].x = norm[1].x * len;
+-                        ScaleTerrain[curscltemp].norm[1].y = norm[1].y * TerI->yscale * len;
+-                        ScaleTerrain[curscltemp].norm[1].z = norm[1].z * len;
+-                    } else {
+-                        ScaleTerrain[curscltemp].norm[1].y = 65536.0f;
+-                    }
+-                    len = 1.0f / NuFsqrt(norm[0].x * norm[0].x + norm[0].y * norm[0].y * TerI->yscalesq +
+-                                         norm[0].z * norm[0].z);
+-                    ScaleTerrain[curscltemp].norm[0].x = norm[0].x * len;
+-                    ScaleTerrain[curscltemp].norm[0].y = norm[0].y * TerI->yscale * len;
+-                    ScaleTerrain[curscltemp].norm[0].z = norm[0].z * len;
+-                    *HitData++ = &ScaleTerrain[curscltemp];
+-                    HitCnt++;
+-                    curscltemp++;
++                    tertype *scaled = (HitData < MaxData || nw_terpc_hit_room(TerI->hitdata, &HitData, &LastWrite, &MaxData))
++                                      ? (curscltemp < 512 ? ScaleTerrain + curscltemp : nw_terpc_scale_item(ScaleTerrain, curscltemp)) : 0;
++                    if (scaled) {
++                        scaled->info[0] = ter->info[0];
++                        scaled->info[1] = ter->info[1];
++                        scaled->info[2] = ter->info[2];
++                        scaled->info[3] = ter->info[3];
++                        scaled->pnts[0].x = pnts[0].x;
++                        scaled->pnts[0].z = pnts[0].z;
++                        scaled->pnts[0].y =
++                            (pnts[0].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                        scaled->pnts[1].x = pnts[1].x;
++                        scaled->pnts[1].z = pnts[1].z;
++                        scaled->pnts[1].y =
++                            (pnts[1].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                        scaled->pnts[2].x = pnts[2].x;
++                        scaled->pnts[2].z = pnts[2].z;
++                        scaled->pnts[2].y =
++                            (pnts[2].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                        if (norm[1].y < 65535.0f) {
++                            scaled->pnts[3].x = pnts[3].x;
++                            scaled->pnts[3].z = pnts[3].z;
++                            scaled->pnts[3].y =
++                                (pnts[3].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                            len = 1.0f / NuFsqrt(norm[1].x * norm[1].x + norm[1].y * norm[1].y * TerI->yscalesq +
++                                                 norm[1].z * norm[1].z);
++                            scaled->norm[1].x = norm[1].x * len;
++                            scaled->norm[1].y = norm[1].y * TerI->yscale * len;
++                            scaled->norm[1].z = norm[1].z * len;
++                        } else {
++                            scaled->norm[1].y = 65536.0f;
++                        }
++                        len = 1.0f / NuFsqrt(norm[0].x * norm[0].x + norm[0].y * norm[0].y * TerI->yscalesq +
++                                             norm[0].z * norm[0].z);
++                        scaled->norm[0].x = norm[0].x * len;
++                        scaled->norm[0].y = norm[0].y * TerI->yscale * len;
++                        scaled->norm[0].z = norm[0].z * len;
++                        *HitData++ = scaled;
++                        if (++HitCnt == 32767) {
++                            LastWrite[0] = HitCnt;
++                            LastWrite[1] = TerITemp->hitterrno;
++                            LastWrite = (short *)HitData++;
++                            HitCnt = 0;
++                        }
++                        curscltemp++;
++                    }
+                     ter++;
+                 }
+                 group = (TerrainGroupType *)ter;
+@@ -3488,45 +3546,54 @@
+         } else {
+             while (group->start >= 0) {
+                 for (c = group->count, ter = (tertype *)(group + 1); c > 0; c--) {
+-                    ScaleTerrain[curscltemp].info[0] = ter->info[0];
+-                    ScaleTerrain[curscltemp].info[1] = ter->info[1];
+-                    ScaleTerrain[curscltemp].info[2] = ter->info[2];
+-                    ScaleTerrain[curscltemp].info[3] = ter->info[3];
+-                    ScaleTerrain[curscltemp].pnts[0].x = ter->pnts[0].x;
+-                    ScaleTerrain[curscltemp].pnts[0].z = ter->pnts[0].z;
+-                    ScaleTerrain[curscltemp].pnts[0].y =
+-                        (ter->pnts[0].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                    ScaleTerrain[curscltemp].pnts[1].x = ter->pnts[1].x;
+-                    ScaleTerrain[curscltemp].pnts[1].z = ter->pnts[1].z;
+-                    ScaleTerrain[curscltemp].pnts[1].y =
+-                        (ter->pnts[1].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                    ScaleTerrain[curscltemp].pnts[2].x = ter->pnts[2].x;
+-                    ScaleTerrain[curscltemp].pnts[2].z = ter->pnts[2].z;
+-                    ScaleTerrain[curscltemp].pnts[2].y =
+-                        (ter->pnts[2].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                    if (ter->norm[1].y < 65535.0f) {
+-                        ScaleTerrain[curscltemp].pnts[3].x = ter->pnts[3].x;
+-                        ScaleTerrain[curscltemp].pnts[3].z = ter->pnts[3].z;
+-                        ScaleTerrain[curscltemp].pnts[3].y =
+-                            (ter->pnts[3].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                        len = 1.0f / NuFsqrt(ter->norm[1].x * ter->norm[1].x +
+-                                             ter->norm[1].y * ter->norm[1].y * TerI->yscalesq +
+-                                             ter->norm[1].z * ter->norm[1].z);
+-                        ScaleTerrain[curscltemp].norm[1].x = ter->norm[1].x * len;
+-                        ScaleTerrain[curscltemp].norm[1].y = ter->norm[1].y * TerI->yscale * len;
+-                        ScaleTerrain[curscltemp].norm[1].z = ter->norm[1].z * len;
+-                    } else {
+-                        ScaleTerrain[curscltemp].norm[1].y = 65536.0f;
+-                    }
+-                    len = 1.0f / NuFsqrt(ter->norm[0].x * ter->norm[0].x +
+-                                         ter->norm[0].y * ter->norm[0].y * TerI->yscalesq +
+-                                         ter->norm[0].z * ter->norm[0].z);
+-                    ScaleTerrain[curscltemp].norm[0].x = ter->norm[0].x * len;
+-                    ScaleTerrain[curscltemp].norm[0].y = ter->norm[0].y * TerI->yscale * len;
+-                    ScaleTerrain[curscltemp].norm[0].z = ter->norm[0].z * len;
+-                    *HitData++ = &ScaleTerrain[curscltemp];
+-                    HitCnt++;
+-                    curscltemp++;
++                    tertype *scaled = (HitData < MaxData || nw_terpc_hit_room(TerI->hitdata, &HitData, &LastWrite, &MaxData))
++                                      ? (curscltemp < 512 ? ScaleTerrain + curscltemp : nw_terpc_scale_item(ScaleTerrain, curscltemp)) : 0;
++                    if (scaled) {
++                        scaled->info[0] = ter->info[0];
++                        scaled->info[1] = ter->info[1];
++                        scaled->info[2] = ter->info[2];
++                        scaled->info[3] = ter->info[3];
++                        scaled->pnts[0].x = ter->pnts[0].x;
++                        scaled->pnts[0].z = ter->pnts[0].z;
++                        scaled->pnts[0].y =
++                            (ter->pnts[0].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                        scaled->pnts[1].x = ter->pnts[1].x;
++                        scaled->pnts[1].z = ter->pnts[1].z;
++                        scaled->pnts[1].y =
++                            (ter->pnts[1].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                        scaled->pnts[2].x = ter->pnts[2].x;
++                        scaled->pnts[2].z = ter->pnts[2].z;
++                        scaled->pnts[2].y =
++                            (ter->pnts[2].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                        if (ter->norm[1].y < 65535.0f) {
++                            scaled->pnts[3].x = ter->pnts[3].x;
++                            scaled->pnts[3].z = ter->pnts[3].z;
++                            scaled->pnts[3].y =
++                                (ter->pnts[3].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                            len = 1.0f / NuFsqrt(ter->norm[1].x * ter->norm[1].x +
++                                                 ter->norm[1].y * ter->norm[1].y * TerI->yscalesq +
++                                                 ter->norm[1].z * ter->norm[1].z);
++                            scaled->norm[1].x = ter->norm[1].x * len;
++                            scaled->norm[1].y = ter->norm[1].y * TerI->yscale * len;
++                            scaled->norm[1].z = ter->norm[1].z * len;
++                        } else {
++                            scaled->norm[1].y = 65536.0f;
++                        }
++                        len = 1.0f / NuFsqrt(ter->norm[0].x * ter->norm[0].x +
++                                             ter->norm[0].y * ter->norm[0].y * TerI->yscalesq +
++                                             ter->norm[0].z * ter->norm[0].z);
++                        scaled->norm[0].x = ter->norm[0].x * len;
++                        scaled->norm[0].y = ter->norm[0].y * TerI->yscale * len;
++                        scaled->norm[0].z = ter->norm[0].z * len;
++                        *HitData++ = scaled;
++                        if (++HitCnt == 32767) {
++                            LastWrite[0] = HitCnt;
++                            LastWrite[1] = TerITemp->hitterrno;
++                            LastWrite = (short *)HitData++;
++                            HitCnt = 0;
++                        }
++                        curscltemp++;
++                    }
+                     ter++;
+                 }
+                 group = (TerrainGroupType *)ter;
+@@ -3541,6 +3608,7 @@
+         }
+         LastWrite[0] = 0;
+         LastWrite[1] = 0;
++        TerI->listdata = nw_terpc_hit_list(TerI->hitdata, 0);
+         flags[0] = 0;
+         flags[1] = 0;
+         DerotateMovementVector();
+@@ -3662,26 +3730,36 @@
+     }
+     TerITemp = TerI;
+     TerI = TerITemp2 = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
+-    CurData = TerITemp->PlatScanStart;
+-    WriteData = (short *)&TerI->hitdata[0];
+-    while (*CurData > 0) {
+-        lp = *WriteData = *CurData;
+-        WriteData[1] = CurData[1];
+-        WriteData += SCAN_SLOT;
+-        CurData += SCAN_SLOT;
+-        while (lp > 0) {
+-            *WriteData++ = *CurData++;
+-            *WriteData++ = *CurData++;
++    TerI->listdata = 0;
++    if (nw_terpc_bvh_enabled()) {
++        short *copy;
++        if (!nw_terpc_copy_hits(TerI->hitdata, &copy, TerITemp->PlatScanStart)) {
++            NuScratchRelease();
++            TerI = TerITemp;
++            return itterationcnt;
++        }
++        TerI->listdata = (tertype **)copy;
++    } else {
++        CurData = TerITemp->PlatScanStart;
++        WriteData = (short *)&TerI->hitdata[0];
++        while (*CurData > 0) {
++            lp = *WriteData = *CurData;
++            WriteData[1] = CurData[1];
++            WriteData += SCAN_SLOT;
++            CurData += SCAN_SLOT;
++            while (lp > 0) {
++                *WriteData++ = *CurData++;
++                *WriteData++ = *CurData++;
+ #ifdef NW_HOST /* the upper half of a host pointer */
+-            *WriteData++ = *CurData++;
+-            *WriteData++ = *CurData++;
++                *WriteData++ = *CurData++;
++                *WriteData++ = *CurData++;
+ #endif
+-            lp--;
+-        }
+-    }
+-    WriteData[0] = 0;
+-    WriteData[1] = 0;
++                lp--;
++            }
++        }
++        WriteData[0] = 0;
++        WriteData[1] = 0;
++    }
+     TerI->size = TerITemp->size;
+     TerI->yscale = TerITemp->yscale;
+     TerI->inyscalesq = TerITemp->inyscalesq;
+@@ -3691,27 +3769,27 @@
+     TerI->impactadj = TerITemp->impactadj;
+     TerI->tempvec[0] = TerITemp->curpos;
+     if ((CurTrackInfo != 0) && ((CurTrackInfo->platinf & 1) != 0)) {
+-        if (CurTerr->platdata[CurTrackInfo->platid].status.bit.rotate != 0) {
+-            tertempmat = CurTerr->platdata[CurTrackInfo->platid].oldmtx;
++        if (TerrainPlatforms(CurTerr)[CurTrackInfo->platid].status.bit.rotate != 0) {
++            tertempmat = TerrainPlatforms(CurTerr)[CurTrackInfo->platid].oldmtx;
+             tertempvec4.x = TerITemp->curpos.x;
+             tertempvec4.y = TerITemp->curpos.y * TerI->yscale;
+             tertempvec4.z = TerITemp->curpos.z;
+             tertempvec4.w = 1.0f;
+             NuVec4MtxInvTransformVU0(&tertempvec4, &tertempvec4, &tertempmat);
+-            tertempmat = *CurTerr->platdata[CurTrackInfo->platid].curmtx;
++            tertempmat = *TerrainPlatforms(CurTerr)[CurTrackInfo->platid].curmtx;
+             NuVec4MtxTransformVU0(&tertempvec4, &tertempvec4, &tertempmat);
+             tertempvec4.y = tertempvec4.y * TerI->inyscale;
+             TerI->tempvec[0].x += tertempvec4.x - TerITemp->curpos.x;
+             TerI->tempvec[0].y += tertempvec4.y - TerITemp->curpos.y;
+             TerI->tempvec[0].z += tertempvec4.z - TerITemp->curpos.z;
+         } else {
+-            TerI->tempvec[0].x += CurTerr->platdata[CurTrackInfo->platid].curmtx->_30 -
+-                                  CurTerr->platdata[CurTrackInfo->platid].oldmtx._30;
+-            TerI->tempvec[0].y += (CurTerr->platdata[CurTrackInfo->platid].curmtx->_31 -
+-                                   CurTerr->platdata[CurTrackInfo->platid].oldmtx._31) *
++            TerI->tempvec[0].x += TerrainPlatforms(CurTerr)[CurTrackInfo->platid].curmtx->_30 -
++                                  TerrainPlatforms(CurTerr)[CurTrackInfo->platid].oldmtx._30;
++            TerI->tempvec[0].y += (TerrainPlatforms(CurTerr)[CurTrackInfo->platid].curmtx->_31 -
++                                   TerrainPlatforms(CurTerr)[CurTrackInfo->platid].oldmtx._31) *
+                                   TerITemp->inyscale;
+-            TerI->tempvec[0].z += CurTerr->platdata[CurTrackInfo->platid].curmtx->_32 -
+-                                  CurTerr->platdata[CurTrackInfo->platid].oldmtx._32;
++            TerI->tempvec[0].z += TerrainPlatforms(CurTerr)[CurTrackInfo->platid].curmtx->_32 -
++                                  TerrainPlatforms(CurTerr)[CurTrackInfo->platid].oldmtx._32;
+         }
+     }
+     TerI->curpos = TerI->tempvec[1] = TerI->tempvec[0];
+@@ -3742,16 +3820,16 @@
+     }
+     platid = CurTerr->terr[TerITemp2->hitterrno].info;
+     if ((vvel->y > 0.04f) &&
+-        (vvel->y > (CurTerr->platdata[platid].curmtx->_31 + 0.04f) - CurTerr->platdata[platid].oldmtx._31)) {
++        (vvel->y > (TerrainPlatforms(CurTerr)[platid].curmtx->_31 + 0.04f) - TerrainPlatforms(CurTerr)[platid].oldmtx._31)) {
+         NuScratchRelease();
+         return itterationcnt;
+     }
+     if ((TerITemp2->hittype != 0) && (TerITemp2->hitnorm.y > 0.707f) && (TerITemp2->hitterrno >= 0) &&
+         (CurTerr->terr[TerITemp2->hitterrno].type == 1)) {
+-        CurTerr->platdata[CurTerr->terr[TerITemp2->hitterrno].info].status.bit.hit = 1;
++        TerrainPlatforms(CurTerr)[CurTerr->terr[TerITemp2->hitterrno].info].status.bit.hit = 1;
+     }
+     TerI->tempvec[0].x = TerITemp2->tempvec[0].x;
+-    if (CurTerr->platdata[CurTrackInfo->platid].status.bit.rotate != 0) {
++    if (TerrainPlatforms(CurTerr)[CurTrackInfo->platid].status.bit.rotate != 0) {
+         TerI->tempvec[0].y = TerITemp2->tempvec[0].y + TerI->size;
+     } else {
+         TerI->tempvec[0].y = TerITemp2->tempvec[0].y + TerI->size + 0.0025f;
+@@ -3827,18 +3905,18 @@
+     s32 i;
+     s32 platid;
+ 
+-    if (terlistptr >= 0x1000) {
++    if (terlistptr >= (TerrainPieceCapacity(CurTerr) > 4096 ? TerrainPieceCapacity(CurTerr) : 4096)) {
+         return -1;
+     }
+-    if (situtotal >= 0x800) {
++    if (situtotal >= TerrainPieceCapacity(CurTerr)) {
+         return -1;
+     }
+     if (mtx == 0) {
+         return -1;
+     }
+     platid = -1;
+-    for (i = 0; i < 128; i++) {
+-        if (CurTerr->platdata[i].curmtx == 0) {
++    for (i = 0; i < TerrainPlatformCapacity(CurTerr); i++) {
++        if (TerrainPlatforms(CurTerr)[i].curmtx == 0) {
+             platid = i;
+             break;
+         }
+@@ -3847,8 +3925,8 @@
+         return -1;
+     }
+     orig = -1;
+-    for (i = 0; i < 128; i++) {
+-        if ((CurTerr->platdata[i].curmtx != 0) && (CurTerr->platdata[i].instance == instance)) {
++    for (i = 0; i < TerrainPlatformCapacity(CurTerr); i++) {
++        if ((TerrainPlatforms(CurTerr)[i].curmtx != 0) && (TerrainPlatforms(CurTerr)[i].instance == instance)) {
+             orig = i;
+             break;
+         }
+@@ -3856,19 +3934,19 @@
+     if (orig == -1) {
+         return -1;
+     }
+-    CurTerr->terr[situtotal] = CurTerr->terr[CurTerr->platdata[orig].terrno];
++    CurTerr->terr[situtotal] = CurTerr->terr[TerrainPlatforms(CurTerr)[orig].terrno];
+     CurTerr->terr[situtotal].info = platid;
+     CurTerr->terr[situtotal].type = 1;
+-    CurTerr->platdata[platid].curmtx = mtx;
+-    CurTerr->platdata[platid].instance = instance;
+-    CurTerr->platdata[platid].terrno = situtotal;
+-    CurTerr->platdata[platid].status.bit.rotate = 0;
+-    CurTerr->terrlist[terlistptr++] = situtotal;
+-    CurTerr->platdata[platid].plrgrav = 0.0f;
+-    CurTerr->platdata[platid].ypos = 0.0f;
+-    CurTerr->platdata[platid].yvel = 0.0f;
+-    CurTerr->platdata[platid].damp = 0.0f;
+-    CurTerr->platdata[platid].tension = 0.0f;
++    TerrainPlatforms(CurTerr)[platid].curmtx = mtx;
++    TerrainPlatforms(CurTerr)[platid].instance = instance;
++    TerrainPlatforms(CurTerr)[platid].terrno = situtotal;
++    TerrainPlatforms(CurTerr)[platid].status.bit.rotate = 0;
++    TerrainPieceList(CurTerr)[terlistptr++] = situtotal;
++    TerrainPlatforms(CurTerr)[platid].plrgrav = 0.0f;
++    TerrainPlatforms(CurTerr)[platid].ypos = 0.0f;
++    TerrainPlatforms(CurTerr)[platid].yvel = 0.0f;
++    TerrainPlatforms(CurTerr)[platid].damp = 0.0f;
++    TerrainPlatforms(CurTerr)[platid].tension = 0.0f;
+     situtotal++;
+     CurTerr->terrgroup[256].count++;
+     return platid;
+@@ -3879,19 +3957,19 @@
+     s32 i;
+     s32 slot;
+ 
+-    if ((CurTerr->platdata[id].curmtx == 0) || (id < 0) || (id >= 128)) {
++    if (id < 0 || id >= TerrainPlatformCapacity(CurTerr) || TerrainPlatforms(CurTerr)[id].curmtx == 0) {
+         return 0;
+     }
+     situtotal--;
+     terlistptr--;
+-    CurTerr->platdata[CurTerr->terr[situtotal].info].terrno = CurTerr->platdata[id].terrno;
+-    CurTerr->terr[CurTerr->platdata[id].terrno] = CurTerr->terr[situtotal];
++    TerrainPlatforms(CurTerr)[CurTerr->terr[situtotal].info].terrno = TerrainPlatforms(CurTerr)[id].terrno;
++    CurTerr->terr[TerrainPlatforms(CurTerr)[id].terrno] = CurTerr->terr[situtotal];
+     CurTerr->terr[situtotal].type = -1;
+-    CurTerr->platdata[id].curmtx = 0;
++    TerrainPlatforms(CurTerr)[id].curmtx = 0;
+     slot = CurTerr->terrgroup[256].start;
+     for (i = 0; i < CurTerr->terrgroup[256].count; i++, slot++) {
+-        if (CurTerr->terrlist[slot] == situtotal) {
+-            CurTerr->terrlist[slot] = CurTerr->terrlist[terlistptr];
++        if (TerrainPieceList(CurTerr)[slot] == situtotal) {
++            TerrainPieceList(CurTerr)[slot] = TerrainPieceList(CurTerr)[terlistptr];
+             break;
+         }
+     }
+@@ -3906,7 +3984,7 @@
+     PlatCrush = 0;
+     terrhitflags = 0;
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     TerI->yscale = 1.0f;
+     TerI->yscalesq = TerI->yscale * TerI->yscale;
+     TerI->inyscale = 1.0f / TerI->yscale;
+@@ -3942,7 +4020,7 @@
+         return 2000000.0f;
+     }
+     TerI = NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     pos = *ppos;
+     NewScan(&pos, 0, 0);
+     NewCast(&pos, 5.0f);
+@@ -3957,7 +4035,7 @@
+         return 2000000.0f;
+     }
+     TerI = NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     pos = *ppos;
+     NewScan(&pos, extramask, 0);
+     NewCast(&pos, 5.0f);
+@@ -3972,7 +4050,7 @@
+         return 2000000.0f;
+     }
+     TerI = NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     pos = *ppos;
+     NewScan(&pos, 0, 0);
+     NewCast(&pos, tol);
+@@ -3987,7 +4065,7 @@
+         return 2000000.0f;
+     }
+     TerI = NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     pos = *ppos;
+     NewScan(&pos, extramask, 0);
+     NewCast(&pos, tol);
+@@ -4002,7 +4080,7 @@
+         return 2000000.0f;
+     }
+     TerI = NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     pos = *ppos;
+     NewScan(&pos, 0, 1);
+     NewCast(&pos, 5.0f);
+@@ -4017,7 +4095,7 @@
+         return 2000000.0f;
+     }
+     TerI = NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     pos = *ppos;
+     NewScan(&pos, extramask, 1);
+     NewCast(&pos, 5.0f);
+@@ -4032,7 +4110,7 @@
+         return 2000000.0f;
+     }
+     TerI = NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     pos = *ppos;
+     NewScanRot(&pos, extramask);
+     NewCast(&pos, 5.0f);
+@@ -4047,7 +4125,7 @@
+         return 2000000.0f;
+     }
+     TerI = NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     pos = *ppos;
+     NewScan(&pos, 0, 1);
+     NewCast(&pos, tol);
+@@ -4062,7 +4140,7 @@
+         return 2000000.0f;
+     }
+     TerI = NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     pos = *ppos;
+     NewScan(&pos, extramask, 1);
+     NewCast(&pos, tol);
+@@ -4083,8 +4161,8 @@
+ 
+     id = PickupTerr->typeterr[type];
+     if ((id != -1) && (curPickInst < 128)) {
+-        CurTerr->terr[curPickInst + 2048] = PickupTerr->terr[id];
+-        CurTerr->terr[curPickInst + 2048].Location = *pos;
++        CurTerr->terr[curPickInst + TerrainPieceCapacity(CurTerr)] = PickupTerr->terr[id];
++        CurTerr->terr[curPickInst + TerrainPieceCapacity(CurTerr)].Location = *pos;
+         curPickInst++;
+     }
+ }
+@@ -4169,8 +4247,8 @@
+         return -1;
+     }
+     found = -1;
+-    for (i = 0; i < 128; i++) {
+-        if ((CurTerr->platdata[i].curmtx != 0) && (CurTerr->platdata[i].instance == instance)) {
++    for (i = 0; i < TerrainPlatformCapacity(CurTerr); i++) {
++        if ((TerrainPlatforms(CurTerr)[i].curmtx != 0) && (TerrainPlatforms(CurTerr)[i].instance == instance)) {
+             found = i;
+             break;
+         }
+@@ -4179,30 +4257,30 @@
+ }
+ 
+ void UpdatePlatinst(s32 id, struct numtx_s *mtx) {
+-    if ((id >= 0) && (id < 128)) {
+-        CurTerr->platdata[id].curmtx = mtx;
++    if ((id >= 0) && (id < TerrainPlatformCapacity(CurTerr))) {
++        TerrainPlatforms(CurTerr)[id].curmtx = mtx;
+     }
+ }
+ 
+ void PlatInstRotate(s32 id, s32 rot) {
+-    CurTerr->platdata[id].status.bit.rotate = rot;
++    TerrainPlatforms(CurTerr)[id].status.bit.rotate = rot;
+ }
+ 
+ void PlatInstBounce(s32 id, f32 plrgrav, f32 tension, f32 damp) {
+-    if ((id >= 0) && (id < 128)) {
+-        if (CurTerr->platdata[id].plrgrav == 0.0f) {
+-            CurTerr->platdata[id].ypos = 0.0f;
+-            CurTerr->platdata[id].yvel = 0.0f;
+-        }
+-        CurTerr->platdata[id].plrgrav = plrgrav;
+-        CurTerr->platdata[id].tension = tension;
+-        CurTerr->platdata[id].damp = damp;
++    if ((id >= 0) && (id < TerrainPlatformCapacity(CurTerr))) {
++        if (TerrainPlatforms(CurTerr)[id].plrgrav == 0.0f) {
++            TerrainPlatforms(CurTerr)[id].ypos = 0.0f;
++            TerrainPlatforms(CurTerr)[id].yvel = 0.0f;
++        }
++        TerrainPlatforms(CurTerr)[id].plrgrav = plrgrav;
++        TerrainPlatforms(CurTerr)[id].tension = tension;
++        TerrainPlatforms(CurTerr)[id].damp = damp;
+     }
+ }
+ 
+ s32 PlatInstGetHit(s32 id) {
+-    if ((id >= 0) && (id < 128)) {
+-        return CurTerr->platdata[id].status.bit.hit;
++    if ((id >= 0) && (id < TerrainPlatformCapacity(CurTerr))) {
++        return TerrainPlatforms(CurTerr)[id].status.bit.hit;
+     }
+     return 0;
+ }
+@@ -4222,8 +4300,8 @@
+ 
+ void TerrainPlatGetMtx(s32 id, struct numtx_s **oldmtx, struct numtx_s **curmtx) {
+     if (id >= 0) {
+-        *oldmtx = &CurTerr->platdata[id].oldmtx;
+-        *curmtx = CurTerr->platdata[id].curmtx;
++        *oldmtx = &TerrainPlatforms(CurTerr)[id].oldmtx;
++        *curmtx = TerrainPlatforms(CurTerr)[id].curmtx;
+     }
+ }
+ 
+@@ -4236,6 +4314,7 @@
+ }
+ 
+ void NewScanInit(void) {
++    nw_terpc_handles_rewind();
+     TempStackPtr = TempScanStack;
+     TerrPlatDis = -1;
+ }
+@@ -4265,13 +4344,13 @@
+     tertype *ter;
+ 
+     if (id >= 0) {
+-        terr = &CurTerr->terr[CurTerr->platdata[id].terrno];
++        terr = &CurTerr->terr[TerrainPlatforms(CurTerr)[id].terrno];
+         if ((terr->type == 0) || (terr->type == 1)) {
+             group = (TerrainGroupType *)terr->model;
+             while (group->start >= 0) {
+                 ter = (tertype *)(group + 1);
+                 for (count = group->count; count > 0; count--) {
+-                    TerrDrawPlat(ter, CurTerr->platdata[id].terrno);
++                    TerrDrawPlat(ter, TerrainPlatforms(CurTerr)[id].terrno);
+                     ter++;
+                 }
+                 group = (TerrainGroupType *)ter;
+@@ -4361,7 +4440,7 @@
+     terrhitflags = 0;
+     CurTrackInfo = ScanTerrId(flags);
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     TerI->inyscalesq = TerI->inyscale = TerI->yscalesq = TerI->yscale = 1.0f;
+     TerI->size = size;
+     TerI->sizediv = NW_EE_DIV(1.0f, size);
+@@ -4567,7 +4646,7 @@
+     }
+ 
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     TerI->yscale = yscale;
+     TerI->yscalesq = TerI->yscale * TerI->yscale;
+     TerI->inyscale = 1.0f / yscale;
+@@ -4621,7 +4700,7 @@
+                 ShadNorm = TerI->uhitnorm;
+                 if ((TerI->uhitnorm.y > 0.707f) && (TerI->hitterrno >= 0) &&
+                     (CurTerr->terr[TerI->hitterrno].type == 1)) {
+-                    CurTerr->platdata[CurTerr->terr[TerI->hitterrno].info].status.bit.hit = 1;
++                    TerrainPlatforms(CurTerr)[CurTerr->terr[TerI->hitterrno].info].status.bit.hit = 1;
+                 }
+             }
+             if (TerrShapeAdjCnt != 0) {
+@@ -4705,7 +4784,7 @@
+     TerrPolyObj = -1;
+     TerrPoly = 0;
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     TerI->inyscalesq = TerI->inyscale = TerI->yscalesq = TerI->yscale = 1.0f;
+     TerI->size = size;
+     TerI->sizediv = NW_EE_DIV(1.0f, TerI->size);
+@@ -4739,7 +4818,7 @@
+     TerrPolyObj = -1;
+     TerrPoly = 0;
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     TerI->inyscalesq = TerI->inyscale = TerI->yscalesq = TerI->yscale = 1.0f;
+     TerI->size = size;
+     TerI->sizediv = NW_EE_DIV(1.0f, TerI->size);
+@@ -4774,7 +4853,7 @@
+     TerrPolyObj = -1;
+     TerrPoly = 0;
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     TerI->inyscalesq = TerI->inyscale = TerI->yscalesq = TerI->yscale = 1.0f;
+     TerI->size = size;
+     TerI->sizediv = NW_EE_DIV(1.0f, TerI->size);
+@@ -4809,7 +4888,7 @@
+     TerrPolyObj = -1;
+     TerrPoly = 0;
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     TerI->inyscalesq = TerI->inyscale = TerI->yscalesq = TerI->yscale = 1.0f;
+     TerI->size = size;
+     TerI->sizediv = NW_EE_DIV(1.0f, TerI->size);
+@@ -4847,7 +4926,6 @@
+     short *ttemp;
+     short *scandata;
+     WallSplineType *WallSpl;
+-    struct nuvec_s **walldata;
+     f32 maxx;
+     f32 maxy;
+     f32 maxz;
+@@ -4871,14 +4949,18 @@
+ 
+     curscltemp = 0;
+     ScaleTerrain = ScaleTerrainT1;
+-    scandata = LastWrite = TempStackPtr;
+-    HitData = (tertype **)(LastWrite + SCAN_SLOT);
+-    MaxData = HitData + 0x1FC;
+-    if (HitData > ScanHitLimit) {
+-        return 0;
+-    }
+-    if (ScanHitLimitEnd < MaxData) {
+-        MaxData = ScanHitLimitEnd;
++    _Bool dynamic = nw_terpc_bvh_enabled();
++    short *platform_start = 0;
++    if (dynamic) {
++        scandata = nw_terpc_handle_begin(&MaxData);
++        if (!scandata) return 0;
++        LastWrite = scandata;
++        HitData = (tertype **)LastWrite + 1;
++    } else {
++        scandata = LastWrite = TempStackPtr;
++        HitData = (tertype **)LastWrite + 1;
++        if (HitData > ScanHitLimit) return 0;
++        MaxData = HitData + (ScanHitLimitEnd - HitData > 0x1FE ? 0x1FC : ScanHitLimitEnd - HitData - 2);
+     }
+     HitCnt = 0;
+     platinrange = 0;
+@@ -4905,10 +4987,12 @@
+     }
+     radmov = (minx - maxx) * (minx - maxx) + (miny - maxy) * (miny - maxy) + (minz - maxz) * (minz - maxz);
+     radmov += 0.02f;
+-    for (a = 0; a < CurTerr->terrgroupcnt; a++) {
++    NwTerScan cells = nw_terpc_cell_scan(CurTerr, minx, minz, maxx, maxz);
++    for (u32 cell = 0; cell < cells.count; cell++) {
++        a = cells.indices ? cells.indices[cell] : cell;
+         if ((maxx >= CurTerr->terrgroup[a].bounds[0]) && (maxz >= CurTerr->terrgroup[a].bounds[1]) &&
+             (minx <= CurTerr->terrgroup[a].bounds[2]) && (minz <= CurTerr->terrgroup[a].bounds[3])) {
+-            ttemp = &CurTerr->terrlist[CurTerr->terrgroup[a].start];
++            ttemp = &TerrainPieceList(CurTerr)[CurTerr->terrgroup[a].start];
+             short *pieces = ttemp;
+             NwTerScan piece_hits = nw_terpc_piece_scan(CurTerr, pieces, CurTerr->terrgroup[a].count,
+                                                          minx, miny, minz,
+@@ -4932,16 +5016,22 @@
+                         if ((tmaxx >= group->bounds[0]) && (tminx < group->bounds[1]) &&
+                             (tmaxz >= group->bounds[2]) && (tminz < group->bounds[3])) {
+                             tertype *records = ter;
+-                            NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, tminy, tminz,
++                            NwTerScan candidates = c < 32 ? (NwTerScan){0, c > 0 ? (u32)c : 0} : nw_terpc_record_scan(records, c, tminx, tminy, tminz,
+                                                                          tmaxx, tmaxy, tmaxz);
+                             for (u32 candidate = 0; candidate < candidates.count; candidate++) {
+                                 ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+                                 if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+                                     (tminz < ter->maxz) && (tmaxy >= ter->miny) && (tminy < ter->maxy) &&
+                                     ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
+-                                    (HitData < MaxData || nw_terpc_scan_slot(0, 0))) {
++                                    (HitData < MaxData || (dynamic ? nw_terpc_handle_room(&scandata, &HitData, &LastWrite, &MaxData, &platform_start)
++                                                                    : nw_terpc_scan_slot(0, 0)))) {
+                                     *HitData++ = ter;
+-                                    HitCnt++;
++                                    if (++HitCnt == 32767) {
++                                        LastWrite[0] = HitCnt;
++                                        LastWrite[1] = *ttemp;
++                                        LastWrite = (short *)HitData++;
++                                        HitCnt = 0;
++                                    }
+                                 }
+                             }
+                             ter = records + c;
+@@ -4961,7 +5051,7 @@
+             }
+         }
+     }
+-    TerI->PlatScanStart = LastWrite;
++    platform_start = LastWrite;
+     a = 0x100;
+     minx = minx - 0.05f;
+     maxx = maxx + 0.05f;
+@@ -4970,41 +5060,41 @@
+     minz = minz - 0.05f;
+     maxz = maxz + 0.05f;
+     if (platscan != 0) {
+-        ttemp = &CurTerr->terrlist[CurTerr->terrgroup[a].start];
++        ttemp = &TerrainPieceList(CurTerr)[CurTerr->terrgroup[a].start];
+         for (b = 0; b < CurTerr->terrgroup[a].count; b++, ttemp++) {
+             mbuf2 = &CurTerr->terr[*ttemp];
+-            if (CurTerr->platdata[mbuf2->info].curmtx != 0) {
+-                if (CurTerr->platdata[mbuf2->info].curmtx->_30 > CurTerr->platdata[mbuf2->info].oldmtx._30) {
++            if (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx != 0) {
++                if (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_30 > TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._30) {
+                     tminx = minx - mbuf2->Location.x;
+-                    tmaxx = (maxx + (CurTerr->platdata[mbuf2->info].curmtx->_30 -
+-                                     CurTerr->platdata[mbuf2->info].oldmtx._30) * 1.5f) -
++                    tmaxx = (maxx + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_30 -
++                                     TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._30) * 1.5f) -
+                             mbuf2->Location.x;
+                 } else {
+                     tmaxx = maxx - mbuf2->Location.x;
+-                    tminx = (minx + (CurTerr->platdata[mbuf2->info].curmtx->_30 -
+-                                     CurTerr->platdata[mbuf2->info].oldmtx._30) * 1.5f) -
++                    tminx = (minx + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_30 -
++                                     TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._30) * 1.5f) -
+                             mbuf2->Location.x;
+                 }
+-                if (CurTerr->platdata[mbuf2->info].curmtx->_31 > CurTerr->platdata[mbuf2->info].oldmtx._31) {
++                if (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_31 > TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._31) {
+                     tminy = miny - mbuf2->Location.y;
+-                    tmaxy = (maxy + (CurTerr->platdata[mbuf2->info].curmtx->_31 -
+-                                     CurTerr->platdata[mbuf2->info].oldmtx._31) * 1.5f) -
++                    tmaxy = (maxy + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_31 -
++                                     TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._31) * 1.5f) -
+                             mbuf2->Location.y;
+                 } else {
+                     tmaxy = maxy - mbuf2->Location.y;
+-                    tminy = (miny + (CurTerr->platdata[mbuf2->info].curmtx->_31 -
+-                                     CurTerr->platdata[mbuf2->info].oldmtx._31) * 1.5f) -
++                    tminy = (miny + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_31 -
++                                     TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._31) * 1.5f) -
+                             mbuf2->Location.y;
+                 }
+-                if (CurTerr->platdata[mbuf2->info].curmtx->_32 > CurTerr->platdata[mbuf2->info].oldmtx._32) {
++                if (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_32 > TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._32) {
+                     tminz = minz - mbuf2->Location.z;
+-                    tmaxz = (maxz + (CurTerr->platdata[mbuf2->info].curmtx->_32 -
+-                                     CurTerr->platdata[mbuf2->info].oldmtx._32) * 1.5f) -
++                    tmaxz = (maxz + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_32 -
++                                     TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._32) * 1.5f) -
+                             mbuf2->Location.z;
+                 } else {
+                     tmaxz = maxz - mbuf2->Location.z;
+-                    tminz = (minz + (CurTerr->platdata[mbuf2->info].curmtx->_32 -
+-                                     CurTerr->platdata[mbuf2->info].oldmtx._32) * 1.5f) -
++                    tminz = (minz + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_32 -
++                                     TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._32) * 1.5f) -
+                             mbuf2->Location.z;
+                 }
+             } else {
+@@ -5015,7 +5105,7 @@
+                 tmaxz = maxz - mbuf2->Location.z;
+                 tminz = minz - mbuf2->Location.z;
+             }
+-            if (CurTerr->platdata[mbuf2->info].status.bit.rotate == 0) {
++            if (TerrainPlatforms(CurTerr)[mbuf2->info].status.bit.rotate == 0) {
+                 if ((tmaxx >= mbuf2->min.x) && (tmaxy >= mbuf2->min.y) && (tmaxz >= mbuf2->min.z) &&
+                     (tminx <= mbuf2->max.x) && (tminy < mbuf2->max.y) && (tminz < mbuf2->max.z) &&
+                     (mbuf2->type != -1)) {
+@@ -5026,7 +5116,7 @@
+                         if ((tmaxx >= group->bounds[0]) && (tminx < group->bounds[1]) &&
+                             (tmaxz >= group->bounds[2]) && (tminz < group->bounds[3])) {
+                             tertype *records = ter;
+-                            NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, tminy, tminz,
++                            NwTerScan candidates = c < 32 ? (NwTerScan){0, c > 0 ? (u32)c : 0} : nw_terpc_record_scan(records, c, tminx, tminy, tminz,
+                                                                          tmaxx, tmaxy, tmaxz);
+                             for (u32 candidate = 0; candidate < candidates.count; candidate++) {
+                                 ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+@@ -5034,9 +5124,15 @@
+                                     (tminz < ter->maxz) && (tmaxy >= ter->miny) && (tminy < ter->maxy) &&
+                                     (platinrange = 1, ((ter->info[1] == 0) ||
+                                                            ((ter->info[1] & extramask) != 0)) &&
+-                                                          (HitData < MaxData || nw_terpc_scan_slot(0, 0)))) {
++                                                          (HitData < MaxData || (dynamic ? nw_terpc_handle_room(&scandata, &HitData, &LastWrite, &MaxData, &platform_start)
++                                                                    : nw_terpc_scan_slot(0, 0))))) {
+                                     *HitData++ = ter;
+-                                    HitCnt++;
++                                    if (++HitCnt == 32767) {
++                                        LastWrite[0] = HitCnt;
++                                        LastWrite[1] = *ttemp;
++                                        LastWrite = (short *)HitData++;
++                                        HitCnt = 0;
++                                    }
+                                 }
+                             }
+                             ter = records + c;
+@@ -5059,7 +5155,8 @@
+                         for (; c > 0; c--) {
+                             platinrange = 1;
+                             if (((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
+-                                (HitData < MaxData || nw_terpc_scan_slot(0, 0))) {
++                                (HitData < MaxData || (dynamic ? nw_terpc_handle_room(&scandata, &HitData, &LastWrite, &MaxData, &platform_start)
++                                                                    : nw_terpc_scan_slot(0, 0)))) {
+                                 pnts[0].x = ter->pnts[0].x;
+                                 pnts[0].y = ter->pnts[0].y;
+                                 pnts[0].z = ter->pnts[0].z;
+@@ -5072,61 +5169,69 @@
+                                 pnts[2].y = ter->pnts[2].y;
+                                 pnts[2].z = ter->pnts[2].z;
+                                 pnts[2].w = 0.0f;
+-                                NuVec4MtxTransformVU0(&pnts[0], &pnts[0], CurTerr->platdata[mbuf2->info].curmtx);
+-                                NuVec4MtxTransformVU0(&pnts[1], &pnts[1], CurTerr->platdata[mbuf2->info].curmtx);
+-                                NuVec4MtxTransformVU0(&pnts[2], &pnts[2], CurTerr->platdata[mbuf2->info].curmtx);
++                                NuVec4MtxTransformVU0(&pnts[0], &pnts[0], TerrainPlatforms(CurTerr)[mbuf2->info].curmtx);
++                                NuVec4MtxTransformVU0(&pnts[1], &pnts[1], TerrainPlatforms(CurTerr)[mbuf2->info].curmtx);
++                                NuVec4MtxTransformVU0(&pnts[2], &pnts[2], TerrainPlatforms(CurTerr)[mbuf2->info].curmtx);
+                                 norm[0].x = ter->norm[0].x;
+                                 norm[0].y = ter->norm[0].y;
+                                 norm[0].z = ter->norm[0].z;
+                                 norm[0].w = 0.0f;
+-                                NuVec4MtxTransformVU0(&norm[0], &norm[0], CurTerr->platdata[mbuf2->info].curmtx);
++                                NuVec4MtxTransformVU0(&norm[0], &norm[0], TerrainPlatforms(CurTerr)[mbuf2->info].curmtx);
+                                 if (ter->norm[1].y < 65535.0f) {
+                                     pnts[3].x = ter->pnts[3].x;
+                                     pnts[3].y = ter->pnts[3].y;
+                                     pnts[3].z = ter->pnts[3].z;
+                                     pnts[3].w = 0.0f;
+-                                    NuVec4MtxTransformVU0(&pnts[3], &pnts[3], CurTerr->platdata[mbuf2->info].curmtx);
++                                    NuVec4MtxTransformVU0(&pnts[3], &pnts[3], TerrainPlatforms(CurTerr)[mbuf2->info].curmtx);
+                                     norm[1].x = ter->norm[1].x;
+                                     norm[1].y = ter->norm[1].y;
+                                     norm[1].z = ter->norm[1].z;
+                                     norm[1].w = 0.0f;
+-                                    NuVec4MtxTransformVU0(&norm[1], &norm[1], CurTerr->platdata[mbuf2->info].curmtx);
++                                    NuVec4MtxTransformVU0(&norm[1], &norm[1], TerrainPlatforms(CurTerr)[mbuf2->info].curmtx);
+                                 } else {
+                                     pnts[3] = pnts[2];
+                                 }
+-                                ScaleTerrain[curscltemp].info[0] = ter->info[0];
+-                                ScaleTerrain[curscltemp].info[1] = ter->info[1];
+-                                ScaleTerrain[curscltemp].info[2] = ter->info[2];
+-                                ScaleTerrain[curscltemp].info[3] = ter->info[3];
+-                                ScaleTerrain[curscltemp].pnts[0].x = pnts[0].x;
+-                                ScaleTerrain[curscltemp].pnts[0].z = pnts[0].z;
+-                                ScaleTerrain[curscltemp].pnts[0].y = pnts[0].y;
+-                                ScaleTerrain[curscltemp].pnts[1].x = pnts[1].x;
+-                                ScaleTerrain[curscltemp].pnts[1].z = pnts[1].z;
+-                                ScaleTerrain[curscltemp].pnts[1].y = pnts[1].y;
+-                                ScaleTerrain[curscltemp].pnts[2].x = pnts[2].x;
+-                                ScaleTerrain[curscltemp].pnts[2].z = pnts[2].z;
+-                                ScaleTerrain[curscltemp].pnts[2].y = pnts[2].y;
+-                                if (ter->norm[1].y < 65535.0f) {
+-                                    ScaleTerrain[curscltemp].pnts[3].x = pnts[3].x;
+-                                    ScaleTerrain[curscltemp].pnts[3].z = pnts[3].z;
+-                                    ScaleTerrain[curscltemp].pnts[3].y = pnts[3].y;
+-                                    tn = 1.0f / NuFsqrt(norm[1].x * norm[1].x + norm[1].y * norm[1].y +
+-                                                        norm[1].z * norm[1].z);
+-                                    ScaleTerrain[curscltemp].norm[1].x = norm[1].x * tn;
+-                                    ScaleTerrain[curscltemp].norm[1].y = norm[1].y * tn;
+-                                    ScaleTerrain[curscltemp].norm[1].z = norm[1].z * tn;
+-                                } else {
+-                                    ScaleTerrain[curscltemp].norm[1].y = 65536.0f;
++                                tertype *scaled = (curscltemp < 512 ? ScaleTerrain + curscltemp : nw_terpc_scale_item(ScaleTerrain, curscltemp));
++                                if (scaled) {
++                                    scaled->info[0] = ter->info[0];
++                                    scaled->info[1] = ter->info[1];
++                                    scaled->info[2] = ter->info[2];
++                                    scaled->info[3] = ter->info[3];
++                                    scaled->pnts[0].x = pnts[0].x;
++                                    scaled->pnts[0].z = pnts[0].z;
++                                    scaled->pnts[0].y = pnts[0].y;
++                                    scaled->pnts[1].x = pnts[1].x;
++                                    scaled->pnts[1].z = pnts[1].z;
++                                    scaled->pnts[1].y = pnts[1].y;
++                                    scaled->pnts[2].x = pnts[2].x;
++                                    scaled->pnts[2].z = pnts[2].z;
++                                    scaled->pnts[2].y = pnts[2].y;
++                                    if (ter->norm[1].y < 65535.0f) {
++                                        scaled->pnts[3].x = pnts[3].x;
++                                        scaled->pnts[3].z = pnts[3].z;
++                                        scaled->pnts[3].y = pnts[3].y;
++                                        tn = 1.0f / NuFsqrt(norm[1].x * norm[1].x + norm[1].y * norm[1].y +
++                                                            norm[1].z * norm[1].z);
++                                        scaled->norm[1].x = norm[1].x * tn;
++                                        scaled->norm[1].y = norm[1].y * tn;
++                                        scaled->norm[1].z = norm[1].z * tn;
++                                    } else {
++                                        scaled->norm[1].y = 65536.0f;
++                                    }
++                                    tn = 1.0f / NuFsqrt(norm[0].x * norm[0].x + norm[0].y * norm[0].y +
++                                                        norm[0].z * norm[0].z);
++                                    scaled->norm[0].x = norm[0].x * tn;
++                                    scaled->norm[0].y = norm[0].y * tn;
++                                    scaled->norm[0].z = norm[0].z * tn;
++                                    *HitData++ = scaled;
++                                    if (++HitCnt == 32767) {
++                                        LastWrite[0] = HitCnt;
++                                        LastWrite[1] = *ttemp;
++                                        LastWrite = (short *)HitData++;
++                                        HitCnt = 0;
++                                    }
++                                    curscltemp++;
+                                 }
+-                                tn = 1.0f / NuFsqrt(norm[0].x * norm[0].x + norm[0].y * norm[0].y +
+-                                                    norm[0].z * norm[0].z);
+-                                ScaleTerrain[curscltemp].norm[0].x = norm[0].x * tn;
+-                                ScaleTerrain[curscltemp].norm[0].y = norm[0].y * tn;
+-                                ScaleTerrain[curscltemp].norm[0].z = norm[0].z * tn;
+-                                *HitData++ = &ScaleTerrain[curscltemp];
+-                                HitCnt++;
+-                                curscltemp++;
+                             }
+                             ter++;
+                         }
+@@ -5145,7 +5250,8 @@
+     }
+     LastWrite[0] = 0;
+     LastWrite[1] = 0;
+-    walldata = (struct nuvec_s **)(LastWrite + SCAN_SLOT);
++    HitData = (tertype **)LastWrite + 1;
++    if (!dynamic) MaxData = ScanHitLimitEnd - 1;
+     minx = minx - 0.02;
+     minz = minz - 0.02;
+     maxx = maxx + 0.02;
+@@ -5172,19 +5278,18 @@
+                      ((WallSpl->spl[b + 1].x >= minx) && (WallSpl->spl[b].x <= maxx))) &&
+                     (((WallSpl->spl[b].z >= minz) && (WallSpl->spl[b + 1].z <= maxz)) ||
+                      ((WallSpl->spl[b + 1].z >= minz) && (WallSpl->spl[b].z <= maxz))) &&
+-                    nw_terpc_scan_slot(WallSplCount < 0x40, 1)) {
+-                    *walldata++ = &WallSpl->spl[b];
+-                }
+-            }
+-        }
+-    }
+-    LastWrite = (short *)walldata;
+-#ifdef NW_HOST /* the wall list ends in a null pointer slot */
+-    *walldata = 0;
+-#endif
+-    LastWrite[0] = 0;
+-    LastWrite[1] = 0;
+-    TempStackPtr = LastWrite + SCAN_SLOT;
++                    (dynamic || nw_terpc_scan_slot(WallSplCount < 0x40, 1))) {
++                    if (HitData < MaxData || (dynamic ? nw_terpc_handle_room(&scandata, &HitData, &LastWrite, &MaxData, &platform_start)
++                                                        : nw_terpc_scan_slot(0, 1))) {
++                        *(struct nuvec_s **)HitData++ = &WallSpl->spl[b];
++                    }
++                }
++            }
++        }
++    }
++    *HitData = 0;
++    if (!dynamic) TempStackPtr = HitData + 1;
++    TerI->PlatScanStart = platform_start;
+     return scandata;
+ }
+ 
+@@ -5197,7 +5302,6 @@
+     tertype **MaxData;
+     short *LastWrite;
+     short *scandata;
+-    struct nuvec_s **walldata;
+     struct nuvec_s **spl;
+     short *CurData;
+     tertype **curter;
+@@ -5220,14 +5324,18 @@
+     if (handel == 0) {
+         return 0;
+     }
+-    scandata = LastWrite = TempStackPtr;
+-    HitData = (tertype **)(LastWrite + SCAN_SLOT);
+-    MaxData = HitData + 0x1FC;
+-    if (HitData > ScanHitLimit) {
+-        return 0;
+-    }
+-    if (&ScanHitLimit[100] < MaxData) {
+-        MaxData = &ScanHitLimit[100];
++    _Bool dynamic = nw_terpc_bvh_enabled();
++    short *platform_start = 0;
++    if (dynamic) {
++        scandata = nw_terpc_handle_begin(&MaxData);
++        if (!scandata) return 0;
++        LastWrite = scandata;
++        HitData = (tertype **)LastWrite + 1;
++    } else {
++        scandata = LastWrite = TempStackPtr;
++        HitData = (tertype **)LastWrite + 1;
++        if (HitData > ScanHitLimit) return 0;
++        MaxData = HitData + (ScanHitLimitEnd - HitData > 0x1FE ? 0x1FC : ScanHitLimitEnd - HitData - 2);
+     }
+     if (vvel->x > 0.0f) {
+         minx = vpos->x - 0.02f - size;
+@@ -5257,41 +5365,41 @@
+     while (*CurData > 0) {
+         terrid = CurData[1];
+         mbuf2 = &CurTerr->terr[CurData[1]];
+-        if ((mbuf2->type == 1) && (CurTerr->platdata[mbuf2->info].curmtx != 0)) {
+-            if (CurTerr->platdata[mbuf2->info].curmtx->_30 > CurTerr->platdata[mbuf2->info].oldmtx._30) {
++        if ((mbuf2->type == 1) && (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx != 0)) {
++            if (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_30 > TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._30) {
+                 tminx = minx - mbuf2->Location.x;
+-                tmaxx = (maxx + (CurTerr->platdata[mbuf2->info].curmtx->_30 -
+-                                 CurTerr->platdata[mbuf2->info].oldmtx._30) * 1.5f) -
++                tmaxx = (maxx + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_30 -
++                                 TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._30) * 1.5f) -
+                         mbuf2->Location.x;
+             } else {
+                 tmaxx = maxx - mbuf2->Location.x;
+-                tminx = (minx + (CurTerr->platdata[mbuf2->info].curmtx->_30 -
+-                                 CurTerr->platdata[mbuf2->info].oldmtx._30) * 1.5f) -
++                tminx = (minx + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_30 -
++                                 TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._30) * 1.5f) -
+                         mbuf2->Location.x;
+             }
+-            if (CurTerr->platdata[mbuf2->info].curmtx->_31 > CurTerr->platdata[mbuf2->info].oldmtx._31) {
++            if (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_31 > TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._31) {
+                 tminy = miny - mbuf2->Location.y;
+-                tmaxy = (maxy + (CurTerr->platdata[mbuf2->info].curmtx->_31 -
+-                                 CurTerr->platdata[mbuf2->info].oldmtx._31) * 1.5f) -
++                tmaxy = (maxy + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_31 -
++                                 TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._31) * 1.5f) -
+                         mbuf2->Location.y;
+             } else {
+                 tmaxy = maxy - mbuf2->Location.y;
+-                tminy = (miny + (CurTerr->platdata[mbuf2->info].curmtx->_31 -
+-                                 CurTerr->platdata[mbuf2->info].oldmtx._31) * 1.5f) -
++                tminy = (miny + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_31 -
++                                 TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._31) * 1.5f) -
+                         mbuf2->Location.y;
+             }
+-            if (CurTerr->platdata[mbuf2->info].curmtx->_32 > CurTerr->platdata[mbuf2->info].oldmtx._32) {
++            if (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_32 > TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._32) {
+                 tminz = minz - mbuf2->Location.z;
+-                tmaxz = (maxz + (CurTerr->platdata[mbuf2->info].curmtx->_32 -
+-                                 CurTerr->platdata[mbuf2->info].oldmtx._32) * 1.5f) -
++                tmaxz = (maxz + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_32 -
++                                 TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._32) * 1.5f) -
+                         mbuf2->Location.z;
+             } else {
+                 tmaxz = maxz - mbuf2->Location.z;
+-                tminz = (minz + (CurTerr->platdata[mbuf2->info].curmtx->_32 -
+-                                 CurTerr->platdata[mbuf2->info].oldmtx._32) * 1.5f) -
++                tminz = (minz + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_32 -
++                                 TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._32) * 1.5f) -
+                         mbuf2->Location.z;
+             }
+-            if (CurTerr->platdata[mbuf2->info].status.bit.rotate == 0) {
++            if (TerrainPlatforms(CurTerr)[mbuf2->info].status.bit.rotate == 0) {
+                 if ((tmaxx >= mbuf2->min.x) && (tmaxy >= mbuf2->min.y) && (tmaxz >= mbuf2->min.z) &&
+                     (tminx <= mbuf2->max.x) && (tminy < mbuf2->max.y) && (tminz < mbuf2->max.z)) {
+                     curter = (tertype **)(CurData + SCAN_SLOT);
+@@ -5300,7 +5408,8 @@
+                             (tmaxz >= (*curter)->minz) && (tminz < (*curter)->maxz) &&
+                             (tmaxy >= (*curter)->miny) && (tminy < (*curter)->maxy) &&
+                             (((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0)) &&
+-                            (HitData < MaxData || nw_terpc_scan_slot(0, 0))) {
++                            (HitData < MaxData || (dynamic ? nw_terpc_handle_room(&scandata, &HitData, &LastWrite, &MaxData, &platform_start)
++                                                                    : nw_terpc_scan_slot(0, 0)))) {
+                             *HitData++ = *curter;
+                             HitCnt++;
+                         }
+@@ -5326,7 +5435,8 @@
+                              ((*curter)->pnts[2].z > tminz) || ((*curter)->pnts[3].z > tminz)) &&
+                             (((*curter)->pnts[0].z < tmaxz) || ((*curter)->pnts[1].z < tmaxz) ||
+                              ((*curter)->pnts[2].z < tmaxz) || ((*curter)->pnts[3].z < tmaxz))
+-                            && (HitData < MaxData || nw_terpc_scan_slot(0, 0))) {
++                            && (HitData < MaxData || (dynamic ? nw_terpc_handle_room(&scandata, &HitData, &LastWrite, &MaxData, &platform_start)
++                                                                    : nw_terpc_scan_slot(0, 0)))) {
+                             *HitData++ = *curter;
+                             HitCnt++;
+                         }
+@@ -5351,7 +5461,8 @@
+                         (tmaxz >= (*curter)->minz) && (tminz < (*curter)->maxz) &&
+                         (tmaxy >= (*curter)->miny) && (tminy < (*curter)->maxy) &&
+                         (((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0)) &&
+-                        (HitData < MaxData || nw_terpc_scan_slot(0, 0))) {
++                        (HitData < MaxData || (dynamic ? nw_terpc_handle_room(&scandata, &HitData, &LastWrite, &MaxData, &platform_start)
++                                                                    : nw_terpc_scan_slot(0, 0)))) {
+                         *HitData++ = *curter;
+                         HitCnt++;
+                     }
+@@ -5372,7 +5483,8 @@
+     }
+     LastWrite[0] = 0;
+     LastWrite[1] = 0;
+-    walldata = (struct nuvec_s **)(LastWrite + SCAN_SLOT);
++    HitData = (tertype **)LastWrite + 1;
++    if (!dynamic) MaxData = ScanHitLimitEnd - 1;
+     CurData += SCAN_SLOT;
+     minx = minx - 0.02;
+     minz = minz - 0.02;
+@@ -5384,17 +5496,15 @@
+              (((*spl)[1].x >= minx) && ((*spl)[0].x <= maxx))) &&
+             ((((*spl)[0].z >= minz) && ((*spl)[1].z <= maxz)) ||
+              (((*spl)[1].z >= minz) && ((*spl)[0].z <= maxz)))) {
+-            *walldata++ = *spl;
++            if (HitData < MaxData || (dynamic ? nw_terpc_handle_room(&scandata, &HitData, &LastWrite, &MaxData, &platform_start)
++                                                : nw_terpc_scan_slot(0, 1))) {
++                *(struct nuvec_s **)HitData++ = *spl;
++            }
+         }
+         CurData += SCAN_SLOT;
+     }
+-    LastWrite = (short *)walldata;
+-#ifdef NW_HOST /* the wall list ends in a null pointer slot */
+-    *walldata = 0;
+-#endif
+-    LastWrite[0] = 0;
+-    LastWrite[1] = 0;
+-    TempStackPtr = LastWrite + SCAN_SLOT;
++    *HitData = 0;
++    if (!dynamic) TempStackPtr = HitData + 1;
+     return scandata;
+ }
+ 
+@@ -5428,10 +5538,9 @@
+         return;
+     }
+     TerI->hitcnt = 0;
+-    TerI->shadowdata = 0;
+-    LastWrite = (short *)TerI->hitdata;
+-    HitData = TerI->hitdata + 1;
+-    MaxData = HitData + 0x1FC;
++    TerI->listdata = 0;
++    LastWrite = (short *)nw_terpc_hit_list(TerI->hitdata, &MaxData);
++    HitData = (tertype **)LastWrite + 1;
+     platinrange = 0;
+     TerI->plathit = -1;
+     switch (TerI->scanmode) {
+@@ -5479,44 +5588,44 @@
+         terrid = CurData[1];
+         mbuf2 = &CurTerr->terr[CurData[1]];
+         curter = (tertype **)(CurData + SCAN_SLOT);
+-        if ((mbuf2->type == 1) && (CurTerr->platdata[mbuf2->info].curmtx != 0)) {
+-            if (CurTerr->platdata[mbuf2->info].curmtx->_30 > CurTerr->platdata[mbuf2->info].oldmtx._30) {
++        if ((mbuf2->type == 1) && (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx != 0)) {
++            if (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_30 > TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._30) {
+                 tminx = minx - mbuf2->Location.x;
+-                tmaxx = (maxx + (CurTerr->platdata[mbuf2->info].curmtx->_30 -
+-                                 CurTerr->platdata[mbuf2->info].oldmtx._30) * 1.5f) -
++                tmaxx = (maxx + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_30 -
++                                 TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._30) * 1.5f) -
+                         mbuf2->Location.x;
+             } else {
+                 tmaxx = maxx - mbuf2->Location.x;
+-                tminx = (minx + (CurTerr->platdata[mbuf2->info].curmtx->_30 -
+-                                 CurTerr->platdata[mbuf2->info].oldmtx._30) * 1.5f) -
++                tminx = (minx + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_30 -
++                                 TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._30) * 1.5f) -
+                         mbuf2->Location.x;
+             }
+-            if (CurTerr->platdata[mbuf2->info].curmtx->_31 > CurTerr->platdata[mbuf2->info].oldmtx._31) {
++            if (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_31 > TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._31) {
+                 tminy = miny - mbuf2->Location.y;
+-                tmaxy = (maxy + (CurTerr->platdata[mbuf2->info].curmtx->_31 -
+-                                 CurTerr->platdata[mbuf2->info].oldmtx._31) * 1.5f) -
++                tmaxy = (maxy + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_31 -
++                                 TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._31) * 1.5f) -
+                         mbuf2->Location.y;
+             } else {
+                 tmaxy = maxy - mbuf2->Location.y;
+-                tminy = (miny + (CurTerr->platdata[mbuf2->info].curmtx->_31 -
+-                                 CurTerr->platdata[mbuf2->info].oldmtx._31) * 1.5f) -
++                tminy = (miny + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_31 -
++                                 TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._31) * 1.5f) -
+                         mbuf2->Location.y;
+             }
+-            if (CurTerr->platdata[mbuf2->info].curmtx->_32 > CurTerr->platdata[mbuf2->info].oldmtx._32) {
++            if (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_32 > TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._32) {
+                 tminz = minz - mbuf2->Location.z;
+-                tmaxz = (maxz + (CurTerr->platdata[mbuf2->info].curmtx->_32 -
+-                                 CurTerr->platdata[mbuf2->info].oldmtx._32) * 1.5f) -
++                tmaxz = (maxz + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_32 -
++                                 TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._32) * 1.5f) -
+                         mbuf2->Location.z;
+             } else {
+                 tmaxz = maxz - mbuf2->Location.z;
+-                tminz = (minz + (CurTerr->platdata[mbuf2->info].curmtx->_32 -
+-                                 CurTerr->platdata[mbuf2->info].oldmtx._32) * 1.5f) -
++                tminz = (minz + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_32 -
++                                 TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._32) * 1.5f) -
+                         mbuf2->Location.z;
+             }
+             if (mbuf2->info == TerrPlatDis) {
+                 curter = (tertype **)(CurData + SCAN_SLOT);
+                 curter += *CurData;
+-            } else if (CurTerr->platdata[mbuf2->info].status.bit.rotate == 0) {
++            } else if (TerrainPlatforms(CurTerr)[mbuf2->info].status.bit.rotate == 0) {
+                 if ((tmaxx >= mbuf2->min.x) && (tmaxy >= mbuf2->min.y) && (tmaxz >= mbuf2->min.z) &&
+                     (tminx <= mbuf2->max.x) && (tminy < mbuf2->max.y) && (tminz < mbuf2->max.z)) {
+                     for (lp = *CurData; lp > 0; lp--, curter++) {
+@@ -5524,7 +5633,7 @@
+                             (tmaxz >= (*curter)->minz) && (tminz < (*curter)->maxz) &&
+                             (tmaxy >= (*curter)->miny) && (tminy < (*curter)->maxy) &&
+                             (((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0)) &&
+-                            (HitData < MaxData || nw_terpc_scan_slot(0, 0))) {
++                            (HitData < MaxData || nw_terpc_motion_room(TerI->hitdata, &HitData, &LastWrite, &MaxData, 0))) {
+                             *HitData++ = *curter;
+                             HitCnt++;
+                         }
+@@ -5549,7 +5658,7 @@
+                              ((*curter)->pnts[2].z > tminz) || ((*curter)->pnts[3].z > tminz)) &&
+                             (((*curter)->pnts[0].z < tmaxz) || ((*curter)->pnts[1].z < tmaxz) ||
+                              ((*curter)->pnts[2].z < tmaxz) || ((*curter)->pnts[3].z < tmaxz))
+-                            && (HitData < MaxData || nw_terpc_scan_slot(0, 0))) {
++                            && (HitData < MaxData || nw_terpc_motion_room(TerI->hitdata, &HitData, &LastWrite, &MaxData, 0))) {
+                             *HitData++ = *curter;
+                             HitCnt++;
+                         }
+@@ -5572,7 +5681,7 @@
+                     (tmaxz >= (*curter)->minz) && (tminz < (*curter)->maxz) &&
+                     (tmaxy >= (*curter)->miny) && (tminy < (*curter)->maxy) &&
+                     (((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0)) &&
+-                    (HitData < MaxData || nw_terpc_scan_slot(0, 0))) {
++                    (HitData < MaxData || nw_terpc_motion_room(TerI->hitdata, &HitData, &LastWrite, &MaxData, 0))) {
+                     *HitData++ = *curter;
+                     HitCnt++;
+                 }
+@@ -5609,6 +5718,7 @@
+         CurData += SCAN_SLOT;
+     }
+     TerrPlatDis = -1;
++    TerI->listdata = nw_terpc_hit_list(TerI->hitdata, 0);
+ }
+ 
+ s32 NewRayCastSetHandel(struct nuvec_s *vpos, struct nuvec_s *vvel, f32 size, f32 timeadj,
+@@ -5623,7 +5733,7 @@
+     TerrPolyObj = -1;
+     TerrPoly = 0;
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     TerI->inyscalesq = TerI->inyscale = TerI->yscalesq = TerI->yscale = 1.0f;
+     TerI->size = size;
+     TerI->sizediv = NW_EE_DIV(1.0f, TerI->size);
+@@ -5656,7 +5766,7 @@
+         return 0;
+     }
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     TerI->inyscalesq = TerI->inyscale = TerI->yscalesq = TerI->yscale = 1.0f;
+     TerI->size = size;
+     TerI->sizediv = NW_EE_DIV(1.0f, TerI->size);
+@@ -5726,13 +5836,13 @@
+     struct nuvec4_s rotpnts[4];
+     struct nuvec4_s rotnorm[2];
+ 
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     ScaleTerrain = ScaleTerrainT1;
+     scalecnt = 0;
+     TerI->hitcnt = 0;
+-    lastwrite = (short *)TerI->hitdata;
+-    hitdata = TerI->hitdata + 1;
+-    maxdata = hitdata + 0x1FC;
++    TerI->PlatScanStart = 0;
++    lastwrite = (short *)nw_terpc_hit_list(TerI->hitdata, &maxdata);
++    hitdata = (tertype **)lastwrite + 1;
+     platinrange = 0;
+     TerI->plathit = -1;
+     hitcnt = 0;
+@@ -5783,38 +5893,38 @@
+     minz -= 0.05f;
+     maxz += 0.05f;
+     situ = &CurTerr->terr[msituid];
+-    if (CurTerr->platdata[situ->info].curmtx != 0) {
+-        if (CurTerr->platdata[situ->info].curmtx->_30 > CurTerr->platdata[situ->info].oldmtx._30) {
++    if (TerrainPlatforms(CurTerr)[situ->info].curmtx != 0) {
++        if (TerrainPlatforms(CurTerr)[situ->info].curmtx->_30 > TerrainPlatforms(CurTerr)[situ->info].oldmtx._30) {
+             tminx = minx - situ->Location.x;
+-            tmaxx = (maxx + (CurTerr->platdata[situ->info].curmtx->_30 -
+-                             CurTerr->platdata[situ->info].oldmtx._30) * 1.5f) -
++            tmaxx = (maxx + (TerrainPlatforms(CurTerr)[situ->info].curmtx->_30 -
++                             TerrainPlatforms(CurTerr)[situ->info].oldmtx._30) * 1.5f) -
+                     situ->Location.x;
+         } else {
+             tmaxx = maxx - situ->Location.x;
+-            tminx = (minx + (CurTerr->platdata[situ->info].curmtx->_30 -
+-                             CurTerr->platdata[situ->info].oldmtx._30) * 1.5f) -
++            tminx = (minx + (TerrainPlatforms(CurTerr)[situ->info].curmtx->_30 -
++                             TerrainPlatforms(CurTerr)[situ->info].oldmtx._30) * 1.5f) -
+                     situ->Location.x;
+         }
+-        if (CurTerr->platdata[situ->info].curmtx->_31 > CurTerr->platdata[situ->info].oldmtx._31) {
++        if (TerrainPlatforms(CurTerr)[situ->info].curmtx->_31 > TerrainPlatforms(CurTerr)[situ->info].oldmtx._31) {
+             tminy = miny - situ->Location.y;
+-            tmaxy = (maxy + (CurTerr->platdata[situ->info].curmtx->_31 -
+-                             CurTerr->platdata[situ->info].oldmtx._31) * 1.5f) -
++            tmaxy = (maxy + (TerrainPlatforms(CurTerr)[situ->info].curmtx->_31 -
++                             TerrainPlatforms(CurTerr)[situ->info].oldmtx._31) * 1.5f) -
+                     situ->Location.y;
+         } else {
+             tmaxy = maxy - situ->Location.y;
+-            tminy = (miny + (CurTerr->platdata[situ->info].curmtx->_31 -
+-                             CurTerr->platdata[situ->info].oldmtx._31) * 1.5f) -
++            tminy = (miny + (TerrainPlatforms(CurTerr)[situ->info].curmtx->_31 -
++                             TerrainPlatforms(CurTerr)[situ->info].oldmtx._31) * 1.5f) -
+                     situ->Location.y;
+         }
+-        if (CurTerr->platdata[situ->info].curmtx->_32 > CurTerr->platdata[situ->info].oldmtx._32) {
++        if (TerrainPlatforms(CurTerr)[situ->info].curmtx->_32 > TerrainPlatforms(CurTerr)[situ->info].oldmtx._32) {
+             tminz = minz - situ->Location.z;
+-            tmaxz = (maxz + (CurTerr->platdata[situ->info].curmtx->_32 -
+-                             CurTerr->platdata[situ->info].oldmtx._32) * 1.5f) -
++            tmaxz = (maxz + (TerrainPlatforms(CurTerr)[situ->info].curmtx->_32 -
++                             TerrainPlatforms(CurTerr)[situ->info].oldmtx._32) * 1.5f) -
+                     situ->Location.z;
+         } else {
+             tmaxz = maxz - situ->Location.z;
+-            tminz = (minz + (CurTerr->platdata[situ->info].curmtx->_32 -
+-                             CurTerr->platdata[situ->info].oldmtx._32) * 1.5f) -
++            tminz = (minz + (TerrainPlatforms(CurTerr)[situ->info].curmtx->_32 -
++                             TerrainPlatforms(CurTerr)[situ->info].oldmtx._32) * 1.5f) -
+                     situ->Location.z;
+         }
+     } else {
+@@ -5825,7 +5935,7 @@
+         tmaxz = maxz - situ->Location.z;
+         tminz = minz - situ->Location.z;
+     }
+-    if (CurTerr->platdata[situ->info].status.bit.rotate) {
++    if (TerrainPlatforms(CurTerr)[situ->info].status.bit.rotate) {
+         tminx = ((maxx + minx) * 0.5f - situ->Location.x) * ((maxx + minx) * 0.5f - situ->Location.x) +
+              (((maxy + miny) * 0.5f - situ->Location.y) * TerI->inyscale) *
+                  (((maxy + miny) * 0.5f - situ->Location.y) * TerI->inyscale) +
+@@ -5836,7 +5946,7 @@
+                 ter = (tertype *)(group + 1);
+                 for (c = group->count; c > 0; c--, ter++) {
+                     platinrange = 1;
+-                    if (((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) && (hitdata < maxdata || nw_terpc_scan_slot(0, 0))) {
++                    if (((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) && (hitdata < maxdata || nw_terpc_motion_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata, &TerI->PlatScanStart))) {
+                         rotpnts[0].x = ter->pnts[0].x;
+                         rotpnts[0].y = ter->pnts[0].y;
+                         rotpnts[0].z = ter->pnts[0].z;
+@@ -5853,60 +5963,69 @@
+                         rotpnts[3].y = ter->pnts[3].y;
+                         rotpnts[3].z = ter->pnts[3].z;
+                         rotpnts[3].w = 0.0f;
+-                        NuVec4MtxTransformVU0(&rotpnts[0], &rotpnts[0], CurTerr->platdata[situ->info].curmtx);
+-                        NuVec4MtxTransformVU0(&rotpnts[1], &rotpnts[1], CurTerr->platdata[situ->info].curmtx);
+-                        NuVec4MtxTransformVU0(&rotpnts[2], &rotpnts[2], CurTerr->platdata[situ->info].curmtx);
+-                        NuVec4MtxTransformVU0(&rotpnts[3], &rotpnts[3], CurTerr->platdata[situ->info].curmtx);
++                        NuVec4MtxTransformVU0(&rotpnts[0], &rotpnts[0], TerrainPlatforms(CurTerr)[situ->info].curmtx);
++                        NuVec4MtxTransformVU0(&rotpnts[1], &rotpnts[1], TerrainPlatforms(CurTerr)[situ->info].curmtx);
++                        NuVec4MtxTransformVU0(&rotpnts[2], &rotpnts[2], TerrainPlatforms(CurTerr)[situ->info].curmtx);
++                        NuVec4MtxTransformVU0(&rotpnts[3], &rotpnts[3], TerrainPlatforms(CurTerr)[situ->info].curmtx);
+                         rotnorm[0].x = ter->norm[0].x;
+                         rotnorm[0].y = ter->norm[0].y;
+                         rotnorm[0].z = ter->norm[0].z;
+                         rotnorm[0].w = 0.0f;
+-                        NuVec4MtxTransformVU0(&rotnorm[0], &rotnorm[0], CurTerr->platdata[situ->info].curmtx);
++                        NuVec4MtxTransformVU0(&rotnorm[0], &rotnorm[0], TerrainPlatforms(CurTerr)[situ->info].curmtx);
+                         if (ter->norm[1].y < 65535.0f) {
+                             rotnorm[1].x = ter->norm[1].x;
+                             rotnorm[1].y = ter->norm[1].y;
+                             rotnorm[1].z = ter->norm[1].z;
+                             rotnorm[1].w = 0.0f;
+-                            NuVec4MtxTransformVU0(&rotnorm[1], &rotnorm[1], CurTerr->platdata[situ->info].curmtx);
++                            NuVec4MtxTransformVU0(&rotnorm[1], &rotnorm[1], TerrainPlatforms(CurTerr)[situ->info].curmtx);
+                         }
+-                        ScaleTerrain[scalecnt].info[0] = ter->info[0];
+-                        ScaleTerrain[scalecnt].info[1] = ter->info[1];
+-                        ScaleTerrain[scalecnt].info[2] = ter->info[2];
+-                        ScaleTerrain[scalecnt].info[3] = ter->info[3];
+-                        ScaleTerrain[scalecnt].pnts[0].x = rotpnts[0].x;
+-                        ScaleTerrain[scalecnt].pnts[0].z = rotpnts[0].z;
+-                        ScaleTerrain[scalecnt].pnts[0].y =
+-                            (rotpnts[0].y + situ->Location.y) * TerI->inyscale - situ->Location.y;
+-                        ScaleTerrain[scalecnt].pnts[1].x = rotpnts[1].x;
+-                        ScaleTerrain[scalecnt].pnts[1].z = rotpnts[1].z;
+-                        ScaleTerrain[scalecnt].pnts[1].y =
+-                            (rotpnts[1].y + situ->Location.y) * TerI->inyscale - situ->Location.y;
+-                        ScaleTerrain[scalecnt].pnts[2].x = rotpnts[2].x;
+-                        ScaleTerrain[scalecnt].pnts[2].z = rotpnts[2].z;
+-                        ScaleTerrain[scalecnt].pnts[2].y =
+-                            (rotpnts[2].y + situ->Location.y) * TerI->inyscale - situ->Location.y;
+-                        if (ter->norm[1].y < 65535.0f) {
+-                            ScaleTerrain[scalecnt].pnts[3].x = rotpnts[3].x;
+-                            ScaleTerrain[scalecnt].pnts[3].z = rotpnts[3].z;
+-                            ScaleTerrain[scalecnt].pnts[3].y =
+-                                (rotpnts[3].y + situ->Location.y) * TerI->inyscale - situ->Location.y;
+-                            mag = 1.0f / NuFsqrt(rotnorm[1].x * rotnorm[1].x +
+-                                                rotnorm[1].y * rotnorm[1].y * TerI->yscalesq +
+-                                                rotnorm[1].z * rotnorm[1].z);
+-                            ScaleTerrain[scalecnt].norm[1].x = rotnorm[1].x * mag;
+-                            ScaleTerrain[scalecnt].norm[1].y = rotnorm[1].y * TerI->yscale * mag;
+-                            ScaleTerrain[scalecnt].norm[1].z = rotnorm[1].z * mag;
+-                        } else {
+-                            ScaleTerrain[scalecnt].norm[1].y = 65536.0f;
++                        tertype *scaled = (scalecnt < 512 ? ScaleTerrain + scalecnt : nw_terpc_scale_item(ScaleTerrain, scalecnt));
++                        if (scaled) {
++                            scaled->info[0] = ter->info[0];
++                            scaled->info[1] = ter->info[1];
++                            scaled->info[2] = ter->info[2];
++                            scaled->info[3] = ter->info[3];
++                            scaled->pnts[0].x = rotpnts[0].x;
++                            scaled->pnts[0].z = rotpnts[0].z;
++                            scaled->pnts[0].y =
++                                (rotpnts[0].y + situ->Location.y) * TerI->inyscale - situ->Location.y;
++                            scaled->pnts[1].x = rotpnts[1].x;
++                            scaled->pnts[1].z = rotpnts[1].z;
++                            scaled->pnts[1].y =
++                                (rotpnts[1].y + situ->Location.y) * TerI->inyscale - situ->Location.y;
++                            scaled->pnts[2].x = rotpnts[2].x;
++                            scaled->pnts[2].z = rotpnts[2].z;
++                            scaled->pnts[2].y =
++                                (rotpnts[2].y + situ->Location.y) * TerI->inyscale - situ->Location.y;
++                            if (ter->norm[1].y < 65535.0f) {
++                                scaled->pnts[3].x = rotpnts[3].x;
++                                scaled->pnts[3].z = rotpnts[3].z;
++                                scaled->pnts[3].y =
++                                    (rotpnts[3].y + situ->Location.y) * TerI->inyscale - situ->Location.y;
++                                mag = 1.0f / NuFsqrt(rotnorm[1].x * rotnorm[1].x +
++                                                    rotnorm[1].y * rotnorm[1].y * TerI->yscalesq +
++                                                    rotnorm[1].z * rotnorm[1].z);
++                                scaled->norm[1].x = rotnorm[1].x * mag;
++                                scaled->norm[1].y = rotnorm[1].y * TerI->yscale * mag;
++                                scaled->norm[1].z = rotnorm[1].z * mag;
++                            } else {
++                                scaled->norm[1].y = 65536.0f;
++                            }
++                            mag = 1.0f / NuFsqrt(rotnorm[0].x * rotnorm[0].x +
++                                                rotnorm[0].y * rotnorm[0].y * TerI->yscalesq +
++                                                rotnorm[0].z * rotnorm[0].z);
++                            scaled->norm[0].x = rotnorm[0].x * mag;
++                            scaled->norm[0].y = rotnorm[0].y * TerI->yscale * mag;
++                            scaled->norm[0].z = rotnorm[0].z * mag;
++                            *hitdata++ = scaled;
++                            if (++hitcnt == 32767) {
++                                lastwrite[0] = hitcnt;
++                                lastwrite[1] = msituid;
++                                lastwrite = (short *)hitdata++;
++                                hitcnt = 0;
++                            }
++                            scalecnt++;
+                         }
+-                        hitcnt++;
+-                        mag = 1.0f / NuFsqrt(rotnorm[0].x * rotnorm[0].x +
+-                                            rotnorm[0].y * rotnorm[0].y * TerI->yscalesq +
+-                                            rotnorm[0].z * rotnorm[0].z);
+-                        ScaleTerrain[scalecnt].norm[0].x = rotnorm[0].x * mag;
+-                        ScaleTerrain[scalecnt].norm[0].y = rotnorm[0].y * TerI->yscale * mag;
+-                        ScaleTerrain[scalecnt].norm[0].z = rotnorm[0].z * mag;
+-                        *hitdata++ = &ScaleTerrain[scalecnt++];
+                     }
+                 }
+                 group = (TerrainGroupType *)ter;
+@@ -5927,7 +6046,7 @@
+             if ((tmaxx >= group->bounds[0]) && (tminx < group->bounds[1])) {
+                 if ((tmaxz >= group->bounds[2]) && (tminz < group->bounds[3])) {
+                     tertype *records = ter;
+-                    NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, tminy, tminz,
++                    NwTerScan candidates = c < 32 ? (NwTerScan){0, c > 0 ? (u32)c : 0} : nw_terpc_record_scan(records, c, tminx, tminy, tminz,
+                                                                  tmaxx, tmaxy, tmaxz);
+                     for (u32 candidate = 0; candidate < candidates.count; candidate++) {
+                         ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+@@ -5935,50 +6054,64 @@
+                             (tminz < ter->maxz) && (tmaxy >= ter->miny) && (tminy < ter->maxy)) {
+                             platinrange = 1;
+                             if (((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
+-                                (hitdata < maxdata || nw_terpc_scan_slot(0, 0))) {
++                                (hitdata < maxdata || nw_terpc_motion_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata, &TerI->PlatScanStart))) {
+                                 if (TerI->yscale == 1.0f) {
+                                     *hitdata++ = ter;
+-                                    hitcnt++;
++                                    if (++hitcnt == 32767) {
++                                        lastwrite[0] = hitcnt;
++                                        lastwrite[1] = msituid;
++                                        lastwrite = (short *)hitdata++;
++                                        hitcnt = 0;
++                                    }
+                                 } else {
+-                                    ScaleTerrain[scalecnt].info[0] = ter->info[0];
+-                                    ScaleTerrain[scalecnt].info[1] = ter->info[1];
+-                                    ScaleTerrain[scalecnt].info[2] = ter->info[2];
+-                                    ScaleTerrain[scalecnt].info[3] = ter->info[3];
+-                                    ScaleTerrain[scalecnt].pnts[0].x = ter->pnts[0].x;
+-                                    ScaleTerrain[scalecnt].pnts[0].z = ter->pnts[0].z;
+-                                    ScaleTerrain[scalecnt].pnts[0].y =
+-                                        (ter->pnts[0].y + situ->Location.y) * TerI->inyscale - situ->Location.y;
+-                                    ScaleTerrain[scalecnt].pnts[1].x = ter->pnts[1].x;
+-                                    ScaleTerrain[scalecnt].pnts[1].z = ter->pnts[1].z;
+-                                    ScaleTerrain[scalecnt].pnts[1].y =
+-                                        (ter->pnts[1].y + situ->Location.y) * TerI->inyscale - situ->Location.y;
+-                                    ScaleTerrain[scalecnt].pnts[2].x = ter->pnts[2].x;
+-                                    ScaleTerrain[scalecnt].pnts[2].z = ter->pnts[2].z;
+-                                    ScaleTerrain[scalecnt].pnts[2].y =
+-                                        (ter->pnts[2].y + situ->Location.y) * TerI->inyscale - situ->Location.y;
+-                                    if (ter->norm[1].y < 65535.0f) {
+-                                        ScaleTerrain[scalecnt].pnts[3].x = ter->pnts[3].x;
+-                                        ScaleTerrain[scalecnt].pnts[3].z = ter->pnts[3].z;
+-                                        ScaleTerrain[scalecnt].pnts[3].y =
+-                                            (ter->pnts[3].y + situ->Location.y) * TerI->inyscale -
+-                                            situ->Location.y;
+-                                        mag = 1.0f / NuFsqrt(ter->norm[1].x * ter->norm[1].x +
+-                                                            ter->norm[1].y * ter->norm[1].y * TerI->yscalesq +
+-                                                            ter->norm[1].z * ter->norm[1].z);
+-                                        ScaleTerrain[scalecnt].norm[1].x = ter->norm[1].x * mag;
+-                                        ScaleTerrain[scalecnt].norm[1].y = ter->norm[1].y * TerI->yscale * mag;
+-                                        ScaleTerrain[scalecnt].norm[1].z = ter->norm[1].z * mag;
+-                                    } else {
+-                                        ScaleTerrain[scalecnt].norm[1].y = 65536.0f;
++                                    tertype *scaled = (scalecnt < 512 ? ScaleTerrain + scalecnt : nw_terpc_scale_item(ScaleTerrain, scalecnt));
++                                    if (scaled) {
++                                        scaled->info[0] = ter->info[0];
++                                        scaled->info[1] = ter->info[1];
++                                        scaled->info[2] = ter->info[2];
++                                        scaled->info[3] = ter->info[3];
++                                        scaled->pnts[0].x = ter->pnts[0].x;
++                                        scaled->pnts[0].z = ter->pnts[0].z;
++                                        scaled->pnts[0].y =
++                                            (ter->pnts[0].y + situ->Location.y) * TerI->inyscale - situ->Location.y;
++                                        scaled->pnts[1].x = ter->pnts[1].x;
++                                        scaled->pnts[1].z = ter->pnts[1].z;
++                                        scaled->pnts[1].y =
++                                            (ter->pnts[1].y + situ->Location.y) * TerI->inyscale - situ->Location.y;
++                                        scaled->pnts[2].x = ter->pnts[2].x;
++                                        scaled->pnts[2].z = ter->pnts[2].z;
++                                        scaled->pnts[2].y =
++                                            (ter->pnts[2].y + situ->Location.y) * TerI->inyscale - situ->Location.y;
++                                        if (ter->norm[1].y < 65535.0f) {
++                                            scaled->pnts[3].x = ter->pnts[3].x;
++                                            scaled->pnts[3].z = ter->pnts[3].z;
++                                            scaled->pnts[3].y =
++                                                (ter->pnts[3].y + situ->Location.y) * TerI->inyscale -
++                                                situ->Location.y;
++                                            mag = 1.0f / NuFsqrt(ter->norm[1].x * ter->norm[1].x +
++                                                                ter->norm[1].y * ter->norm[1].y * TerI->yscalesq +
++                                                                ter->norm[1].z * ter->norm[1].z);
++                                            scaled->norm[1].x = ter->norm[1].x * mag;
++                                            scaled->norm[1].y = ter->norm[1].y * TerI->yscale * mag;
++                                            scaled->norm[1].z = ter->norm[1].z * mag;
++                                        } else {
++                                            scaled->norm[1].y = 65536.0f;
++                                        }
++                                        mag = 1.0f / NuFsqrt(ter->norm[0].x * ter->norm[0].x +
++                                                            ter->norm[0].y * ter->norm[0].y * TerI->yscalesq +
++                                                            ter->norm[0].z * ter->norm[0].z);
++                                        scaled->norm[0].x = ter->norm[0].x * mag;
++                                        scaled->norm[0].y = ter->norm[0].y * TerI->yscale * mag;
++                                        scaled->norm[0].z = ter->norm[0].z * mag;
++                                        *hitdata++ = scaled;
++                                        if (++hitcnt == 32767) {
++                                            lastwrite[0] = hitcnt;
++                                            lastwrite[1] = msituid;
++                                            lastwrite = (short *)hitdata++;
++                                            hitcnt = 0;
++                                        }
++                                        scalecnt++;
+                                     }
+-                                    hitcnt++;
+-                                    mag = 1.0f / NuFsqrt(ter->norm[0].x * ter->norm[0].x +
+-                                                        ter->norm[0].y * ter->norm[0].y * TerI->yscalesq +
+-                                                        ter->norm[0].z * ter->norm[0].z);
+-                                    ScaleTerrain[scalecnt].norm[0].x = ter->norm[0].x * mag;
+-                                    ScaleTerrain[scalecnt].norm[0].y = ter->norm[0].y * TerI->yscale * mag;
+-                                    ScaleTerrain[scalecnt].norm[0].z = ter->norm[0].z * mag;
+-                                    *hitdata++ = &ScaleTerrain[scalecnt++];
+                                 }
+                             }
+                         }
+@@ -6000,6 +6133,7 @@
+     }
+     lastwrite[0] = 0;
+     lastwrite[1] = 0;
++    TerI->listdata = nw_terpc_hit_list(TerI->hitdata, 0);
+ }
+ 
+ 
+@@ -6013,7 +6147,7 @@
+     TerrPolyObj = -1;
+     TerrPoly = 0;
+     TerI = (TerTempInfoType *)NuScratchAlloc32(sizeof(TerTempInfoType));
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     TerI->inyscalesq = TerI->inyscale = TerI->yscalesq = TerI->yscale = 1.0f;
+     TerI->size = size;
+     TerI->sizediv = NW_EE_DIV(1.0f, TerI->size);
+@@ -6027,7 +6161,7 @@
+     TerI->scanmode = 1;
+     TerI->timeadj = timeadj;
+     TerI->impactadj = 0.0f;
+-    ScanTerrainPlatform(CurTerr->platdata[platid].terrno, 0);
++    ScanTerrainPlatform(TerrainPlatforms(CurTerr)[platid].terrno, 0);
+     DerotateMovementVector();
+     HitTerrain();
+     if (TerI->hittype != 0) {
+@@ -6073,12 +6207,12 @@
+     struct nuvec4_s norm[2];
+ 
+     curscltemp = 0;
+-    TerI->shadowdata = 0;
++    TerI->listdata = 0;
+     ScaleTerrain = ScaleTerrainT1;
+     TerI->hitcnt = 0;
+-    LastWrite = (short*)TerI->hitdata;
+-    HitData = TerI->hitdata + 1;
+-    MaxData = HitData + 0x1fc;
++    TerI->PlatScanStart = 0;
++    LastWrite = (short *)nw_terpc_hit_list(TerI->hitdata, &MaxData);
++    HitData = (tertype **)LastWrite + 1;
+     HitCnt = 0;
+     platinrange = 0;
+     TerI->plathit = -1;
+@@ -6127,14 +6261,16 @@
+         break;
+     }
+ 
+-    for (a = 0; a < CurTerr->terrgroupcnt; a++) {
++    NwTerScan cells = nw_terpc_cell_scan(CurTerr, minx, minz, maxx, maxz);
++    for (u32 cell = 0; cell < cells.count; cell++) {
++        a = cells.indices ? cells.indices[cell] : cell;
+         if (
+             (maxx >= CurTerr->terrgroup[a].bounds[0])
+             && (maxz >= CurTerr->terrgroup[a].bounds[1])
+             && (minx <= CurTerr->terrgroup[a].bounds[2])
+             && (minz <= CurTerr->terrgroup[a].bounds[3])
+         ) {
+-            ttemp = CurTerr->terrlist + CurTerr->terrgroup[a].start;
++            ttemp = TerrainPieceList(CurTerr) + CurTerr->terrgroup[a].start;
+             short *pieces = ttemp;
+             NwTerScan piece_hits = nw_terpc_piece_scan(CurTerr, pieces, CurTerr->terrgroup[a].count,
+                                                          minx, miny, minz,
+@@ -6172,7 +6308,7 @@
+                                     && (tminz < *(float*)&modp[8])
+                                 ) {
+                                     tertype *records = ter;
+-                                    NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, tminy, tminz,
++                                    NwTerScan candidates = c < 32 ? (NwTerScan){0, c > 0 ? (u32)c : 0} : nw_terpc_record_scan(records, c, tminx, tminy, tminz,
+                                                                                  tmaxx, tmaxy, tmaxz);
+                                     for (u32 candidate = 0; candidate < candidates.count; candidate++) {
+                                         ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+@@ -6184,56 +6320,69 @@
+                                             && (tmaxy >= ter->miny)
+                                             && (tminy < ter->maxy)
+                                             && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))
+-                                            && (HitData < MaxData || nw_terpc_scan_slot(0, 0))
++                                            && (HitData < MaxData || nw_terpc_motion_room(TerI->hitdata, &HitData, &LastWrite, &MaxData, &TerI->PlatScanStart))
+                                         ) {
+                                             if (TerI->yscale == 1.0f) {
+                                                 *HitData = ter;
+                                                 HitData++;
+-                                                HitCnt++;
++                                                if (++HitCnt == 32767) {
++                                                    LastWrite[0] = HitCnt;
++                                                    LastWrite[1] = *ttemp;
++                                                    LastWrite = (short *)HitData++;
++                                                    HitCnt = 0;
++                                                }
+                                             }
+                                             else {
+-                                                ScaleTerrain[curscltemp].info[0] = ter->info[0];
+-                                                ScaleTerrain[curscltemp].info[1] = ter->info[1];
+-                                                ScaleTerrain[curscltemp].info[2] = ter->info[2];
+-                                                ScaleTerrain[curscltemp].info[3] = ter->info[3];
+-                                                ScaleTerrain[curscltemp].pnts[0].x = ter->pnts[0].x;
+-                                                ScaleTerrain[curscltemp].pnts[0].z = ter->pnts[0].z;
+-                                                ScaleTerrain[curscltemp].pnts[0].y =
+-                                                 (ter->pnts[0].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                                                ScaleTerrain[curscltemp].pnts[1].x = ter->pnts[1].x;
+-                                                ScaleTerrain[curscltemp].pnts[1].z = ter->pnts[1].z;
+-                                                ScaleTerrain[curscltemp].pnts[1].y =
+-                                                 (ter->pnts[1].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                                                ScaleTerrain[curscltemp].pnts[2].x = ter->pnts[2].x;
+-                                                ScaleTerrain[curscltemp].pnts[2].z = ter->pnts[2].z;
+-                                                ScaleTerrain[curscltemp].pnts[2].y =
+-                                                 (ter->pnts[2].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                                                if (65535.0f > ter->norm[1].y) {
+-                                                    ScaleTerrain[curscltemp].pnts[3].x = ter->pnts[3].x;
+-                                                    ScaleTerrain[curscltemp].pnts[3].z = ter->pnts[3].z;
+-                                                    ScaleTerrain[curscltemp].pnts[3].y =
+-                                                       (ter->pnts[3].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                                                    tn =  1.0f / NuFsqrt(ter->norm[1].x * ter->norm[1].x +
+-                                                                   ter->norm[1].y * ter->norm[1].y * TerI->yscalesq +
+-                                                                   ter->norm[1].z * ter->norm[1].z);
+-                                                    ScaleTerrain[curscltemp].norm[1].x = ter->norm[1].x * tn;
+-                                                    ScaleTerrain[curscltemp].norm[1].y = ter->norm[1].y * TerI->yscale * tn;
+-                                                    ScaleTerrain[curscltemp].norm[1].z = ter->norm[1].z * tn;
++                                                tertype *scaled = (curscltemp < 512 ? ScaleTerrain + curscltemp : nw_terpc_scale_item(ScaleTerrain, curscltemp));
++                                                if (scaled) {
++                                                    scaled->info[0] = ter->info[0];
++                                                    scaled->info[1] = ter->info[1];
++                                                    scaled->info[2] = ter->info[2];
++                                                    scaled->info[3] = ter->info[3];
++                                                    scaled->pnts[0].x = ter->pnts[0].x;
++                                                    scaled->pnts[0].z = ter->pnts[0].z;
++                                                    scaled->pnts[0].y =
++                                                     (ter->pnts[0].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                                                    scaled->pnts[1].x = ter->pnts[1].x;
++                                                    scaled->pnts[1].z = ter->pnts[1].z;
++                                                    scaled->pnts[1].y =
++                                                     (ter->pnts[1].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                                                    scaled->pnts[2].x = ter->pnts[2].x;
++                                                    scaled->pnts[2].z = ter->pnts[2].z;
++                                                    scaled->pnts[2].y =
++                                                     (ter->pnts[2].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                                                    if (65535.0f > ter->norm[1].y) {
++                                                        scaled->pnts[3].x = ter->pnts[3].x;
++                                                        scaled->pnts[3].z = ter->pnts[3].z;
++                                                        scaled->pnts[3].y =
++                                                           (ter->pnts[3].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                                                        tn =  1.0f / NuFsqrt(ter->norm[1].x * ter->norm[1].x +
++                                                                       ter->norm[1].y * ter->norm[1].y * TerI->yscalesq +
++                                                                       ter->norm[1].z * ter->norm[1].z);
++                                                        scaled->norm[1].x = ter->norm[1].x * tn;
++                                                        scaled->norm[1].y = ter->norm[1].y * TerI->yscale * tn;
++                                                        scaled->norm[1].z = ter->norm[1].z * tn;
++                                                    }
++                                                    else {
++                                                        scaled->norm[1].y = 65536.0f;
++                                                    }
++                                                    tn = 1.0f / NuFsqrt(ter->norm[0].x * ter->norm[0].x +
++                                                                 ter->norm[0].y * ter->norm[0].y * TerI->yscalesq +
++                                                                 ter->norm[0].z * ter->norm[0].z);
++
++                                                    scaled->norm[0].x = ter->norm[0].x * tn;
++                                                    scaled->norm[0].y = ter->norm[0].y * TerI->yscale * tn;
++                                                    scaled->norm[0].z = ter->norm[0].z * tn;
++                                                    *HitData = scaled;
++                                                    HitData++;
++                                                    if (++HitCnt == 32767) {
++                                                        LastWrite[0] = HitCnt;
++                                                        LastWrite[1] = *ttemp;
++                                                        LastWrite = (short *)HitData++;
++                                                        HitCnt = 0;
++                                                    }
++                                                    curscltemp++;
+                                                 }
+-                                                else {
+-                                                    ScaleTerrain[curscltemp].norm[1].y = 65536.0f;
+-                                                }
+-                                                tn = 1.0f / NuFsqrt(ter->norm[0].x * ter->norm[0].x +
+-                                                             ter->norm[0].y * ter->norm[0].y * TerI->yscalesq +
+-                                                             ter->norm[0].z * ter->norm[0].z);
+-
+-                                                ScaleTerrain[curscltemp].norm[0].x = ter->norm[0].x * tn;
+-                                                ScaleTerrain[curscltemp].norm[0].y = ter->norm[0].y * TerI->yscale * tn;
+-                                                ScaleTerrain[curscltemp].norm[0].z = ter->norm[0].z * tn;
+-                                                *HitData = ScaleTerrain + curscltemp;
+-                                                HitData++;
+-                                                HitCnt++;
+-                                                curscltemp++;
+                                             }
+                                         }
+                                     }
+@@ -6260,7 +6409,7 @@
+ 
+     if (curPickInst != 0) {
+         for (a = 0; a < curPickInst; a++) {
+-            mbuf2 = &CurTerr->terr[a+2048];
++            mbuf2 = &CurTerr->terr[a + TerrainPieceCapacity(CurTerr)];
+ 
+             tmaxx = maxx - mbuf2->Location.x;
+             tmaxy = maxy - mbuf2->Location.y;
+@@ -6292,7 +6441,7 @@
+                             && (tminz < *(float*)&modp[8])
+                         ) {
+                             tertype *records = ter;
+-                            NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, tminy, tminz,
++                            NwTerScan candidates = c < 32 ? (NwTerScan){0, c > 0 ? (u32)c : 0} : nw_terpc_record_scan(records, c, tminx, tminy, tminz,
+                                                                          tmaxx, tmaxy, tmaxz);
+                             for (u32 candidate = 0; candidate < candidates.count; candidate++) {
+                                 ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+@@ -6304,52 +6453,65 @@
+                                     && (tmaxy >= ter->miny)
+                                     && (tminy < ter->maxy)
+                                     && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))
+-                                    && (HitData < MaxData || nw_terpc_scan_slot(0, 0))
++                                    && (HitData < MaxData || nw_terpc_motion_room(TerI->hitdata, &HitData, &LastWrite, &MaxData, &TerI->PlatScanStart))
+                                 ) {
+                                     if (TerI->yscale == 1.0f) {
+                                         *HitData = ter;
+                                         HitData++;
+-                                        HitCnt++;
++                                        if (++HitCnt == 32767) {
++                                            LastWrite[0] = HitCnt;
++                                            LastWrite[1] = a + TerrainPieceCapacity(CurTerr);
++                                            LastWrite = (short *)HitData++;
++                                            HitCnt = 0;
++                                        }
+                                     }
+                                     else {
+-                                        ScaleTerrain[curscltemp].info[0] = ter->info[0];
+-                                        ScaleTerrain[curscltemp].info[1] = ter->info[1];
+-                                        ScaleTerrain[curscltemp].info[2] = ter->info[2];
+-                                        ScaleTerrain[curscltemp].info[3] = ter->info[3];
+-                                        ScaleTerrain[curscltemp].pnts[0].x = ter->pnts[0].x;
+-                                        ScaleTerrain[curscltemp].pnts[0].z = ter->pnts[0].z;
+-                                        ScaleTerrain[curscltemp].pnts[0].y =
+-                                         (ter->pnts[0].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                                        ScaleTerrain[curscltemp].pnts[1].x = ter->pnts[1].x;
+-                                        ScaleTerrain[curscltemp].pnts[1].z = ter->pnts[1].z;
+-                                        ScaleTerrain[curscltemp].pnts[1].y =
+-                                         (ter->pnts[1].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                                        ScaleTerrain[curscltemp].pnts[2].x = ter->pnts[2].x;
+-                                        ScaleTerrain[curscltemp].pnts[2].z = ter->pnts[2].z;
+-                                        ScaleTerrain[curscltemp].pnts[2].y =
+-                                         (ter->pnts[2].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                                        if (65535.0f > ter->norm[1].y) {
+-                                            ScaleTerrain[curscltemp].pnts[3].x = ter->pnts[3].x;
+-                                            ScaleTerrain[curscltemp].pnts[3].z = ter->pnts[3].z;
+-                                            ScaleTerrain[curscltemp].pnts[3].y =
+-                                               (ter->pnts[3].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                                            tn =  1.0f / NuFsqrt(TERRAIN_SCAN_SQR(ter->norm[1].x) + TERRAIN_SCAN_SQR(ter->norm[1].y) * TerI->yscalesq + TERRAIN_SCAN_SQR(ter->norm[1].z));
+-                                            ScaleTerrain[curscltemp].norm[1].x = ter->norm[1].x * tn;
+-                                            ScaleTerrain[curscltemp].norm[1].y = ter->norm[1].y * TerI->yscale * tn;
+-                                            ScaleTerrain[curscltemp].norm[1].z = ter->norm[1].z * tn;
++                                        tertype *scaled = (curscltemp < 512 ? ScaleTerrain + curscltemp : nw_terpc_scale_item(ScaleTerrain, curscltemp));
++                                        if (scaled) {
++                                            scaled->info[0] = ter->info[0];
++                                            scaled->info[1] = ter->info[1];
++                                            scaled->info[2] = ter->info[2];
++                                            scaled->info[3] = ter->info[3];
++                                            scaled->pnts[0].x = ter->pnts[0].x;
++                                            scaled->pnts[0].z = ter->pnts[0].z;
++                                            scaled->pnts[0].y =
++                                             (ter->pnts[0].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                                            scaled->pnts[1].x = ter->pnts[1].x;
++                                            scaled->pnts[1].z = ter->pnts[1].z;
++                                            scaled->pnts[1].y =
++                                             (ter->pnts[1].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                                            scaled->pnts[2].x = ter->pnts[2].x;
++                                            scaled->pnts[2].z = ter->pnts[2].z;
++                                            scaled->pnts[2].y =
++                                             (ter->pnts[2].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                                            if (65535.0f > ter->norm[1].y) {
++                                                scaled->pnts[3].x = ter->pnts[3].x;
++                                                scaled->pnts[3].z = ter->pnts[3].z;
++                                                scaled->pnts[3].y =
++                                                   (ter->pnts[3].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                                                tn =  1.0f / NuFsqrt(TERRAIN_SCAN_SQR(ter->norm[1].x) + TERRAIN_SCAN_SQR(ter->norm[1].y) * TerI->yscalesq + TERRAIN_SCAN_SQR(ter->norm[1].z));
++                                                scaled->norm[1].x = ter->norm[1].x * tn;
++                                                scaled->norm[1].y = ter->norm[1].y * TerI->yscale * tn;
++                                                scaled->norm[1].z = ter->norm[1].z * tn;
++                                            }
++                                            else {
++                                                scaled->norm[1].y = 65536.0f;
++                                            }
++                                            tn = 1.0f / NuFsqrt(TERRAIN_SCAN_SQR(ter->norm[0].x) + TERRAIN_SCAN_SQR(ter->norm[0].y) * TerI->yscalesq + TERRAIN_SCAN_SQR(ter->norm[0].z));
++
++                                            scaled->norm[0].x = ter->norm[0].x * tn;
++                                            scaled->norm[0].y = ter->norm[0].y * TerI->yscale * tn;
++                                            scaled->norm[0].z = ter->norm[0].z * tn;
++                                            *HitData = scaled;
++                                            HitData++;
++                                            if (++HitCnt == 32767) {
++                                                LastWrite[0] = HitCnt;
++                                                LastWrite[1] = a + TerrainPieceCapacity(CurTerr);
++                                                LastWrite = (short *)HitData++;
++                                                HitCnt = 0;
++                                            }
++                                            curscltemp++;
+                                         }
+-                                        else {
+-                                            ScaleTerrain[curscltemp].norm[1].y = 65536.0f;
+-                                        }
+-                                        tn = 1.0f / NuFsqrt(TERRAIN_SCAN_SQR(ter->norm[0].x) + TERRAIN_SCAN_SQR(ter->norm[0].y) * TerI->yscalesq + TERRAIN_SCAN_SQR(ter->norm[0].z));
+-
+-                                        ScaleTerrain[curscltemp].norm[0].x = ter->norm[0].x * tn;
+-                                        ScaleTerrain[curscltemp].norm[0].y = ter->norm[0].y * TerI->yscale * tn;
+-                                        ScaleTerrain[curscltemp].norm[0].z = ter->norm[0].z * tn;
+-                                        *HitData = ScaleTerrain + curscltemp;
+-                                        HitData++;
+-                                        HitCnt++;
+-                                        curscltemp++;
+                                     }
+                                 }
+                             }
+@@ -6367,7 +6529,7 @@
+ 
+                 if (HitCnt != 0) {
+                     LastWrite[0] = HitCnt;
+-                    LastWrite[1] = a + 0x800;
++                    LastWrite[1] = a + TerrainPieceCapacity(CurTerr);
+                     LastWrite = (short*)HitData;
+                     HitData++;
+                     HitCnt = 0;
+@@ -6385,39 +6547,39 @@
+     minz -= 0.05f;
+     maxz += 0.05f;
+     if (platscan != 0) {
+-        ttemp = CurTerr->terrlist + CurTerr->terrgroup[a].start;
++        ttemp = TerrainPieceList(CurTerr) + CurTerr->terrgroup[a].start;
+         for (b = 0; b < CurTerr->terrgroup[a].count; b++, ttemp++) {
+             mbuf2 = CurTerr->terr + *ttemp;
+-            if (CurTerr->platdata[mbuf2->info].curmtx != 0) {
+-                if (CurTerr->platdata[mbuf2->info].curmtx->_30 > CurTerr->platdata[mbuf2->info].oldmtx._30) {
++            if (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx != 0) {
++                if (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_30 > TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._30) {
+                     tminx = minx - mbuf2->Location.x;
+-                    tmaxx = (maxx + (CurTerr->platdata[mbuf2->info].curmtx->_30 -
+-                    CurTerr->platdata[mbuf2->info].oldmtx._30) * 1.5f) - mbuf2->Location.x;
++                    tmaxx = (maxx + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_30 -
++                    TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._30) * 1.5f) - mbuf2->Location.x;
+                 }
+                 else {
+                     tmaxx = maxx - mbuf2->Location.x;
+-                    tminx = (minx + (CurTerr->platdata[mbuf2->info].curmtx->_30 -
+-                    CurTerr->platdata[mbuf2->info].oldmtx._30) * 1.5f) - mbuf2->Location.x;
+-                }
+-                if (CurTerr->platdata[mbuf2->info].curmtx->_31 > CurTerr->platdata[mbuf2->info].oldmtx._31) {
++                    tminx = (minx + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_30 -
++                    TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._30) * 1.5f) - mbuf2->Location.x;
++                }
++                if (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_31 > TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._31) {
+                     tminy = miny - mbuf2->Location.y;
+-                    tmaxy = (maxy + (CurTerr->platdata[mbuf2->info].curmtx->_31 -
+-                    CurTerr->platdata[mbuf2->info].oldmtx._31) * 1.5f) - mbuf2->Location.y;
++                    tmaxy = (maxy + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_31 -
++                    TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._31) * 1.5f) - mbuf2->Location.y;
+                 }
+                 else {
+                     tmaxy = maxy - mbuf2->Location.y;
+-                    tminy = (miny + (CurTerr->platdata[mbuf2->info].curmtx->_31 -
+-                    CurTerr->platdata[mbuf2->info].oldmtx._31) * 1.5f) - mbuf2->Location.y;
+-                }
+-                if (CurTerr->platdata[mbuf2->info].curmtx->_32 > CurTerr->platdata[mbuf2->info].oldmtx._32) {
++                    tminy = (miny + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_31 -
++                    TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._31) * 1.5f) - mbuf2->Location.y;
++                }
++                if (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_32 > TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._32) {
+                     tminz = minz - mbuf2->Location.z;
+-                    tmaxz = (maxz + (CurTerr->platdata[mbuf2->info].curmtx->_32 -
+-                    CurTerr->platdata[mbuf2->info].oldmtx._32) * 1.5f) - mbuf2->Location.z;
++                    tmaxz = (maxz + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_32 -
++                    TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._32) * 1.5f) - mbuf2->Location.z;
+                 }
+                 else {
+                     tmaxz = maxz - mbuf2->Location.z;
+-                    tminz = (minz + (CurTerr->platdata[mbuf2->info].curmtx->_32 -
+-                    CurTerr->platdata[mbuf2->info].oldmtx._32) * 1.5f) - mbuf2->Location.z;
++                    tminz = (minz + (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx->_32 -
++                    TerrainPlatforms(CurTerr)[mbuf2->info].oldmtx._32) * 1.5f) - mbuf2->Location.z;
+                 }
+             }
+             else {
+@@ -6429,7 +6591,7 @@
+                 tminz = minz - mbuf2->Location.z;
+             }
+ 
+-            if ((s32)CurTerr->platdata[mbuf2->info].status.bit.rotate != 0) {
++            if ((s32)TerrainPlatforms(CurTerr)[mbuf2->info].status.bit.rotate != 0) {
+                 tn = TERRAIN_SCAN_SQR((maxx + minx) * 0.5f - mbuf2->Location.x) +
+                     TERRAIN_SCAN_SQR(((maxy + miny) * 0.5f - mbuf2->Location.y) * TerI->inyscale)  +
+                     TERRAIN_SCAN_SQR((maxz + minz) * 0.5f - mbuf2->Location.z);
+@@ -6442,7 +6604,7 @@
+                             platinrange = 1;
+                             if (
+                                 ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))
+-                                && (HitData < MaxData || nw_terpc_scan_slot(0, 0))
++                                && (HitData < MaxData || nw_terpc_motion_room(TerI->hitdata, &HitData, &LastWrite, &MaxData, &TerI->PlatScanStart))
+                             ) {
+                                 pnts[0].x = ter->pnts[0].x;
+                                 pnts[0].y = ter->pnts[0].y;
+@@ -6456,26 +6618,26 @@
+                                 pnts[2].y = ter->pnts[2].y;
+                                 pnts[2].z = ter->pnts[2].z;
+                                 pnts[2].w = 0.0f;
+-                                NuVec4MtxTransformVU0(&pnts[0], &pnts[0], CurTerr->platdata[mbuf2->info].curmtx);
+-                                NuVec4MtxTransformVU0(&pnts[1], &pnts[1], CurTerr->platdata[mbuf2->info].curmtx);
+-                                NuVec4MtxTransformVU0(&pnts[2], &pnts[2], CurTerr->platdata[mbuf2->info].curmtx);
++                                NuVec4MtxTransformVU0(&pnts[0], &pnts[0], TerrainPlatforms(CurTerr)[mbuf2->info].curmtx);
++                                NuVec4MtxTransformVU0(&pnts[1], &pnts[1], TerrainPlatforms(CurTerr)[mbuf2->info].curmtx);
++                                NuVec4MtxTransformVU0(&pnts[2], &pnts[2], TerrainPlatforms(CurTerr)[mbuf2->info].curmtx);
+                                 norm[0].x = ter->norm[0].x;
+                                 norm[0].y = ter->norm[0].y;
+                                 norm[0].z = ter->norm[0].z;
+                                 norm[0].w = 0.0f;
+-                                NuVec4MtxTransformVU0(&norm[0], &norm[0], CurTerr->platdata[mbuf2->info].curmtx);
++                                NuVec4MtxTransformVU0(&norm[0], &norm[0], TerrainPlatforms(CurTerr)[mbuf2->info].curmtx);
+ 
+                                 if (65535.0f > ter->norm[1].y) {
+                                     pnts[3].x = ter->pnts[3].x;
+                                     pnts[3].y = ter->pnts[3].y;
+                                     pnts[3].z = ter->pnts[3].z;
+                                     pnts[3].w = 0.0f;
+-                                    NuVec4MtxTransformVU0(&pnts[3], &pnts[3], CurTerr->platdata[mbuf2->info].curmtx);
++                                    NuVec4MtxTransformVU0(&pnts[3], &pnts[3], TerrainPlatforms(CurTerr)[mbuf2->info].curmtx);
+                                     norm[1].x = ter->norm[1].x;
+                                     norm[1].y = ter->norm[1].y;
+                                     norm[1].z = ter->norm[1].z;
+                                     norm[1].w = 0.0f;
+-                                    NuVec4MtxTransformVU0(&norm[1], &norm[1], CurTerr->platdata[mbuf2->info].curmtx);
++                                    NuVec4MtxTransformVU0(&norm[1], &norm[1], TerrainPlatforms(CurTerr)[mbuf2->info].curmtx);
+                                 }
+                                 else {
+                                     pnts[3] = pnts[2];
+@@ -6510,45 +6672,53 @@
+                                         || (pnts[3].z < tmaxz)
+                                     )
+                                 ) {
+-                                    ScaleTerrain[curscltemp].info[0] = ter->info[0];
+-                                    ScaleTerrain[curscltemp].info[1] = ter->info[1];
+-                                    ScaleTerrain[curscltemp].info[2] = ter->info[2];
+-                                    ScaleTerrain[curscltemp].info[3] = ter->info[3];
+-                                    ScaleTerrain[curscltemp].pnts[0].x = pnts[0].x;
+-                                    ScaleTerrain[curscltemp].pnts[0].z = pnts[0].z;
+-                                    ScaleTerrain[curscltemp].pnts[0].y =
+-                                     (pnts[0].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                                    ScaleTerrain[curscltemp].pnts[1].x = pnts[1].x;
+-                                    ScaleTerrain[curscltemp].pnts[1].z = pnts[1].z;
+-                                    ScaleTerrain[curscltemp].pnts[1].y =
+-                                     (pnts[1].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                                    ScaleTerrain[curscltemp].pnts[2].x = pnts[2].x;
+-                                    ScaleTerrain[curscltemp].pnts[2].z = pnts[2].z;
+-                                    ScaleTerrain[curscltemp].pnts[2].y =
+-                                     (pnts[2].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                                    if (65535.0f > ter->norm[1].y) {
+-                                        ScaleTerrain[curscltemp].pnts[3].x = pnts[3].x;
+-                                        ScaleTerrain[curscltemp].pnts[3].z = pnts[3].z;
+-                                        ScaleTerrain[curscltemp].pnts[3].y =
+-                                           (pnts[3].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                                        tn =  1.0f / NuFsqrt(TERRAIN_SCAN_SQR(norm[1].x) + TERRAIN_SCAN_SQR(norm[1].y) * TerI->yscalesq + TERRAIN_SCAN_SQR(norm[1].z));
+-                                        ScaleTerrain[curscltemp].norm[1].x = norm[1].x * tn;
+-                                        ScaleTerrain[curscltemp].norm[1].y = norm[1].y * TerI->yscale * tn;
+-                                        ScaleTerrain[curscltemp].norm[1].z = norm[1].z * tn;
++                                    tertype *scaled = (curscltemp < 512 ? ScaleTerrain + curscltemp : nw_terpc_scale_item(ScaleTerrain, curscltemp));
++                                    if (scaled) {
++                                        scaled->info[0] = ter->info[0];
++                                        scaled->info[1] = ter->info[1];
++                                        scaled->info[2] = ter->info[2];
++                                        scaled->info[3] = ter->info[3];
++                                        scaled->pnts[0].x = pnts[0].x;
++                                        scaled->pnts[0].z = pnts[0].z;
++                                        scaled->pnts[0].y =
++                                         (pnts[0].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                                        scaled->pnts[1].x = pnts[1].x;
++                                        scaled->pnts[1].z = pnts[1].z;
++                                        scaled->pnts[1].y =
++                                         (pnts[1].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                                        scaled->pnts[2].x = pnts[2].x;
++                                        scaled->pnts[2].z = pnts[2].z;
++                                        scaled->pnts[2].y =
++                                         (pnts[2].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                                        if (65535.0f > ter->norm[1].y) {
++                                            scaled->pnts[3].x = pnts[3].x;
++                                            scaled->pnts[3].z = pnts[3].z;
++                                            scaled->pnts[3].y =
++                                               (pnts[3].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                                            tn =  1.0f / NuFsqrt(TERRAIN_SCAN_SQR(norm[1].x) + TERRAIN_SCAN_SQR(norm[1].y) * TerI->yscalesq + TERRAIN_SCAN_SQR(norm[1].z));
++                                            scaled->norm[1].x = norm[1].x * tn;
++                                            scaled->norm[1].y = norm[1].y * TerI->yscale * tn;
++                                            scaled->norm[1].z = norm[1].z * tn;
++                                        }
++                                        else {
++                                            scaled->norm[1].y = 65536.0f;
++                                        }
++
++                                        tn =  1.0f / NuFsqrt(TERRAIN_SCAN_SQR(norm[0].x) + TERRAIN_SCAN_SQR(norm[0].y) * TerI->yscalesq + TERRAIN_SCAN_SQR(norm[0].z));
++
++                                        scaled->norm[0].x = norm[0].x * tn;
++                                        scaled->norm[0].y = norm[0].y * TerI->yscale * tn;
++                                        scaled->norm[0].z = norm[0].z * tn;
++                                        *HitData = scaled;
++                                        HitData++;
++                                        if (++HitCnt == 32767) {
++                                            LastWrite[0] = HitCnt;
++                                            LastWrite[1] = *ttemp;
++                                            LastWrite = (short *)HitData++;
++                                            HitCnt = 0;
++                                        }
++                                        curscltemp++;
+                                     }
+-                                    else {
+-                                        ScaleTerrain[curscltemp].norm[1].y = 65536.0f;
+-                                    }
+-
+-                                    tn =  1.0f / NuFsqrt(TERRAIN_SCAN_SQR(norm[0].x) + TERRAIN_SCAN_SQR(norm[0].y) * TerI->yscalesq + TERRAIN_SCAN_SQR(norm[0].z));
+-
+-                                    ScaleTerrain[curscltemp].norm[0].x = norm[0].x * tn;
+-                                    ScaleTerrain[curscltemp].norm[0].y = norm[0].y * TerI->yscale * tn;
+-                                    ScaleTerrain[curscltemp].norm[0].z = norm[0].z * tn;
+-                                    *HitData = ScaleTerrain + curscltemp;
+-                                    HitData++;
+-                                    HitCnt++;
+-                                    curscltemp++;
+                                 }
+                             }
+                             ter++;
+@@ -6587,7 +6757,7 @@
+                             && (tminz < *(float*)&modp[8])
+                         ) {
+                             tertype *records = ter;
+-                            NwTerScan candidates = nw_terpc_record_scan(records, c, tminx, tminy, tminz,
++                            NwTerScan candidates = c < 32 ? (NwTerScan){0, c > 0 ? (u32)c : 0} : nw_terpc_record_scan(records, c, tminx, tminy, tminz,
+                                                                          tmaxx, tmaxy, tmaxz);
+                             for (u32 candidate = 0; candidate < candidates.count; candidate++) {
+                                 ter = records + (candidates.indices ? candidates.indices[candidate] : candidate);
+@@ -6599,52 +6769,65 @@
+                                     && (tmaxy >= ter->miny)
+                                     && (tminy < ter->maxy)
+                                     && (platinrange = 1, ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))
+-                                    && (HitData < MaxData || nw_terpc_scan_slot(0, 0)))
++                                    && (HitData < MaxData || nw_terpc_motion_room(TerI->hitdata, &HitData, &LastWrite, &MaxData, &TerI->PlatScanStart)))
+                                 ) {
+                                     if (TerI->yscale == 1.0f) {
+                                         *HitData = ter;
+                                         HitData++;
+-                                        HitCnt++;
++                                        if (++HitCnt == 32767) {
++                                            LastWrite[0] = HitCnt;
++                                            LastWrite[1] = *ttemp;
++                                            LastWrite = (short *)HitData++;
++                                            HitCnt = 0;
++                                        }
+                                     }
+                                     else {
+-                                        ScaleTerrain[curscltemp].info[0] = ter->info[0];
+-                                        ScaleTerrain[curscltemp].info[1] = ter->info[1];
+-                                        ScaleTerrain[curscltemp].info[2] = ter->info[2];
+-                                        ScaleTerrain[curscltemp].info[3] = ter->info[3];
+-                                        ScaleTerrain[curscltemp].pnts[0].x = ter->pnts[0].x;
+-                                        ScaleTerrain[curscltemp].pnts[0].z = ter->pnts[0].z;
+-                                        ScaleTerrain[curscltemp].pnts[0].y =
+-                                         (ter->pnts[0].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                                        ScaleTerrain[curscltemp].pnts[1].x = ter->pnts[1].x;
+-                                        ScaleTerrain[curscltemp].pnts[1].z = ter->pnts[1].z;
+-                                        ScaleTerrain[curscltemp].pnts[1].y =
+-                                         (ter->pnts[1].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                                        ScaleTerrain[curscltemp].pnts[2].x = ter->pnts[2].x;
+-                                        ScaleTerrain[curscltemp].pnts[2].z = ter->pnts[2].z;
+-                                        ScaleTerrain[curscltemp].pnts[2].y =
+-                                         (ter->pnts[2].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                                        if (65535.0f > ter->norm[1].y) {
+-                                            ScaleTerrain[curscltemp].pnts[3].x = ter->pnts[3].x;
+-                                            ScaleTerrain[curscltemp].pnts[3].z = ter->pnts[3].z;
+-                                            ScaleTerrain[curscltemp].pnts[3].y =
+-                                               (ter->pnts[3].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
+-                                            tn =  1.0f / NuFsqrt(TERRAIN_SCAN_SQR(ter->norm[1].x) + TERRAIN_SCAN_SQR(ter->norm[1].y) * TerI->yscalesq + TERRAIN_SCAN_SQR(ter->norm[1].z));
+-                                            ScaleTerrain[curscltemp].norm[1].x = ter->norm[1].x * tn;
+-                                            ScaleTerrain[curscltemp].norm[1].y = ter->norm[1].y * TerI->yscale * tn;
+-                                            ScaleTerrain[curscltemp].norm[1].z = ter->norm[1].z * tn;
++                                        tertype *scaled = (curscltemp < 512 ? ScaleTerrain + curscltemp : nw_terpc_scale_item(ScaleTerrain, curscltemp));
++                                        if (scaled) {
++                                            scaled->info[0] = ter->info[0];
++                                            scaled->info[1] = ter->info[1];
++                                            scaled->info[2] = ter->info[2];
++                                            scaled->info[3] = ter->info[3];
++                                            scaled->pnts[0].x = ter->pnts[0].x;
++                                            scaled->pnts[0].z = ter->pnts[0].z;
++                                            scaled->pnts[0].y =
++                                             (ter->pnts[0].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                                            scaled->pnts[1].x = ter->pnts[1].x;
++                                            scaled->pnts[1].z = ter->pnts[1].z;
++                                            scaled->pnts[1].y =
++                                             (ter->pnts[1].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                                            scaled->pnts[2].x = ter->pnts[2].x;
++                                            scaled->pnts[2].z = ter->pnts[2].z;
++                                            scaled->pnts[2].y =
++                                             (ter->pnts[2].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                                            if (65535.0f > ter->norm[1].y) {
++                                                scaled->pnts[3].x = ter->pnts[3].x;
++                                                scaled->pnts[3].z = ter->pnts[3].z;
++                                                scaled->pnts[3].y =
++                                                   (ter->pnts[3].y + mbuf2->Location.y) * TerI->inyscale - mbuf2->Location.y;
++                                                tn =  1.0f / NuFsqrt(TERRAIN_SCAN_SQR(ter->norm[1].x) + TERRAIN_SCAN_SQR(ter->norm[1].y) * TerI->yscalesq + TERRAIN_SCAN_SQR(ter->norm[1].z));
++                                                scaled->norm[1].x = ter->norm[1].x * tn;
++                                                scaled->norm[1].y = ter->norm[1].y * TerI->yscale * tn;
++                                                scaled->norm[1].z = ter->norm[1].z * tn;
++                                            }
++                                            else {
++                                                scaled->norm[1].y = 65536.0f;
++                                            }
++                                            tn = 1.0f / NuFsqrt(TERRAIN_SCAN_SQR(ter->norm[0].x) + TERRAIN_SCAN_SQR(ter->norm[0].y) * TerI->yscalesq + TERRAIN_SCAN_SQR(ter->norm[0].z));
++
++                                            scaled->norm[0].x = ter->norm[0].x * tn;
++                                            scaled->norm[0].y = ter->norm[0].y * TerI->yscale * tn;
++                                            scaled->norm[0].z = ter->norm[0].z * tn;
++                                            *HitData = scaled;
++                                            HitData++;
++                                            if (++HitCnt == 32767) {
++                                                LastWrite[0] = HitCnt;
++                                                LastWrite[1] = *ttemp;
++                                                LastWrite = (short *)HitData++;
++                                                HitCnt = 0;
++                                            }
++                                            curscltemp++;
+                                         }
+-                                        else {
+-                                            ScaleTerrain[curscltemp].norm[1].y = 65536.0f;
+-                                        }
+-                                        tn = 1.0f / NuFsqrt(TERRAIN_SCAN_SQR(ter->norm[0].x) + TERRAIN_SCAN_SQR(ter->norm[0].y) * TerI->yscalesq + TERRAIN_SCAN_SQR(ter->norm[0].z));
+-
+-                                        ScaleTerrain[curscltemp].norm[0].x = ter->norm[0].x * tn;
+-                                        ScaleTerrain[curscltemp].norm[0].y = ter->norm[0].y * TerI->yscale * tn;
+-                                        ScaleTerrain[curscltemp].norm[0].z = ter->norm[0].z * tn;
+-                                        *HitData = ScaleTerrain + curscltemp;
+-                                        HitData++;
+-                                        HitCnt++;
+-                                        curscltemp++;
+                                     }
+                                 }
+                             }
+@@ -6719,6 +6902,7 @@
+             }
+         }
+     }
++    TerI->listdata = nw_terpc_hit_list(TerI->hitdata, 0);
+ }
+ 
+ #undef TERRAIN_SCAN_SQR

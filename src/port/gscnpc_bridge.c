@@ -50,14 +50,14 @@ static Entry registry[REGISTRY_MAX];
 
 NwGspMode nw_gsp_mode(void)
 {
-    const char *setting = SDL_getenv("NUWORLD_GSP");
-    if (setting && !SDL_strcmp(setting, "on")) {
-        return NW_GSP_ON;
+    const char *setting = SDL_getenv("NUWORLD_SCENEPC");
+    if (setting && !SDL_strcmp(setting, "off")) {
+        return NW_GSP_OFF;
     }
     if (setting && !SDL_strcmp(setting, "check")) {
         return NW_GSP_CHECK;
     }
-    return NW_GSP_OFF;
+    return NW_GSP_ON;
 }
 
 /* --- Reading ------------------------------------------------------------------------------------------------------ */
@@ -423,7 +423,7 @@ void nw_gsp_register(struct nugscn_s *scene, NUGSCNPC_s *pc, NwGpuScenePC *gpu)
 {
     for (uint32_t k = 0; k < REGISTRY_MAX; k++) {
         if (!registry[k].pc) {
-            registry[k] = (Entry){ scene, pc, gpu, instance_nodes(scene, pc), NULL, { { 0 } } };
+            registry[k] = (Entry){ scene, pc, gpu, instance_nodes(scene, pc), NULL, { .serial = 0 } };
             if (pc->has_volume) {
                 /* The probes live with the PC scene; the lighting copies them when the serial is new to it. */
                 static uint32_t serial;

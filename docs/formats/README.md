@@ -19,6 +19,7 @@ the game's original files.
 | **ATS V2** (`.ats` starting with `ats 2`) | ATS V1 scripts | material effects: texture frames, UV motion, named values over time | [ats2.md](ats2.md) |
 | `NAME_PC.LGT` (text, `lgt 1` or `lgt 2`) | `.LGT` | a level's lights for characters and objects | [lgt.md](lgt.md) |
 | **`NAME_PC.TER`** (signature `TERP`) + `surfaces.txt` | `.TER` | a level's collision: triangles with named surfaces, moving platforms, walls | [ter.md](ter.md) |
+| `NAME_PC.PTL` / `NAME_PC.CPT` (text, `PTL 22`) + `PTLNAMES_PC.TXT` | `.PTL`, `.CPT`, the game's table of effect names | a level's or a cutscene's particle effects | [ptl.md](ptl.md) |
 
 Read this page first: ANP and CSP share one container, one curve model and one
 text syntax, described here once. `NAME_PC.TER` has a container of its own

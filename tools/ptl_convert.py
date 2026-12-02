@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert retail particle files (.PTL, .CPT) to NuWorld's PTL 16 text (docs/ptl-spec.md).
+"""Convert retail particle files (.PTL, .CPT) to NuWorld's PTL 22 text, mode retail (docs/formats/ptl.md).
 
 python tools/ptl_convert.py DISC OUT        writes NAME_PC.PTL / NAME_PC.CPT under OUT, mirroring DISC
 python tools/ptl_convert.py DISC OUT --check  also reads every written file back and compares it with the disc
@@ -712,7 +712,7 @@ def write_emitter(lines, index, e):
 
 def convert(data, placed):
     version, types, emitters = read_disc(data, placed)
-    lines = ["PTL 16", "mode retail", ""]
+    lines = ["PTL 22", "mode retail", ""]
     report, seen, kept = [], set(), []
     for t in types:
         if t["id"] in seen:
@@ -731,7 +731,7 @@ def convert(data, placed):
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Reading PTL 16 back (a minimal NuCorePC reader) and rebuilding the game's fields
+# Reading PTL 22 back (a minimal NuCorePC reader) and rebuilding the game's fields
 
 def tokens(line):
     out, word, quoted, i = [], "", False, 0
@@ -765,8 +765,8 @@ def tokens(line):
 def parse_blocks(text):
     lines = [(n + 1, tokens(l)) for n, l in enumerate(text.splitlines())]
     lines = [(n, w) for n, w in lines if w]
-    if not lines or lines[0][1] != ["PTL", "16"]:
-        raise ValueError("first line must be 'PTL 16'")
+    if not lines or lines[0][1] != ["PTL", "22"]:
+        raise ValueError("first line must be 'PTL 22'")
     pos = 1
 
     def block():
@@ -792,7 +792,7 @@ def fl(word):
 
 
 def rebuild(text):
-    """The game's fields from PTL 16 text, as the loader fills them (spec section 8)."""
+    """The game's fields from PTL 22 text, as the loader fills them (spec section 8)."""
     types, emitters = [], []
     for n, w, body in parse_blocks(text):
         if w[0] == "mode":

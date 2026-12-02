@@ -1,4 +1,4 @@
-/* PTL 16 (docs/ptl-spec.md): the PC text of particle effects, NAME_PC.PTL and NAME_PC.CPT. Pure C: the reader gives
+/* PTL 22 (docs/formats/ptl.md): the PC text of particle effects, NAME_PC.PTL and NAME_PC.CPT. Pure C: the reader gives
    the file's model, retail.c the values the game's particle tables take in mode retail. Nothing of the decomp here. */
 #ifndef NUWORLD_PTLPC_H
 #define NUWORLD_PTLPC_H
@@ -8,6 +8,8 @@
 
 #include "port/nucorepc/nucorepc.h"
 
+/* The one version, PTL 22: mode retail the disc's effects on the game's runtime, mode pc NuWorld's own. */
+#define NW_PTLPC_VERSION 22
 enum { NW_PTLPC_MODE_RETAIL, NW_PTLPC_MODE_PC };
 enum { NW_PTLPC_WORLD, NW_PTLPC_LOCAL };
 enum { NW_PTLPC_FLIP_FIRST, NW_PTLPC_FLIP_RANDOM };
@@ -16,12 +18,12 @@ enum { NW_PTLPC_ADD, NW_PTLPC_ALPHA, NW_PTLPC_SUBTRACT, NW_PTLPC_OPAQUE };
 enum { NW_PTLPC_WRITE_OFF, NW_PTLPC_WRITE_ON, NW_PTLPC_WRITE_CUTOUT };
 enum { NW_PTLPC_SOUND_START, NW_PTLPC_SOUND_STOP, NW_PTLPC_SOUND_PARTICLE, NW_PTLPC_SOUND_REPEAT };
 /* The curves of an effect: the five envelopes the game samples 64 times, the radius of the collision spheres, and
-   (PTL 19, mode pc) the second colour each particle picks a point towards. */
+   (mode pc) the second colour each particle picks a point towards. */
 enum { NW_PTLPC_COLOUR, NW_PTLPC_ALPHA_CURVE, NW_PTLPC_WIDTH, NW_PTLPC_HEIGHT, NW_PTLPC_ANGLE, NW_PTLPC_SPHERE,
        NW_PTLPC_COLOUR_VAR, NW_PTLPC_CURVES };
 #define NW_PTLPC_ENVELOPES 5
 
-/* The reference camera's scales (docs/ptl-spec.md, paragraph 3), the same doubles as tools/ptl_convert.py. */
+/* The reference camera's scales (docs/formats/ptl.md), the same doubles as tools/ptl_convert.py. */
 #define NW_PTLPC_K_X 0x1.e7c59e18dd2fcp+11 /* 1536 cot(0.375): GS units per game unit, horizontal */
 #define NW_PTLPC_K_Y 0x1.452e6965e8ca8p+12 /* 2048 cot(0.375): vertical */
 
@@ -35,6 +37,7 @@ enum {
     NW_PTLPC_W_FILTER, NW_PTLPC_W_WOBBLE_X, NW_PTLPC_W_WOBBLE_Y, NW_PTLPC_W_SPHERES, NW_PTLPC_W_SPACE,
     NW_PTLPC_W_FLIPBOOK, NW_PTLPC_W_FLIPBOOK_RATE, NW_PTLPC_W_FLIPBOOK_START, NW_PTLPC_W_LIFE_VAR,
     NW_PTLPC_W_SIZE_VAR, NW_PTLPC_W_ROTATION_START, NW_PTLPC_W_SPIN, NW_PTLPC_W_ORDER, NW_PTLPC_W_SOFT,
+    NW_PTLPC_W_LIT, NW_PTLPC_W_TRAIL, NW_PTLPC_W_REPEAT, NW_PTLPC_W_ON_DEATH,
     NW_PTLPC_W_CURVE /* + the curve's index */
 };
 
@@ -49,7 +52,7 @@ typedef struct NwPtlPCCurve {
     int32_t values; /* per key: 3 for colour, 1 otherwise */
     int32_t line;
     bool given;
-    bool smooth; /* PTL 19, mode pc: the monotone cubic through the keys (NwPtlPCPchip), not straight lines */
+    bool smooth; /* mode pc: the monotone cubic through the keys (NwPtlPCPchip), not straight lines */
 } NwPtlPCCurve;
 
 typedef struct NwPtlPCSound {
@@ -70,7 +73,7 @@ typedef struct NwPtlPCEffect {
     double start[6], velocity[6], speed[2], tilt_spread[2], turn_spread[2];
     double tilt, turn, tilt_step, turn_step;
     float radius, axes[3], push, gravity;
-    int32_t texture;          /* 0 the particle page; 1 the image texture_path names (PTL 18, mode pc) */
+    int32_t texture;          /* 0 the particle page; 1 the image texture_path names (mode pc) */
     const char *texture_path; /* a PNG, its path from the file's own folder */
     float rect[4];
     int32_t blend, depth_test, depth_write, filter;
@@ -78,21 +81,31 @@ typedef struct NwPtlPCEffect {
     double wobble_amp[2];
     NwPtlPCCurve curves[NW_PTLPC_CURVES];
     int32_t spheres;
-    int32_t space; /* PTL 17, mode pc: NW_PTLPC_WORLD (the default) or NW_PTLPC_LOCAL */
-    /* PTL 18, mode pc: the rect a grid of cols x rows cells, frames of them shown in reading order; at rate frames a
+    int32_t space; /* mode pc: NW_PTLPC_WORLD (the default) or NW_PTLPC_LOCAL */
+    /* mode pc: the rect a grid of cols x rows cells, frames of them shown in reading order; at rate frames a
        second, looping, or (rate 0) once over the particle's life; from the first or from a random one. */
     int32_t flipbook[3]; /* cols, rows, frames */
     float flipbook_rate;
     int32_t flipbook_start;
-    /* PTL 19, mode pc: each particle's own life (a factor of life), size (a factor of width and height), first angle
+    /* mode pc: each particle's own life (a factor of life), size (a factor of width and height), first angle
        and turning speed (radians, radians a second; both: either way round), each picked between the two values. */
     float life_var[2], size_var[2];
     double rotation_start[2], spin[2];
     bool spin_both;
-    /* PTL 20, mode pc: the drawing order (lower first; below 0 before the game's own particles; the same order far
+    /* mode pc: the drawing order (lower first; below 0 before the game's own particles; the same order far
        before near), and the depth over which a sprite fades out into the geometry behind it (0 none). */
     int32_t order;
     float soft;
+    /* mode pc: how much the level's lights light the particles, 0 to 1 (0 unlit, the default). */
+    float lit;
+    /* mode pc. trail: copies of each particle that follow it, each later by trail_time seconds, fading;
+       repeat: the box (x y z, game units) the particles repeat in round the camera, as rain or snow, 0 none;
+       on_death: the effect that bursts where a particle ends its life, on_death_count particles of it. */
+    int32_t trail_count;
+    float trail_time;
+    float repeat[3];
+    const char *on_death;
+    int32_t on_death_count;
     NwPtlPCSound *sounds;
     uint32_t sound_count;
 } NwPtlPCEffect;
@@ -119,7 +132,32 @@ typedef struct NwPtlPCFile {
 bool NwPtlPCRead(NwPtlPCFile *file, const char *text, size_t size, const char *where, NUCOREPCERROR_s *error);
 void NwPtlPCFree(NwPtlPCFile *file);
 
-/* Mode retail (docs/ptl-spec.md, paragraph 8): the values of the game's debinfo_s and edpp_ptls entries. */
+/* STUFF\PTLNAMES_PC.TXT (names.c), the effect each of the game's own places that start one by name starts,
+   and in which levels. */
+#define NW_PTLPC_GAME_NAMES 170 /* the game's places (its GDeb table) */
+
+/* mode pc: the shortest on phase of a cycle (s) and the most births a second, so a step's work has a bound */
+#define NW_PTLPC_MIN_ON 0.001f
+#define NW_PTLPC_MAX_RATE 100000.0f
+typedef struct NwPtlPCName {
+    const char *slot;       /* the places of this name, or NULL: the one at index */
+    int32_t index;          /* -1 with a name */
+    const char *effect;     /* NULL: off */
+    bool levels_given, all; /* levels: all of them, or the level_count named */
+    const char **levels;
+    uint32_t level_count;
+    int32_t line;
+} NwPtlPCName;
+typedef struct NwPtlPCNames {
+    NUCOREPCARENA_s *arena;
+    int32_t version;
+    NwPtlPCName *names;
+    uint32_t count;
+} NwPtlPCNames;
+bool NwPtlPCNamesRead(NwPtlPCNames *out, const char *text, size_t size, const char *where, NUCOREPCERROR_s *error);
+void NwPtlPCNamesFree(NwPtlPCNames *names);
+
+/* Mode retail (docs/formats/ptl.md): the values of the game's debinfo_s and edpp_ptls entries. */
 typedef struct NwPtlPCRetailKey {
     float t, v[3];
 } NwPtlPCRetailKey;
@@ -139,7 +177,7 @@ typedef struct NwPtlPCRetailType {
     int32_t sounds[4][3];
     const NwPtlPCRetailKey *envelope[NW_PTLPC_ENVELOPES]; /* game units, sampled by the game at the 64 ages */
     uint32_t envelope_count[NW_PTLPC_ENVELOPES];
-    bool envelope_smooth[NW_PTLPC_ENVELOPES]; /* mode pc (PTL 19): sampled by NwPtlPCPchip; never in mode retail */
+    bool envelope_smooth[NW_PTLPC_ENVELOPES]; /* mode pc: sampled by NwPtlPCPchip; never in mode retail */
 } NwPtlPCRetailType;
 
 typedef struct NwPtlPCRetailEmitter {
@@ -155,15 +193,15 @@ typedef struct NwPtlPCRetailEmitter {
 } NwPtlPCRetailEmitter;
 
 /* The file's values in the game's units, allocated in its arena: rounded once, to the nearest float, after scaling
-   in double precision (docs/ptl-spec.md, paragraph 9, "Valori esatti"). */
+   in double precision (docs/formats/ptl.md). */
 bool NwPtlPCRetail(const NwPtlPCFile *file, NwPtlPCRetailType **types, NwPtlPCRetailEmitter **emitters,
                    NUCOREPCERROR_s *error);
 
-/* The value of a curve at age t (docs/ptl-spec.md, paragraph 4): the index of the key whose value it is, or -1 when
+/* The value of a curve at age t (docs/formats/ptl.md): the index of the key whose value it is, or -1 when
    it lies between keys *a and *a + 1. Shared by every reader so that the rule is written once. */
 int32_t NwPtlPCCurveFind(const NwPtlPCRetailKey *keys, uint32_t count, float t, uint32_t *a);
 
-/* PTL 19's smooth curves: the monotone piecewise cubic (pchip, Fritsch-Carlson tangents) between keys 1 and 2 at x,
+/* Smooth curves: the monotone piecewise cubic (pchip, Fritsch-Carlson tangents) between keys 1 and 2 at x,
    keys 0 and 3 its neighbours (a NAN time where there is none). It never goes beyond its keys' values; with two keys
    it is the straight line. */
 double NwPtlPCPchip(const double t[4], const double v[4], double x);
@@ -175,8 +213,8 @@ double NwPtlPCCurveAt(const NwPtlPCCurve *c, int v, float t);
    samples, computed from the file's curves with the PC's own arithmetic (round to nearest, the C library's sin and
    cos), never with the game's. corner: the sprite's three corners as the game's particle program places them, in
    GS units, x already widened by 640/256 (v0 x y, v1 x y, v2 x y); colour: r g b a, 1 the game's 0x80; rules: x 1
-   for an effect in mode retail, whose colour and alpha the PC path rounds as the game's renderer does (docs/ptl-spec.md,
-   paragraph 8), 0 otherwise. */
+   for an effect in mode retail, whose colour and alpha the PC path rounds as the game's renderer does (docs/formats/ptl.md),
+   0 otherwise. */
 #define NW_PTLPC_AGES 64
 typedef struct NwPtlPCLook {
     float corner[NW_PTLPC_AGES][6];
@@ -185,19 +223,35 @@ typedef struct NwPtlPCLook {
     float flip[4]; /* mode pc's flipbook: cols, rows, frames (0 none), frames a second (0 once over the life) */
     float own[4];  /* x the id of the effect's own image (src/gfx/pcptl.c, 0 the material's), y 1 nearest, z 1 a random
                       first frame */
-    /* PTL 19, mode pc. vary: size factor from, to; first angle from, to; spin from, to (radians, a second); 1 either
+    /* mode pc. vary: size factor from, to; first angle from, to; spin from, to (radians, a second); 1 either
        way round; colour: 0 a step an age, 1 blended between ages, 2 blended and each particle towards colour2.
        wobble: the corners' wobble (x amplitude, already widened; x cycles; y amplitude; y cycles), which the shader
        keeps out of a particle's own turn and size. */
     float vary[8];
     float wobble[4];
     float colour2[NW_PTLPC_AGES][4];
-    float soft[4]; /* PTL 20: x the depth a sprite fades over into the geometry behind it, 0 none */
+    float soft[4]; /* x the depth a sprite fades over into the geometry behind it, 0 none */
+    /* mode pc: the level's lights on the particles (the bridge's, each frame, for each lit emitter). lit: x how
+       much of the light (0 unlit), y the points given, z 1 linear light (the level's tone on), w the exposure as a
+       factor. frame: the particles' space to the world's, rows x, y, z, then the position. ambient, dir and col: the
+       ambient, the sun and two zones (dir towards the light); point: position and 1/radius, colour and falloff (0
+       smooth, 1 linear); cone: a spot's scaled aim and cos outer, 0 0 0 -1 a point light (gfx/pclit.h). */
+    float lit[4];
+    float lit_frame[4][4];
+    float lit_ambient[4];
+    float lit_dir[3][4];
+    float lit_col[3][4];
+    float lit_point[8][2][4];
+    float lit_cone[8][4];
+    /* mode pc: trail x the copies, y the seconds between two; repeat xyz the box round the camera the particles
+       repeat in, w 1 on. */
+    float trail[4];
+    float repeat[4];
 } NwPtlPCLook;
 
 void NwPtlPCBakeLook(const NwPtlPCRetailType *type, int32_t mode, NwPtlPCLook *out);
 
-/* Mode pc (PTL 17, docs/ptl-spec.md): NuWorld's own particle runtime, for effects that are not the game's. Seconds,
+/* Mode pc (docs/formats/ptl.md): NuWorld's own particle runtime, for effects that are not the game's. Seconds,
    no frame clock; particles born at their exact time within a step (the emitter moved to where it was then); pools
    that grow; one random sequence an emitter, never the game's. The game's API reaches it through the bridge
    (src/port/ptlpcbridge.c), which hands it the emitter's position and matrices as the game sets them. */
@@ -234,6 +288,14 @@ typedef struct NwPtlPCRun {
     uint32_t count, cap;      /* alive particles first, oldest first */
 } NwPtlPCRun;
 
+/* a particle of an effect with on_death ended its life at pos, in the world, at time when; the run's tag. */
+typedef struct NwPtlPCDeath {
+    const NwPtlPCEffect *fx;
+    int32_t tag;
+    float pos[3];
+    double when;
+} NwPtlPCDeath;
+
 typedef struct NwPtlPCSim {
     NwPtlPCRun *runs;
     uint32_t nruns, cap;
@@ -242,6 +304,10 @@ typedef struct NwPtlPCSim {
     float (*distance)(void *user, const float pos[3]); /* from the camera, for emit_range */
     void (*sound)(void *user, const float pos[3], int32_t id);
     void *user;
+    /* the deaths of the last step, for the caller to start their on_death effects (after the step, as a new
+       run may move the runs); the next step starts the list again. */
+    NwPtlPCDeath *deaths;
+    uint32_t ndeaths, deathcap;
 } NwPtlPCSim;
 
 void NwPtlPCSimReset(NwPtlPCSim *sim);                 /* frees every emitter and particle */
@@ -251,8 +317,10 @@ void NwPtlPCSimFree(NwPtlPCSim *sim, NwPtlPCRun *run); /* its particles go with 
    they live in the world. */
 void NwPtlPCSimBurst(NwPtlPCSim *sim, NwPtlPCRun *run, const float pos[3], const float emit[9], const float orient[9],
                      int32_t count);
-/* The emitter's cycle as the common clock sets it, offset seconds late: it waits for its next cycle (docs/ptl-spec.md,
-   emitter "delay"). An effect without cycle or with a random part starts at once. */
+/* the seconds a particle of fx is kept after its life, for its trail's last copy. */
+double NwPtlPCTrailTail(const NwPtlPCEffect *fx);
+/* The emitter's cycle as the common clock sets it, offset seconds late: it waits for its next cycle (docs/formats/ptl.md,
+   the emitter's delay). An effect without cycle or with a random part starts at once. */
 void NwPtlPCSimOffset(const NwPtlPCSim *sim, NwPtlPCRun *run, double offset);
 /* A 3x3 frame of row vectors: a rotation of tilt radians about Z, then of turn about Y (the game's rotz, roty). */
 void NwPtlPCSimAim(float m[9], double tilt, double turn);

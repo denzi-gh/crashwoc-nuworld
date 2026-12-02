@@ -2,8 +2,10 @@
    moves it, p0 + v0 t + g t^2; its sprite's corners and colour come from the effect's look at its age (64 steps over
    its life, the corners blended from one step to the next), placed on the screen as the game's particle program
    places them: the corners added before the divide, so a sprite keeps its size whatever the camera's zoom. An effect
-   in mode pc may show a flipbook (PTL 18): its rectangle a grid of cells, one cell a sprite at a time; and (PTL 19)
-   give each particle its own size, angle, spin and colour, the colour blended between ages. */
+   in mode pc may show a flipbook: its rectangle a grid of cells, one cell a sprite at a time; and
+   give each particle its own size, angle, spin and colour, the colour blended between ages; and take the
+   level's lights at each particle's place; and leave a trail of copies of itself, each later than the one
+   before and fainter, and repeat in a box round the camera. */
 layout(location = 0) in vec4 a_pos; /* position, birth time */
 layout(location = 1) in vec4 a_tex; /* velocity, ages a second (64 / life) */
 out vec2 v_uv;
@@ -17,19 +19,25 @@ uniform vec4 u_corner[96]; /* 64 ages: v0 x y, v1 x y, v2 x y */
 uniform vec4 u_colour[64]; /* 64 ages: r g b a, 1 = the game's 0x80 */
 uniform vec4 u_flip;       /* cols, rows, frames (0 no flipbook), frames a second (0 once over the life) */
 uniform vec4 u_rules;      /* z 1: a random first frame; w 1: coordinates on 16 bits (an effect's own image) */
-uniform vec4 u_vary[2];    /* PTL 19: size factor from, to; first angle from, to | spin from, to; 1 either way; colour:
+uniform vec4 u_vary[2];    /* size factor from, to; first angle from, to | spin from, to; 1 either way; colour:
                               0 a step an age, 1 blended, 2 blended and towards u_colour2 */
 uniform vec4 u_wobble;     /* the corners' wobble: x amplitude (widened), x cycles, y amplitude, y cycles */
 uniform vec4 u_colour2[64];
+uniform vec4 u_lit;        /* x how much of the light (0 unlit), y the points, z 1 linear light, w exposure */
+uniform samplerBuffer u_lit_lights; /* frame 0-3, ambient 4, sun and zones 5-7 and 8-10, points 11-26, cones 27-34 */
+uniform vec4 u_trail;      /* x the copies following each particle, y the seconds between two */
+uniform vec4 u_repeat;     /* xyz the box round the camera the particles repeat in, w 1 on */
 
 const float TAU = 6.28318530717958647692;
 
-/* A particle's own number from its birth and its place, one stream a use (salt): the same particle, the same values,
-   every frame. */
+/* A particle's own number from its birth, its place and its velocity (a burst's particles share the first two), one
+   stream a use (salt): the same particle, the same values, every frame. Mode pc's only. */
 uint particle_hash(uint salt)
 {
     uvec4 b = floatBitsToUint(a_pos);
-    uint h = b.w ^ (b.x * 0x9E3779B9u) ^ (b.y * 0x85EBCA6Bu) ^ (b.z * 0xC2B2AE35u) ^ (salt * 0x27D4EB2Du);
+    uvec3 v = floatBitsToUint(a_tex.xyz);
+    uint h = b.w ^ (b.x * 0x9E3779B9u) ^ (b.y * 0x85EBCA6Bu) ^ (b.z * 0xC2B2AE35u) ^ (salt * 0x27D4EB2Du) ^
+             (v.x * 0x165667B1u) ^ (v.y * 0xD3A2646Cu) ^ (v.z * 0xFD7046C5u);
     h ^= h >> 16;
     h *= 0x7FEB352Du;
     h ^= h >> 15;
@@ -48,6 +56,64 @@ vec2 wobble_at(float t)
     return vec2(u_wobble.x * sin(TAU * u_wobble.y * t), u_wobble.z * sin(TAU * u_wobble.w * t));
 }
 
+/* A colour of light in the space the light adds up in: linear when the level's tone is on (pctone.glsl's
+   pc_decode), the game's units otherwise. */
+vec3 lit_in(vec3 c)
+{
+    if (u_lit.z < 0.5) {
+        return c;
+    }
+    float m = max(max(c.r, c.g), max(c.b, 1.0));
+    return pow(max(c / m, vec3(0.0)), vec3(2.2)) * m;
+}
+
+/* The eye in the particles' space, from the local x view matrix (as pclit.frag.glsl finds it). */
+vec3 lit_eye()
+{
+    vec4 r0 = vec4(u_lv[0][0], u_lv[1][0], u_lv[2][0], u_lv[3][0]);
+    vec4 r1 = vec4(u_lv[0][1], u_lv[1][1], u_lv[2][1], u_lv[3][1]);
+    vec4 r3 = vec4(u_lv[0][3], u_lv[1][3], u_lv[2][3], u_lv[3][3]);
+    vec3 c0 = cross(r1.xyz, r3.xyz), c1 = cross(r3.xyz, r0.xyz), c2 = cross(r0.xyz, r1.xyz);
+    return -(r0.w * c0 + r1.w * c1 + r3.w * c2) / dot(r0.xyz, c0);
+}
+
+vec3 lit_world(vec3 p)
+{
+    return p.x * texelFetch(u_lit_lights, 0).xyz + p.y * texelFetch(u_lit_lights, 1).xyz +
+           p.z * texelFetch(u_lit_lights, 2).xyz + texelFetch(u_lit_lights, 3).xyz;
+}
+
+/* The light at a particle's centre p (its own space), as a factor of its colour: a particle has no surface, so it
+   faces the eye and takes each light half-wrapped round it (a light behind it still gives a little, from the side),
+   ambient whole. The same lights as an object there (pclit.frag.glsl): the sun, two zones, points and spots with
+   their falloff and cone; no specular, no shadows. */
+vec3 lit_factor(vec3 p)
+{
+    vec3 w = lit_world(p);
+    vec3 n = normalize(lit_world(lit_eye()) - w + vec3(0.0, 0.0, 1e-9));
+    vec3 light = lit_in(texelFetch(u_lit_lights, 4).rgb);
+    for (int i = 0; i < 3; i++) {
+        vec3 l = normalize(texelFetch(u_lit_lights, 5 + i).xyz + vec3(0.0, 0.0, 1e-9));
+        light += lit_in(texelFetch(u_lit_lights, 8 + i).rgb) * (0.5 + 0.5 * dot(n, l));
+    }
+    for (int i = 0; i < int(u_lit.y); i++) {
+        vec4 lp = texelFetch(u_lit_lights, 11 + 2 * i), lc = texelFetch(u_lit_lights, 12 + 2 * i);
+        vec4 cone = texelFetch(u_lit_lights, 27 + i);
+        vec3 l = lp.xyz - w;
+        float d = length(l);
+        float x = clamp(d * lp.w, 0.0, 1.0);
+        float f = lc.w > 0.5 ? 1.0 - x : (1.0 - x * x) * (1.0 - x * x);
+        l /= max(d, 1e-4);
+        float k = clamp(dot(-l, cone.xyz) - cone.w, 0.0, 1.0);
+        f *= k * k * (3.0 - 2.0 * k);
+        light += lit_in(lc.rgb) * f * (0.5 + 0.5 * dot(n, l));
+    }
+    if (u_lit.z > 0.5) {
+        light = pow(max(light * u_lit.w, vec3(0.0)), vec3(1.0 / 2.2)); /* back to the display's units */
+    }
+    return mix(vec3(1.0), light, u_lit.x);
+}
+
 vec2 corner(int age, int k)
 {
     int n = age * 6 + k * 2;
@@ -58,7 +124,10 @@ void main()
 {
     const int strip[6] = int[6](0, 1, 2, 1, 2, 3);
     int c = strip[gl_VertexID];
-    float t = u_head.w - a_pos.w;
+    /* the instances of a particle are its copies, the last of its trail first so the particle is drawn last */
+    int copies = 1 + int(u_trail.x);
+    int copy = copies - 1 - gl_InstanceID % copies;
+    float t = u_head.w - a_pos.w - float(copy) * u_trail.y;
     float age = a_tex.w * t;
     if (t < 0.0 || age > 62.9) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -71,7 +140,7 @@ void main()
         offset += mix(corner(i, 1), corner(j, 1), f);
     }
     if (u_vary[1].w > 0.0 && (u_vary[0] != vec4(1.0, 1.0, 0.0, 0.0) || u_vary[1].xy != vec2(0.0))) {
-        /* PTL 19: the sprite turned and sized as this particle's own, its wobble kept out of both; in GS units with x
+        /* the sprite turned and sized as this particle's own, its wobble kept out of both; in GS units with x
            unwidened, where the angle curve turns it */
         vec2 wob = mix(wobble_at(float(i) / 64.0), wobble_at(float(j) / 64.0), f);
         vec2 o = offset - wob;
@@ -88,6 +157,11 @@ void main()
         offset = o + wob;
     }
     vec3 p = a_pos.xyz + a_tex.xyz * t + vec3(0.0, u_head.y * t * t, 0.0);
+    if (u_repeat.w > 0.0) {
+        /* the box's copy of the particle that is nearest the camera, the box centred on it */
+        vec3 e = lit_eye();
+        p = e + mod(p - e + 0.5 * u_repeat.xyz, u_repeat.xyz) - 0.5 * u_repeat.xyz;
+    }
     gl_Position = u_lv * vec4(p, 1.0);
     gl_Position.xy += offset * u_sprite.xy;
     const ivec2 uv[4] = ivec2[4](ivec2(0, 0), ivec2(1, 0), ivec2(0, 1), ivec2(1, 1));
@@ -110,11 +184,17 @@ void main()
     v_uv = tex * u_sprite.zw;
     vec4 col = u_colour[i];
     if (u_vary[1].w > 0.0) {
-        /* PTL 19: the colour at the particle's exact age, and its own point towards the second colour */
+        /* the colour at the particle's exact age, and its own point towards the second colour */
         col = mix(u_colour[i], u_colour[j], f);
         if (u_vary[1].w > 1.0) {
             col.rgb = mix(col.rgb, mix(u_colour2[i].rgb, u_colour2[j].rgb, f), particle_random(5u));
         }
+    }
+    if (u_lit.x > 0.0) {
+        col.rgb *= lit_factor(p);
+    }
+    if (copy > 0) {
+        col.a *= 1.0 - float(copy) / float(copies); /* a trail's copies fade, the last the faintest */
     }
     v_col = col;
 }

@@ -87,4 +87,12 @@ reason = "Level lights (docs/lgt-spec.md): LoadLights fills retail's table from 
 
 [[concern]]
 name = "99-ptlpc"
-reason = "PTL 16 files (docs/ptl-spec.md): NAME_PC.PTL and NAME_PC.CPT fill retail's particle tables in edppLoadEffects and edppMergeEffects, and their curves feed the 64-step table."
+reason = "PTL 22 files (docs/formats/ptl.md): NAME_PC.PTL and NAME_PC.CPT fill retail's particle tables in edppLoadEffects and edppMergeEffects, and their curves feed the 64-step table."
+
+[[concern]]
+name = "99-terpc-bvh"
+reason = "Use an ordered PC terrain record index at the retail scan entry points and count rejected candidates."
+
+[[concern]]
+name = "99-terpc-capacity"
+reason = "Grow BVH scan lists, collision scratch records and frame-local raycast handles."

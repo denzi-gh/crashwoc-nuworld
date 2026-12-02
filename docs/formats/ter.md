@@ -14,12 +14,9 @@ This page is for two kinds of reader:
   the last parts how to load it so that the game plays exactly as before, and
   where the format goes next.
 
-The specification, in Italian, is
-[docs/ter-pc-spec.md](../ter-pc-spec.md); the analysis of the old format and of
-what later engines of the same lineage did is
-[docs/ter-format.md](../ter-format.md). This page and the code say the same
-thing: `crashWoCEditor/ter_format.py` and `ter_convert.py` (Python, the
-reference), `src/port/terrainpc/` (C).
+This page is the specification. It and the code say the same thing:
+`crashWoCEditor/ter_format.py` and `ter_convert.py` (Python, the reference),
+`src/port/terrainpc/` (C). Where the work stands is in [Status](#status).
 
 ## At a glance
 
@@ -232,9 +229,30 @@ surfaces, 11 layers), an unknown word: an error with the file and line. A
 which then plays the `.TER`. Renaming a surface in the table makes the files
 using the old name unreadable until they are converted again.
 
-The names and where each comes from (the game's code) are in the
-[specification](../ter-pc-spec.md), paragraph 6. One surface and eight layers
-are marked "not confirmed": the code shows no more than their number.
+Each name comes from what the game's code does with the number: the flags of
+`TerSurface` (0x01 kills, 0x02 bounces, 0x04 reflects, 0x10 can be hung from,
+0x20 slides) and the tests on numbers in `creature.c`, `move.c`, `game_obj.c`,
+`game_deb.c` and `jeep.c`. "Not confirmed" means the code shows no more than
+the number.
+
+| Number | Surface | Evidence | | Number | Layer | Evidence |
+|---|---|---|---|---|---|---|
+| 0 | `ground` | most of every level | | 0 | `none` | |
+| 1 | `slide` | friction 0.15, slide flag | | 1 | `water` | splashes, ripples, drowning |
+| 2 | `snow` | snow puffs (`game_deb.c`) | | 2 | `layer2` | E3HUB only; not confirmed |
+| 3 | `deadly` | kill flag | | 3 | `layer3` | VOLCANO only; not confirmed |
+| 4 | `bounce` | bounce flag | | 4 | `deep_snow` | snow puffs at its own height |
+| 5 | `mirror` | reflect flag | | 5–10 | `layer5`…`layer10` | the game takes no ground normal from them; not confirmed |
+| 6 | `conveyor` | carries Crash along the slope | | | | |
+| 7 | `deadly_special` | kills with a death of its own; not confirmed | | | | |
+| 8 | `sand` | sand puffs | | | | |
+| 9 | `hang` | hang flag | | | | |
+| 10 | `ice` | the decomp's `onice`, vehicles at half speed | | | | |
+| 11 | `boost` | vehicle boost | | | | |
+| 12 | `slide_b` | same as `slide` | | | | |
+| 13 | `slide_mirror` | slides and reflects | | | | |
+| 14 | `mirror_b` | same as `mirror`, no level | | | | |
+| 15 | `unused` | no behaviour, no level | | | | |
 
 ## Loading it into the game's terrain (road A)
 
@@ -378,38 +396,130 @@ back byte-identical; an edited vertex and a moved wall come back as one changed
 piece and one changed wall. The Italian how-to is
 `crashWoCEditor/blender/LEGGIMI.md`.
 
-## Road B: a new broad phase
+## Road B · broad phase
 
-Road A keeps the old engine's structures, so it keeps their limits: 2 048
-pieces, 128 platforms, 508 records a query (the rest are ignored: the cause of
-falls through the floor in dense places), a 5 × 5 grid of piece centres, boxes
-in X and Z only (a multi-storey level scans every storey), 128 wall points a
-query. Road B removes them **without changing the narrowphase**, so the game
-still plays as before wherever the old limits did not bite.
+`NUWORLD_TERPC_BROADPHASE` selects the runtime search for both disc terrain
+and `_PC.TER`. The collision entry points, narrow phase and file format are
+shared by all three modes.
 
-1. **Measure first.** Count, in captures of every level, the queries that hit
-   the 508 cap and the time spent in `ScanTerrain*` (bench and teleport
-   method). This says where B changes behaviour and by how much it helps.
-2. **A separate system** beside road A (`NuTerrPC…` in `src/port/terrainpc`,
-   one bridge): at load, a bounding volume hierarchy of the level's records in
-   world space with 3D boxes; one small hierarchy per platform in its own
-   space (a query is moved into it by the inverse of the instance's matrix, as
-   the game already does).
-3. **The same entry points.** `NewScan…`, `NewRayCast…`, `NewShadow…`,
-   `NewTerrain…` keep their signatures; only the gathering of candidates
-   (`ScanTerrain`, `ScanTerrainHandel`, `ScanTerrainPlatform`, the wall scan)
-   is replaced. Candidates are handed to the unchanged narrowphase **in the
-   old order** (piece, group, record), so that equal-time hits resolve as
-   before.
-4. **No silent caps.** Candidate lists grow; pieces and platforms are as many
-   as the file has; walls get a hierarchy of stretches.
-5. **Modes and proof.** `NUWORLD_TERPC_BROADPHASE=retail|bvh|check`: `check`
-   runs both and compares every query's candidates, logging only where the old
-   one was cut. `ter-retail` and the captures must stay identical except at
-   the logged places.
-6. **The file.** Nothing changes. An optional block (`BVHN`, minor 1, not
-   "must be understood") may later carry a prebuilt hierarchy for slow
-   machines; a reader without it builds its own.
+| Mode | Runtime behavior |
+|---|---|
+| `retail` (default) | Walk the original candidate order and apply retail limits. |
+| `bvh` | Index cells, world-space pieces, local-space record groups and wall spans. Each tree returns candidates in input order. Small record groups use a linear walk. The existing filters, layer masks and rotating-platform path still apply. Candidate lists, handles, transformed records and wall points grow when required. |
+| `check` | Compare the ordered results of each indexed box query with a linear walk of the same boxes, then use retail gathering and limits for gameplay. Reports comparisons, mismatches and retail drops per level. |
+
+Shadows retain their XZ query, which can include surfaces above and below
+the sample. Movement scans with a Y range can prune records in all three
+dimensions. The trees are built on demand and their cache is reset when a
+level loads. Box tests are inclusive in the tree. The retail tests still
+decide which boundary contacts and layers reach the narrow phase.
+
+`NUWORLD_TERPC_STATS=1` logs calls, total microseconds, peak output, lists
+at or above the retail slot budget, calls that discarded a candidate, and the
+number of rejected records and wall segments. Both records and piece headers
+use list slots. Counts of rejects include repeated exclusions across queries.
+This command replays the six affected levels with the recorded input.
+
+```text
+python tests/level_check.py <NuWorld.exe> <data root> castle castle_c cast_bug weather ballsof space_r --terrain-stats
+```
+
+The 1,500-vblank gameplay runs used the late revision and automatic input.
+Retail `NewScan` discarded records in six of the 37 levels.
+
+| Level | Calls with a rejection | Rejected records |
+|---|---:|---:|
+| CASTLE | 80 | 145,125 |
+| CASTLE_C | 15 | 521 |
+| CAST_BUG | 53 | 13,242 |
+| WEATHER | 140 | 6,176 |
+| BALLSOF | 1 | 233 |
+| SPACE_R | 10 | 3,173 |
+
+With the first BVH implementation, the largest `NewScan` result in CASTLE
+went from 502 to 2,841 records. The same 37 replays recorded zero rejected
+candidates, and retail and BVH produced identical PNGs for 30 sampled frames
+each in JUNGLE and CASTLE.
+
+The BVH retains retail cell order for ties. Tree traversal can skip cells
+and pieces that do not overlap the query. A saved scan handle remains valid
+until the next `NewScanInit`, even when additional full or subset handles
+are created in the same interval.
+
+To load an authored `_PC.TER` above 2,048 pieces or 128 platforms, select
+`NUWORLD_TERPC=on` and `NUWORLD_TERPC_BROADPHASE=bvh`. The loader allocates
+larger tables for the level and releases them with its heap. Piece IDs and
+piece-list offsets are signed 16-bit. The runtime accepts up to 32,639 pieces
+including platforms, with a separate reservation of 128 slots for temporary
+pickups. The on-disk groups, wall point counts and scene instance IDs retain
+their validated ranges.
+
+The final BVH passed all 37 gameplay replays. In check mode, 564,924 ordered
+box queries matched their linear references. Thirty PNGs from JUNGLE and
+CASTLE matched across retail and BVH. A synthetic CASTLE overlay with 4,559
+pieces and 187 platforms loaded and ran with zero rejected candidates in the
+sample. The dense raycast test reaches the floor at candidate 700 in BVH
+mode and exercises a saved handle after six later subset allocations.
+Retail clips the same fixture at 508 records and misses the floor.
+
+The opening fade now checks whether a duration was supplied before comparing
+it with zero. The interpolation test and the floating-point-trap gameplay
+sweep passed after initializing the pose used for render pairing.
+
+On the eight-level follow-up, the six levels with earlier clipping plus
+JUNGLE and HUB, the final BVH took 36.333 ms in `ScanTerrain*` and 23.141 ms
+in `NewScan` combined across the replays. The retail totals were 33.274 ms
+and 22.069 ms respectively. CASTLE's `NewScan` took 1.351 ms with BVH and
+1.614 ms with retail. These are single runs with fresh caches.
+
+### Initial BVH timing by level
+
+Single-process runs alternated mode order between levels. The times in
+milliseconds sum calls over 1,500 vblanks after the selected level starts.
+ScanTerrain includes its handle and platform variants. NewScan is listed
+separately. BVH timings include on-demand index builds. This replay
+showed higher aggregate scan time with the BVH enabled.
+
+| Level | ScanTerrain retail | ScanTerrain BVH | NewScan retail | NewScan BVH |
+|---|---:|---:|---:|---:|
+| COLD_A | 2.190 | 2.205 | 1.511 | 3.094 |
+| VOLCANO | 5.400 | 6.620 | 6.610 | 8.491 |
+| WATER | 2.442 | 2.844 | 3.169 | 4.593 |
+| WEST_A | 1.724 | 2.016 | 0.059 | 0.393 |
+| EARTH | 4.651 | 5.724 | 0.568 | 1.649 |
+| AVALANCH | 3.141 | 3.936 | 5.207 | 7.768 |
+| CORAL | 1.880 | 1.699 | 3.632 | 4.785 |
+| SNOW | 3.966 | 5.970 | 6.733 | 12.389 |
+| JUNGLE | 4.657 | 5.446 | 6.822 | 9.824 |
+| SNOW_B | 2.944 | 4.309 | 0.469 | 2.426 |
+| CASTLE | 7.452 | 8.044 | 1.549 | 5.060 |
+| JUNGLE_A | 2.004 | 2.039 | 1.273 | 2.005 |
+| GARDEN | 3.784 | 4.286 | 0.371 | 0.521 |
+| FARM | 1.045 | 1.121 | 0.029 | 0.118 |
+| TOONARMY | 3.509 | 4.009 | 4.096 | 4.617 |
+| FIRE_R | 4.095 | 4.875 | 0.395 | 1.287 |
+| CASTLE_A | 1.663 | 1.717 | 1.828 | 3.652 |
+| CASTLE_C | 2.930 | 3.106 | 3.170 | 4.128 |
+| FIRE_FLY | 3.649 | 3.657 | 0.023 | 0.087 |
+| WESTERN | 5.272 | 5.743 | 1.382 | 2.597 |
+| DROID | 1.580 | 1.782 | 0.562 | 0.815 |
+| EARTH_B | 4.597 | 4.661 | 1.265 | 1.364 |
+| FIRE_B | 2.447 | 3.038 | 0.409 | 0.405 |
+| WATER_B | 1.205 | 1.460 | 1.785 | 2.706 |
+| WEATH_B | 0.000 | 0.000 | 0.009 | 0.030 |
+| SPACE_B | 1.451 | 2.008 | 0.230 | 0.380 |
+| SPACE_A | 0.602 | 0.585 | 0.018 | 0.041 |
+| CAST_BUG | 2.928 | 3.471 | 0.997 | 1.955 |
+| WEST_B | 2.020 | 2.309 | 0.211 | 1.159 |
+| COLD_B | 0.923 | 0.962 | 0.077 | 0.317 |
+| WEATHER | 4.868 | 5.397 | 4.796 | 7.217 |
+| BALLSOF | 2.640 | 2.759 | 1.601 | 2.182 |
+| S_BALLS | 1.585 | 1.707 | 1.946 | 3.224 |
+| SPACE_R | 2.953 | 3.292 | 1.114 | 2.263 |
+| SEASHELL | 1.312 | 1.596 | 3.936 | 10.356 |
+| AIRSHIP | 3.825 | 4.120 | 0.013 | 0.070 |
+| HUB | 1.580 | 2.268 | 0.012 | 0.030 |
+| Total | 104.914 | 120.781 | 67.877 | 113.998 |
 
 ## Road C: new features
 
@@ -446,3 +556,50 @@ a negative control), captures.
 - in the game's log: `terpc: … surface 'mud' is not in surfaces.txt; the disc's
   .ter applies`, `platform 3: the scene has no special 'lift' of its own`,
   `needs N bytes of superbuffer it does not have`
+
+## Status
+
+Checked on 2026-12-03 from a clean build of the working tree (nothing
+committed for road B yet).
+
+| Part | State |
+|---|---|
+| Format 1.0, converter, editor tools | done: `ter_tool.py verify` 40/40 levels read the same |
+| Road A in the game (`NUWORLD_TERPC=off\|on\|check`) | done: `ter-retail` 40/40 levels and 2,755 pieces identical after `terraininit` |
+| `surfaces.txt` names | done; one surface and eight layers "not confirmed" |
+| Blender glTF and the editor's collision page | done: six levels byte-identical through Blender 3.4 |
+| Road B (`NUWORLD_TERPC_BROADPHASE=retail\|bvh\|check`) | done, see below |
+| Conversion at install time | not started: deferred, to be done with all PC formats |
+| Road C | not started |
+
+Road B, re-run for this check:
+
+- Tests `terrainpc`, `terrain`, `terrain-bvh`, `terrain-retail`, `ter-retail`
+  and `vfs` pass; `ter-retail` also passes with the broad phase set to `bvh`.
+  The dense raycast fixture reaches the floor in `bvh` and is clipped at 508
+  records in `retail`, as designed.
+- The 37 gameplay replays (1,500 vblanks, recorded input, floating-point
+  traps on) all pass in `check` and in `bvh`. `check`: 564,934 ordered box
+  queries, 0 mismatches. Retail clipping: CASTLE 80 calls / 145,125 records,
+  CASTLE_C 15 / 521, CAST_BUG 53 / 13,242, WEATHER 140 / 6,176, BALLSOF 1 /
+  233, SPACE_R 10 / 3,173. `bvh`: 0 clipped calls, 0 rejected records or wall
+  segments in all 37 levels.
+- Captures with recorded input, `retail` against `bvh`, frames 150 to 750:
+  JUNGLE, CASTLE and COLD_A, 75 of 75 byte-identical.
+
+Against the plan written before road B:
+
+- Done as planned: measurement first, a separate index (`src/port/terrainpc`,
+  bridge `terrainpc_scan.c`) behind the game's own entry points, candidates in
+  the old order, growing lists, the three modes, the file unchanged.
+- Done differently: the gathering is changed in the decomp through two patch
+  concerns (`99-terpc-bvh`, `99-terpc-capacity`) rather than replaced from
+  the port; `check` proves the index against a linear walk of the same boxes,
+  and the retail-versus-index difference is read from the stats
+  (`NUWORLD_TERPC_STATS=1`).
+- Not done, optional: a prebuilt index in the file (`BVHN`).
+- Speed: the index is not faster on the original levels (it removes the
+  clipping, it does not save time); `retail` stays the default broad phase.
+
+Open decisions: whether the CRC is required in converted files; the defaults of
+`NUWORLD_TERPC` (today `off`) and `NUWORLD_TERPC_BROADPHASE` (today `retail`).

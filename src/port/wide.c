@@ -245,8 +245,8 @@ int nw_wide_anim(struct nuinstance_s *inst, int test)
     if (test || !nw_wide.pvs_all || !inst->anim) {
         return test;
     }
-    for (int i = 0; CurTerr && i < 128; i++) {
-        if (CurTerr->platdata[i].curmtx == &inst->anim->mtx) {
+    for (int i = 0; CurTerr && i < TerrainPlatformCapacity(CurTerr); i++) {
+        if (TerrainPlatforms(CurTerr)[i].curmtx == &inst->anim->mtx) {
             return test;
         }
     }

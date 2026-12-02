@@ -15,13 +15,16 @@ FP_TRAP = re.compile(r"fp trap: (invalid operation|divide by zero) at \S+ \(.*?\
 
 
 def check(exe: str, root: str, level: str, vblanks: int, script: str, aspect: str | None,
-          revision: str | None) -> tuple[bool, str]:
+          revision: str | None, terrain_stats: bool) -> tuple[bool, str]:
     pad = ["--pad-script", script] if script != "none" else []
     pad += ["--aspect", aspect] if aspect else []
     pad += ["--revision", revision] if revision else []
+    env = {"NUWORLD_FP_TRAPS": "all", **os.environ}
+    if terrain_stats:
+        env["NUWORLD_TERPC_STATS"] = "1"
     out = subprocess.run([exe, "--data-dir", root, "--stepped", "--hardware-speed", "off", "--boot-check",
                           str(vblanks), "--level", level, *pad], capture_output=True, text=True,
-                         env={"NUWORLD_FP_TRAPS": "all", **os.environ})
+                         env=env)
     traps = sorted({f"{'NaN' if kind.startswith('invalid') else '/0'}@{at}" for kind, at in FP_TRAP.findall(out.stderr)})
     lines = out.stdout.splitlines()
     hits = [m.groups() for line in lines if (m := STUB.match(line))]
@@ -33,13 +36,20 @@ def check(exe: str, root: str, level: str, vblanks: int, script: str, aspect: st
     for at, n in arrivals:
         gpu.setdefault(at, set()).add(n)
     flat = len(arrivals) == level.count(",") + 1 and all(len(n) == 1 for n in gpu.values())
-    ok = out.returncode == 0 and running and not stubs and not traps and flat
+    mismatch = re.search(r"terpc broadphase .* mismatches=[1-9]", out.stderr)
+    ok = out.returncode == 0 and running and not stubs and not traps and flat and not mismatch
     counts = " ".join(f"{at}:{n}" for at, n in arrivals)
     report = (f"{level}: {'ok' if ok else 'FAILED'} (exit {out.returncode}{'' if running else ', never ran'})"
               f"{', stubs ' + ' '.join(stubs) if stubs else ''}{', fp traps ' + ' '.join(traps) if traps else ''}"
               f"{', near ' + ' '.join(near) if near else ''}"
               f"{', scene GPU objects ' + counts if ',' in level or not flat else ''}\n")
-    return ok, report if ok else report + out.stderr[-2000:]
+    if terrain_stats:
+        for line in out.stderr.splitlines():
+            if (" app " in line and "terpc stats " in line) or "terpc broadphase " in line:
+                report += line + "\n"
+    if not ok:
+        report += out.stderr[-2000:]
+    return ok, report
 
 
 def main() -> int:
@@ -52,11 +62,12 @@ def main() -> int:
     ap.add_argument("-j", type=int, default=1)
     ap.add_argument("--aspect")
     ap.add_argument("--revision", choices=("1.03", "late"))
+    ap.add_argument("--terrain-stats", action="store_true")
     args = ap.parse_args()
     failed = 0
     with ThreadPoolExecutor(args.j) as pool:
         for ok, report in pool.map(lambda level: check(args.exe, args.root, level, args.vblanks, args.pad_script,
-                                                       args.aspect, args.revision),
+                                                       args.aspect, args.revision, args.terrain_stats),
                                    args.levels):
             print(report, end="", flush=True)
             failed += not ok

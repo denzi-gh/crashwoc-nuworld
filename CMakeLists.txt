@@ -167,7 +167,9 @@ set(nw_shader_files
   ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcptl.vert.glsl
   ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcptl.frag.glsl
   ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/scenepc.vert.glsl
-  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/scenepc.frag.glsl)
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/scenepc.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/scenepcdepth.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/scenepcdepth.frag.glsl)
 # Copy on every build, including shader-only edits that do not relink the executable.
 add_custom_target(nuworld_shaders
   COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:crashwoc-nuworld>/shaders
@@ -207,6 +209,7 @@ if(NOT WIN32)
 endif()
 # The PC collision (src/port/terrainpc, docs/ter-pc-spec.md): NOME_PC.TER and surfaces.txt. Pure C.
 add_library(nuworld_terrainpc STATIC
+  src/port/terrainpc/bvh.c
   src/port/terrainpc/file.c
   src/port/terrainpc/records.c
   src/port/terrainpc/surfaces.c)
@@ -244,9 +247,9 @@ add_library(nuworld_gcutpc STATIC
   src/port/gcutpc/scene.c)
 target_link_libraries(nuworld_gcutpc PUBLIC nuworld_nuanimpc)
 target_compile_options(nuworld_gcutpc PRIVATE -Wall -Wextra)
-# The PC particle effects (src/port/ptlpc, docs/ptl-spec.md): PTL 16 text and its mode retail values. Pure C.
-add_library(nuworld_ptlpc STATIC src/port/ptlpc/look.c src/port/ptlpc/read.c src/port/ptlpc/retail.c
-    src/port/ptlpc/sim.c)
+# The PC particle effects (src/port/ptlpc, docs/formats/ptl.md): PTL 22 text and its mode retail values. Pure C.
+add_library(nuworld_ptlpc STATIC src/port/ptlpc/look.c src/port/ptlpc/names.c src/port/ptlpc/read.c
+    src/port/ptlpc/retail.c src/port/ptlpc/sim.c)
 target_link_libraries(nuworld_ptlpc PUBLIC nuworld_nucorepc)
 target_compile_options(nuworld_ptlpc PRIVATE -Wall -Wextra)
 if(NOT WIN32)
