@@ -4,3 +4,10 @@ fpsec           30          ;; SetCutMovieRate
 scene           main    levels\b\outro2\iceberg.gsc
 render_group    15
 on_end          end_movie
+
+;; ---- lights: SetCutSceneLights in game/cut.c (tools/cut_txt.py) ----
+ambient         0.5 0.5 0.5
+light           0 dir 1.0 -0.25 1.0 colour 1.15 1.15 1.15
+light           1 dir 0.0 -1.0 0.0 colour 1.0 1.0 1.0
+light           2 dir 1.0 -0.5 -1.0 colour 1.0 1.0 1.0
+;; ---- end of lights ----

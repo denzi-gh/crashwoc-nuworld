@@ -24,3 +24,10 @@ character       levels\b\outro2\Coco.ghg CS_Coco_Group
 character       levels\b\outro2\Crunch.ghg CS_Crunch3_Group
 character       levels\b\outro2\Cortex.ghg CS_Cortex_Group
 character       levels\b\outro2\UkaUka.ghg CS_UkaUka_Group
+
+;; ---- lights: SetCutSceneLights in game/cut.c (tools/cut_txt.py) ----
+ambient         0.5 0.5 0.5
+light           0 dir -1.0 -0.5 -1.0 colour 0.25 0.25 1.75
+light           1 dir 1.0 -0.5 -1.0 colour 1.25 0.5 0.5
+light           2 dir -1.0 0.5 1.0 colour 0.5 0.75 0.5
+;; ---- end of lights ----

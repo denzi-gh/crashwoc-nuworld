@@ -2,3 +2,10 @@ scene           main    levels\b\intro\volcano.gsc
 render_group    8
 next_cut_scene  levels\b\intro2\mystic
 on_end          next
+
+;; ---- lights: SetCutSceneLights in game/cut.c (tools/cut_txt.py) ----
+ambient         0.75 0.75 0.75
+light           0 dir -0.5 1.0 -0.5 colour 0.9 0.9 0.5
+light           1 dir 0.0 0.0 0.0 colour 0.0 0.0 0.0
+light           2 dir 0.0 0.0 0.0 colour 0.0 0.0 0.0
+;; ---- end of lights ----

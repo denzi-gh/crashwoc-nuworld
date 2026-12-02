@@ -2,3 +2,10 @@ scene           main    levels\b\intro\house.gsc
 render_group    10
 next_cut_scene  levels\b\intro2\control
 on_end          next
+
+;; ---- lights: SetCutSceneLights in game/cut.c (tools/cut_txt.py) ----
+ambient         0.75 0.75 0.75
+light           0 dir 0.0 0.0 -0.8 colour 0.8 0.8 0.5
+light           1 dir 0.0 -1.0 1.0 colour 0.0 0.25 0.0
+light           2 dir 0.0 0.0 0.0 colour 0.0 0.0 0.0
+;; ---- end of lights ----

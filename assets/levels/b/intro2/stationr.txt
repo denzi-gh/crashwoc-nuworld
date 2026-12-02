@@ -6,8 +6,6 @@ fade_in         0.51        ;; PlayCutMovie: fadeval 255 down 10 a game frame
 scene           main    levels\b\intro\spacer.gsc
 sfx             173     per_language    ;; the intro's voice and music, a track a language
 holdaudio                   ;; UpdateCutMovie: the cut waits for its track to play
-ptl             levels\b\intro\intror.ptl
-ptl_merge       stuff\general.ptl
 ats             ats\splash\ripples.ats
 render_group    1           ;; csd_intro1and2[0].debgroup
 next_cut_scene  levels\b\intro2\corridor

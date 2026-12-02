@@ -10,8 +10,6 @@ character           levels\b\logos\ttchar.ghg   ttchar
 character           levels\b\logos\title.ghg    title
 sfx                 172
 holdaudio                       ;; UpdateCutMovie: the logos wait for their sound to play
-ptl                 levels\b\intro\intror.ptl
-ptl_merge           stuff\general.ptl
 ats                 ats\levels\pal\title.ats opening/logos.ats opening/vortex.ats opening/meter.ats opening/subtitle.ats opening/button.ats opening/universal.ats opening/earth.ats opening/clouds.ats
 tex_anim            2 on        ;; the logos playing (texanimbits); resuming the title turns 2 off and 4 on
 tex_anim            4 off

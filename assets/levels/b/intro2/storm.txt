@@ -3,3 +3,10 @@ render_group    6
 next_cut_scene  levels\b\intro2\black
 on_end          next
 storm           close       ;; and closes (port/cloudscn.c)
+
+;; ---- lights: SetCutSceneLights in game/cut.c (tools/cut_txt.py) ----
+ambient         0.5 0.5 0.5
+light           0 dir -0.5 1.0 -0.5 colour 1.0 1.0 0.5
+light           1 dir -0.5 -1.0 -0.5 colour 0.35 0.35 0.6
+light           2 dir -1.0 0.0 0.0 colour 0.35 0.35 0.5
+;; ---- end of lights ----

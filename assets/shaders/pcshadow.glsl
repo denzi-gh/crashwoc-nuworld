@@ -34,3 +34,26 @@ float shadow_visibility(vec3 world)
     }
     return v;
 }
+
+/* Phase 4: the shadowed spots' maps, one perspective layer each. */
+uniform sampler2DArrayShadow u_spot_map;
+uniform mat4 u_spot_vp[4];
+
+/* 1 in the spot's light, 0 in its shadow; map is the spot's layer. */
+float spot_visibility(vec3 world, int map)
+{
+    vec4 l = u_spot_vp[map] * vec4(world, 1.0);
+    if (l.w <= 0.0) {
+        return 1.0;
+    }
+    vec3 q = l.xyz / l.w * 0.5 + 0.5;
+    if (any(lessThan(q, vec3(0.0))) || any(greaterThan(q, vec3(1.0)))) {
+        return 1.0;
+    }
+    float v = 0.0;
+    for (int i = 0; i < 4; i++) {
+        vec2 o = (vec2(float(i & 1), float(i >> 1)) - 0.5) * 1.5 / 1024.0;
+        v += texture(u_spot_map, vec4(q.xy + o, float(map), q.z - 0.0002));
+    }
+    return v * 0.25;
+}

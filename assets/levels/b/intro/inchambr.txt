@@ -7,3 +7,10 @@ on_end          next
 wide_hold       CS_Tiny_group   784     872     783
 wide_hold       CS_Tiny_group   1934    2247    1933
 wide_hold       CS_Dingo_group  1934    1975    1933
+
+;; ---- lights: SetCutSceneLights in game/cut.c (tools/cut_txt.py) ----
+ambient         0.4 0.4 0.4
+light           0 dir -0.5 -1.0 -0.5 colour 0.4 0.8 0.4
+light           1 dir 0.5 -1.0 0.5 colour 0.4 0.8 0.4
+light           2 dir 0.0 0.0 0.0 colour 0.0 0.0 0.0
+;; ---- end of lights ----

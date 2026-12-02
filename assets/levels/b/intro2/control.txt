@@ -2,3 +2,10 @@ scene           main    levels\b\intro\control.gsc
 render_group    11
 on_end          end_movie
 silhouette                  ;; the heroes in the door as a picture until they come into sight (port/silhouette.c)
+
+;; ---- lights: SetCutSceneLights in game/cut.c (tools/cut_txt.py) ----
+ambient         0.5 0.5 0.5
+light           0 dir -1.0 0.75 -1.0 colour 1.0 1.0 0.8
+light           1 dir 1.0 0.5 1.0 colour 0.25 0.25 1.0
+light           2 dir 0.0 0.0 0.0 colour 0.0 0.0 0.0
+;; ---- end of lights ----
