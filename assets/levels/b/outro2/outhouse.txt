@@ -1,0 +1,7 @@
+;; LEVELS\B\OUTRO2\OUTHOUSE.CUT: shot 1 of movie 4, csd_outro2[1] in game/cut.c. Written by tools/cut_txt.py from the game's tables;
+;; edit only below "The port's own".
+fpsec           30          ;; SetCutMovieRate
+scene           main    levels\b\outro2\house.gsc
+render_group    14
+next_cut_scene  levels\b\outro2\iceberg
+on_end          next

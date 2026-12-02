@@ -1,0 +1,41 @@
+; Names of the game's surface and layer numbers (docs/ter-pc-spec.md, paragraph 6).
+;
+; A NOME_PC.TER names the surface and the layer of every triangle; the game still works with the numbers of its
+; tables (TerSurface[16], TerLayer[11] in game_obj.c) and of the code that tests them, so each name stands for one
+; number here. Renaming one makes the NOME_PC.TER files that use the old name unreadable until they are converted
+; again. A loose TERRAIN/SURFACES.TXT in the data folder replaces this file.
+;
+; Why each name: the behaviour the game's code gives the number (flags of TerSurface: 0x01 kills, 0x02 bounces,
+; 0x04 reflects, 0x10 can be hung from, 0x20 slides; friction 0.15 for the slides). "Not confirmed" means the code
+; shows no more than the name says.
+
+;       name            number
+surface ground          0    ; most of every level
+surface slide           1    ; slides, friction 0.15 (SNOW, COLD_A, AVALANCH)
+surface snow            2    ; snow puffs under the feet (game_deb.c)
+surface deadly          3    ; kills on touch (CASTLE_A, S_BALLS, COLD_A, VOLCANO...)
+surface bounce          4    ; bounces Crash up (GARDEN)
+surface mirror          5    ; reflects what stands on it (HUB, CASTLE_C)
+surface conveyor        6    ; carries Crash along the direction of its slope (CASTLE, EARTH, FIRE_R)
+surface deadly_special  7    ; kills, with a death model of its own for Crash (FIRE_R, GARDEN, WEATHER); not confirmed
+surface sand            8    ; sand puffs under the feet (WESTERN, WEST_A)
+surface hang            9    ; a roof Crash hangs from
+surface ice             10   ; the decomp's "onice": vehicles at half speed (WEST_A, SPACE_R, DROID)
+surface boost           11   ; a speed boost for vehicles (WEST_A, COLD_A)
+surface slide_b         12   ; the same as slide (AVALANCH)
+surface slide_mirror    13   ; slides and reflects (SNOW)
+surface mirror_b        14   ; the same as mirror; no level uses it
+surface unused          15   ; no behaviour; no level uses it
+
+; Layers: what a mask reaches and normal movement goes through. Layer 0 is "none" and never named in a file.
+layer   none            0
+layer   water           1    ; splashes, ripples, drowning
+layer   layer2          2    ; puffs under the feet (E3HUB only); not confirmed
+layer   layer3          3    ; puffs under the feet (VOLCANO); not confirmed
+layer   deep_snow       4    ; snow puffs from its height, not the ground's (game_deb.c; SNOW, FIRE_FLY)
+layer   layer5          5    ; layers 5-10: the game takes no ground normal from them; not confirmed
+layer   layer6          6
+layer   layer7          7
+layer   layer8          8
+layer   layer9          9
+layer   layer10         10

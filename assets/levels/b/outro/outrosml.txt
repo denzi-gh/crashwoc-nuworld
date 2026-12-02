@@ -1,0 +1,18 @@
+;; LEVELS\B\OUTRO\OUTROSML.CUT: shot 0 of movie 3, csd_outro[0] in game/cut.c. Written by tools/cut_txt.py from the game's tables;
+;; edit only below "The port's own".
+fpsec           24          ;; SetCutMovieRate
+scene           main    levels\b\outro\station.gsc
+sfx             175     per_language
+holdaudio                   ;; the shot waits for its track to play
+ats             ats\elecy\elecy2.ats
+render_group    12
+on_end          end_movie
+
+;; The movie's cast, loaded before its first shot.
+character       levels\b\outro\crunch.ghg CS_Crunch_Group
+character       levels\b\outro\Crash.ghg CS_Crash_Group
+character       levels\b\outro\Cortex.ghg CS_Cortex_Group
+character       levels\b\outro\UkaUka.ghg CS_Uka_Group
+character       levels\b\outro\AkuAku.ghg CS_Aku_Group
+character       levels\b\outro\Crash.ghg CS_Crash_Group1
+character       levels\b\outro\Crunch.ghg CS_Crunch2_Group

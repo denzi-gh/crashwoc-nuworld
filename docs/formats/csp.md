@@ -310,23 +310,14 @@ game's rules but without its rounding) and from the CSP: all 22 cutscenes of
 the disc agree within 1e-5. With `CUT1`, `.cut` to CSP and back gives the same
 bytes.
 
-## Experimental: exact samples (minor 2)
+## Removed: exact samples (minor 2)
 
-Two optional tables let a file carry matrices measured from the original
-engine for chosen frames, for shots where bit-exact parity matters.
-
-- `camera_sample` in `CAMS`: `camera` (`u32`, index), `time` (`f32`), `matrix`
-  (`mtx`), `blend_next` (`u8`). At exactly that time the reader uses the
-  matrix; between samples it uses the normal transform, unless `blend_next` is
-  1, in which case position and scale are interpolated linearly and
-  orientation by slerp up to the next sample.
-- `palette_sample` and `palette_matrix` in `CHRS`: a character's whole joint
-  palette at a time, used only when the bound skeleton matches the signature
-  stored with it (`rig_lo`, `rig_hi`).
-
-These may change. A tool can ignore both tables and still show the right
-motion; a tool that edits the tracks of a camera or character should delete
-that object's samples.
+Files of minor 2 may hold `camera_sample` and `rigid_sample` (in `CAMS`,
+`RIGS`) and `palette_sample` with `palette_matrix` (in `CHRS`): matrices once
+measured from the original engine for bit-exact parity. Since 2026-12-02 the
+game ignores these tables and plays the curves; the editor's preview does the
+same. The editor can still count and strip them (`csp_tool.py fidelity
+--remove`), and writes no new ones. A tool should ignore them.
 
 ## In the game
 

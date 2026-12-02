@@ -1,0 +1,17 @@
+;; LEVELS\B\LOGOS\LOGOS1.CUT: shot 0 of movie 0, csd_titles[0] in game/cut.c. Written by tools/cut_txt.py from the game's tables;
+;; edit only below "The port's own".
+fpsec           30          ;; SetCutMovieRate
+scene           main    levels\b\logos\logos.gsc
+sfx             172
+holdaudio                   ;; the shot waits for its track to play
+ats             ats\levels\pal\title.ats
+next_cut_scene  levels\b\logos\logos2
+on_end          title_menu
+
+;; The movie's cast, loaded before its first shot.
+character       levels\b\logos\ttchar.ghg ttchar
+character       levels\b\logos\title.ghg title
+
+;; The port's own
+;; The cards' fade planes (each a black step of its own opacity) as wide as the picture (port: widen).
+widen               fadePlane*  1.1

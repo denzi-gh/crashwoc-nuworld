@@ -161,6 +161,14 @@ regression run contained 72 patches, 1,149 instances and a single patch of
 disabled, and check the trace for actual batched draws. A pixel comparison
 alone can also pass when every draw takes the fallback path.
 
+On the Windows OpenGL regression run (PAL 1.03), the eight converted
+levels matched the GRA reference in all 254 sampled frames and in the PCM
+captures. The PC fixture matched in 15 sampled frames and in PCM with
+instancing enabled and disabled. For the draws that were actually
+batched, the trace counted 1,950 GPU draws in place of 3,974 individual
+draws over 390 rendered frames. This is a draw-call count for those
+instances, independent of the frame rate.
+
 ## Reimplementing PC placement
 
 Interpret the signed seed as an unsigned 32-bit bit pattern. Each call

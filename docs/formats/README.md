@@ -17,9 +17,13 @@ the game's original files.
 | `NAME.AMT` | `.ANM` | what triggers a level's animated objects, and their particles and sounds | [anp.md](anp.md#level-objects-nameamt) |
 | **CSP** (`.CSP`, signature `CUTP`) + `.TXT` | `.cut` and tables compiled into the game | a cutscene: what moves (binary) and how the movie is put together (text) | [csp.md](csp.md) |
 | **ATS V2** (`.ats` starting with `ats 2`) | ATS V1 scripts | material effects: texture frames, UV motion, named values over time | [ats2.md](ats2.md) |
+| `NAME_PC.LGT` (text, `lgt 1` or `lgt 2`) | `.LGT` | a level's lights for characters and objects | [lgt.md](lgt.md) |
+| **`NAME_PC.TER`** (signature `TERP`) + `surfaces.txt` | `.TER` | a level's collision: triangles with named surfaces, moving platforms, walls | [ter.md](ter.md) |
 
 Read this page first: ANP and CSP share one container, one curve model and one
-text syntax, described here once.
+text syntax, described here once. `NAME_PC.TER` has a container of its own
+(collision is a family of its own, as it is in every engine of this lineage):
+[ter.md](ter.md) stands alone.
 
 ## Design rules
 
@@ -57,7 +61,7 @@ ANP and CSP are the same container with a different signature.
 header, 32 bytes
   0x00  4   signature   "ANIP" or "CUTP"
   0x04  2   major       1
-  0x06  2   minor       ANP: 0.  CSP: 0, 1 or 2
+  0x06  2   minor       ANP: 0, or 1 with vector curves.  CSP: 0 to 3 (3 with vector curves)
   0x08  4   sections    rows in the section table
   0x0C  4   flags       0
   0x10  16  reserved    zeros
@@ -185,6 +189,46 @@ The value at time `T`:
   bisects 30 times, in double precision), then evaluate the value. Handles are
   relative to their key, like Blender's F-curves.
 
+### Vector curves and quaternions (CSP 1.3, ANP 1.1)
+
+A position or a scale (three values) or a rotation as a quaternion (four
+values, `x y z w`) can be one curve, keyed the way glTF keys it. This is what
+Blender, 3ds Max and Maya export, so a rotation can come in key for key without
+going through angles. A writer adds these tables only when it uses them; a
+file without them is unchanged.
+
+Record `vector_curve`:
+
+| Field | Type | |
+|---|---|---|
+| `kind` | `u8` | 0 constant, 1 step, 2 linear, 3 cubic |
+| `size` | `u8` | 3, or 4 for a quaternion |
+| `constant` | `f32 x4` | the value, for a constant; values past `size` are zero |
+| `first`, `count` | `u32` | its keys, in the `key_vector` table |
+
+Record `key_vector`: `t` (`f32`), then `v`, `in` and `out` (`f32 x4` each).
+`in` and `out` matter only for `cubic`; write zeros otherwise.
+
+The value at time `T`:
+
+- before the first key, the first key; after the last, the last;
+- **step**: the last key with `t <= T`;
+- **linear**: straight, value by value. For a quaternion it is **spherical**
+  (slerp) the shorter way: if the dot product of the two keys is negative, use
+  `-q1`; above 0.9995, blend straight and normalize;
+- **cubic**: glTF's cubic spline, value by value, with `d = t1 - t0`,
+  `u = (T - t0) / d` and tangents in value per frame:
+
+  ```text
+  value = (2u^3 - 3u^2 + 1) v0 + (u^3 - 2u^2 + u) d out0
+        + (-2u^3 + 3u^2) v1 + (u^3 - u^2) d in1
+  ```
+
+A sampled quaternion is always normalized, constant and cubic included. glTF
+stores cubic tangents per second; multiply by `1 / fps` to get value per
+frame. Refuse an unknown kind, a size other than 3 or 4, values that are not
+finite, keys out of order and quaternions of length zero.
+
 ## Transforms (`XFRM`)
 
 A transform is an ordered list of channels, each a curve.
@@ -197,8 +241,16 @@ Record `transform`:
 | `flags` | `u8` | see below |
 | `length` | `f32` | its last frame: after it, the transform stays there |
 | `first`, `count` | `u32` | its channels, in the `channel` table |
+| `translation`, `rotation`, `scale` | `ref` | vector curves that replace channels; `NONE` when absent (new in CSP 1.3 / ANP 1.1) |
 
 Record `channel`: `curve` (`ref` into `CURV`).
+
+A cited vector curve replaces its channels: `translation` (3 values) replaces
+`tx ty tz` and, on a joint with a pivot, is the final position (the pivot's
+move is not added); `rotation` (a quaternion) replaces `rx ry rz` and applies even
+without flag `0x01`; `scale` (3 values) replaces `sx sy sz` and applies even
+without `0x08`. A face takes none of them; a character and a locator take no
+`scale`. Older files do not have these fields; schema binding gives `NONE`.
 
 | Kind | Channels, in this order |
 |---|---|
@@ -223,7 +275,8 @@ Flags:
 
 The matrix at time `T`:
 
-1. rotation `R` from `rx ry rz` when `0x01` is set, with `sx = sin rx`,
+1. rotation `R` from the `rotation` quaternion when there is one (below),
+   otherwise from `rx ry rz` when `0x01` is set, with `sx = sin rx`,
    `cx = cos rx` and so on:
 
    ```text
@@ -232,15 +285,27 @@ The matrix at time `T`:
        | cx*sy*cz + sx*sz   cx*sy*sz - sx*cz   cx*cy |
    ```
 
-2. when `0x08` is set, row *i* of `R` times the scale of its axis;
-3. row 3 is `tx ty tz`.
+   From a quaternion `x y z w` (the same rows the angles of that rotation give):
+
+   ```text
+   R = | 1 - 2(y^2 + z^2)   2(xy + zw)         2(xz - yw)       |
+       | 2(xy - zw)         1 - 2(x^2 + z^2)   2(yz + xw)       |
+       | 2(xz + yw)         2(yz - xw)         1 - 2(x^2 + y^2) |
+   ```
+
+2. row *i* of `R` times the scale of its axis: from `scale` when cited,
+   otherwise from `sx sy sz` when `0x08` is set;
+3. row 3 is `translation` when cited, otherwise `tx ty tz`.
+
+Where angles are needed from a quaternion (the game adds its joint offsets as
+angles), use `ry = asin(-R02)`, `rx = atan2(R12, R22)`, `rz = atan2(R01, R00)`.
 
 Angles are plain floats. The PS2 engine truncated them to 1/65536 of a turn for
 its sine tables; the new formats do not.
 
 ## Text files
 
-CSP's `.TXT`, the character `.TXT` and `NAME.AMT` share one syntax:
+CSP's `.TXT`, the character `.TXT`, `NAME.AMT` and `NAME_PC.LGT` share one syntax:
 
 ```text
 ; a comment runs to the end of the line
@@ -288,6 +353,7 @@ game. They are the authority when this guide and the code disagree.
 | `src/port/nuanimpc/` | curves, transforms, poses, ANP clips, binding to a model, the character `.TXT`, `NAME.AMT` |
 | `src/port/gcutpc/` | the CSP reader and its `.TXT` vocabulary |
 | `src/port/nutexanm.c`, `src/script/curves.c` | the ATS V1/V2 reader and its curve sampling |
+| `src/port/lightpc.c` | the `NAME_PC.LGT` reader |
 | `tests/c/pcf_builder.h` | builds container files in memory: a compact example of a **writer** |
 | `tests/c/test_nuanimpc*.c`, `test_gcutpc*.c`, `test_texanim.c` | what is accepted and what is refused, case by case |
 

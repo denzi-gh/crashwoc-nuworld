@@ -32,6 +32,17 @@ material universal-bevel gloss {
 	drive       ring_run        universal.run
 }
 
+;; The Traveller's Tales block's rock column, down into the logos' black, fades out along its local y: against the
+;; nebula it would end in a hard dark column.
+material island-fade fade {
+	kept        -.6
+	gone        -3
+}
+
+object island {
+	default     island-fade
+}
+
 ;; The UIS object: its bevel is the scene's material 51, the rest its face.
 object UIS {
 	slot        51      universal-bevel

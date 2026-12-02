@@ -1,0 +1,6 @@
+;; LEVELS\B\OUTRO2\ICEBERG.CUT: shot 2 of movie 4, csd_outro2[2] in game/cut.c. Written by tools/cut_txt.py from the game's tables;
+;; edit only below "The port's own".
+fpsec           30          ;; SetCutMovieRate
+scene           main    levels\b\outro2\iceberg.gsc
+render_group    15
+on_end          end_movie

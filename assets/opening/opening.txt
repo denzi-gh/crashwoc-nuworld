@@ -13,7 +13,6 @@ replace levels\b\intro\space.gsc levels\b\intro\spacer.gsc
 replace levels\b\intro\intro.ptl levels\b\intro\intror.ptl
 
 ;; The Universal text, the earth and the film.
-island_fade     -.6 -3
 xf_frames       40
 earth_c         -9.3115 -7.4397 -2.5826
 earth_r         6.8
