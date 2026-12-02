@@ -153,7 +153,21 @@ set(nw_shader_files
   ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/sky.frag.glsl
   ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/clouds.frag.glsl
   ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/earth.frag.glsl
-  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fx.frag.glsl)
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fx.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pclit.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pclit.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcshadow.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcworld.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcvolume.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pctone.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcdepth.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcdepth.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcreceive.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcreceive.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcptl.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcptl.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/scenepc.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/scenepc.frag.glsl)
 # Copy on every build, including shader-only edits that do not relink the executable.
 add_custom_target(nuworld_shaders
   COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:crashwoc-nuworld>/shaders
@@ -191,7 +205,33 @@ target_compile_options(nuworld_nuanimpc PRIVATE -Wall -Wextra)
 if(NOT WIN32)
   target_link_libraries(nuworld_nuanimpc PUBLIC m)
 endif()
-# The PC cutscenes (src/port/gcutpc, docs/csp-spec.md): pure C, nothing of the decomp or of the PS2 cutscenes.
+# The PC collision (src/port/terrainpc, docs/ter-pc-spec.md): NOME_PC.TER and surfaces.txt. Pure C.
+add_library(nuworld_terrainpc STATIC
+  src/port/terrainpc/file.c
+  src/port/terrainpc/records.c
+  src/port/terrainpc/surfaces.c)
+target_link_libraries(nuworld_terrainpc PUBLIC nuworld_nucorepc)
+target_compile_options(nuworld_terrainpc PRIVATE -Wall -Wextra)
+if(NOT WIN32)
+  target_link_libraries(nuworld_terrainpc PUBLIC m)
+endif()
+# The PC scene (src/port/gsp, docs/gsp-spec.md): NOME.GSP, signature GSP0, and its rules. Pure C.
+add_library(nuworld_gsp STATIC
+  src/port/gsp/file.c
+  src/port/gsp/scene.c)
+target_link_libraries(nuworld_gsp PUBLIC nuworld_nuanimpc)
+target_compile_options(nuworld_gsp PRIVATE -Wall -Wextra)
+# A scene's irradiance volume, baked from its GSP (src/port/irrvbake, docs/lgt-spec.md phase 5): pure C.
+add_library(nuworld_irrvbake STATIC src/port/irrvbake/bake.c)
+target_link_libraries(nuworld_irrvbake PUBLIC nuworld_gsp)
+target_compile_options(nuworld_irrvbake PRIVATE -Wall -Wextra)
+if(NOT WIN32)
+  target_link_libraries(nuworld_irrvbake PUBLIC m)
+endif()
+add_executable(nuworld_irrv_bake EXCLUDE_FROM_ALL tools/irrv_bake.c)
+target_link_libraries(nuworld_irrv_bake PRIVATE nuworld_irrvbake SDL3::SDL3)
+target_compile_options(nuworld_irrv_bake PRIVATE -Wall -Wextra)
+# The PC cutscenes (src/port/gcutpc, docs/formats/csp.md): pure C, nothing of the decomp or of the PS2 cutscenes.
 add_library(nuworld_gcutpc STATIC
   src/port/gcutpc/camera.c
   src/port/gcutpc/character.c
@@ -204,6 +244,14 @@ add_library(nuworld_gcutpc STATIC
   src/port/gcutpc/scene.c)
 target_link_libraries(nuworld_gcutpc PUBLIC nuworld_nuanimpc)
 target_compile_options(nuworld_gcutpc PRIVATE -Wall -Wextra)
+# The PC particle effects (src/port/ptlpc, docs/ptl-spec.md): PTL 16 text and its mode retail values. Pure C.
+add_library(nuworld_ptlpc STATIC src/port/ptlpc/look.c src/port/ptlpc/read.c src/port/ptlpc/retail.c
+    src/port/ptlpc/sim.c)
+target_link_libraries(nuworld_ptlpc PUBLIC nuworld_nucorepc)
+target_compile_options(nuworld_ptlpc PRIVATE -Wall -Wextra)
+if(NOT WIN32)
+  target_link_libraries(nuworld_ptlpc PUBLIC m)
+endif()
 add_library(nuworld_fonts STATIC)
 nw_embed(nuworld_fonts nw_font_regular ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/AtkinsonHyperlegible-Regular.ttf)
 nw_embed(nuworld_fonts nw_font_bold ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/AtkinsonHyperlegible-Bold.ttf)
@@ -281,6 +329,9 @@ target_include_directories(nuworld_vfs PUBLIC src)
 target_compile_options(nuworld_vfs PRIVATE -Wall -Wextra)
 target_link_libraries(nuworld_vfs PUBLIC SDL3::SDL3)
 
+add_executable(nuworld_vfs_export EXCLUDE_FROM_ALL tools/vfs_export.c)
+target_link_libraries(nuworld_vfs_export PRIVATE nuworld_vfs)
+target_compile_options(nuworld_vfs_export PRIVATE -Wall -Wextra)
 add_executable(nuworld_obj_io EXCLUDE_FROM_ALL tools/obj_io.c)
 target_link_libraries(nuworld_obj_io PRIVATE nuworld_vfs nuworld_nuanimpc)
 target_compile_options(nuworld_obj_io PRIVATE -Wall -Wextra)
@@ -389,6 +440,22 @@ if(NUWORLD_TESTS)
   target_link_libraries(nuworld_test_gcutpc PRIVATE nuworld_gcutpc)
   target_compile_options(nuworld_test_gcutpc PRIVATE -Wall -Wextra)
   add_test(NAME gcutpc COMMAND nuworld_test_gcutpc)
+  add_executable(nuworld_test_terrainpc tests/c/test_terrainpc.c)
+  target_link_libraries(nuworld_test_terrainpc PRIVATE nuworld_terrainpc SDL3::SDL3)
+  target_compile_options(nuworld_test_terrainpc PRIVATE -Wall -Wextra)
+  add_test(NAME terrainpc COMMAND nuworld_test_terrainpc)
+  add_executable(nuworld_test_ptlpc_sim tests/c/test_ptlpc_sim.c)
+  target_link_libraries(nuworld_test_ptlpc_sim PRIVATE nuworld_ptlpc)
+  target_compile_options(nuworld_test_ptlpc_sim PRIVATE -Wall -Wextra)
+  add_test(NAME ptlpc_sim COMMAND nuworld_test_ptlpc_sim)
+  add_executable(nuworld_test_gsp tests/c/test_gsp.c)
+  target_link_libraries(nuworld_test_gsp PRIVATE nuworld_gsp SDL3::SDL3)
+  target_compile_options(nuworld_test_gsp PRIVATE -Wall -Wextra)
+  add_test(NAME gsp COMMAND nuworld_test_gsp)
+  add_executable(nuworld_test_irrvbake tests/c/test_irrvbake.c)
+  target_link_libraries(nuworld_test_irrvbake PRIVATE nuworld_irrvbake)
+  target_compile_options(nuworld_test_irrvbake PRIVATE -Wall -Wextra)
+  add_test(NAME irrvbake COMMAND nuworld_test_irrvbake)
   add_executable(nuworld_test_nuanimpc tests/c/test_nuanimpc.c)
   target_link_libraries(nuworld_test_nuanimpc PRIVATE nuworld_nuanimpc)
   target_compile_options(nuworld_test_nuanimpc PRIVATE -Wall -Wextra)
