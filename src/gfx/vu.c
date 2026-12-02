@@ -57,18 +57,19 @@ typedef struct NwVuState {
     GLuint prog;
     GLint lv, diffuse, fx, ambient, lightdir, lightcol, uvoff, sprite, texmode, texlod, tcc, ascolour, atest, joints, blend,
         uv, ptl, zclut, zclear, zalpha, zad, gsblend, vu, frag, wave, filter, texalpha, zero, black, rgba8, layer;
+    GLint grass_lv, grass_light, grass_sprite;
     GLint world, vp, eye, cam, tint, gem, viewport, atsuv, atsmode;
 } NwVuState;
 
 /* Ordinary materials keep the retail shaders; the opening's effects (u_fx) and ATS UVs take variants of their own,
    linked when first used: effects bit 0, ATS bit 1. */
-static NwVuState nw_vu_variants[4][NW_VU_PROGRAMS];
+static NwVuState nw_vu_variants[5][NW_VU_PROGRAMS];
 static NwVuState *nw_vu[NW_VU_PROGRAMS];
 static NwTexFilter nw_vu_filter_mode;
 
 /* text (size bytes, NUL-terminated when size is 0) under the program's defines; name for the error. */
 static GLuint nw_vu_shader_text(GLenum type, NwVuProgram program, const char *name, const char *text, size_t size,
-                                bool effects, bool ats)
+                                bool effects, bool ats, bool grass)
 {
     static const char *const names[NW_VU_PROGRAMS] = { "TRIC",    "TRICU", "TRICA", "TRICDV",  "FACEON",
                                                        "FACEY",   "SKIN",  "TRIXUV", "SKINXUV", "PTL",
@@ -81,8 +82,8 @@ static GLuint nw_vu_shader_text(GLenum type, NwVuProgram program, const char *na
     }
     SDL_snprintf(head + n, sizeof(head) - (size_t)n,
                   "#define PROGRAM %d\n#define PARTICLE (PROGRAM == PTL || PROGRAM == PTL_GENERAL)\n"
-                  "#define GEMS (PROGRAM == GEM || PROGRAM == SKNGEM)\n#define EFFECTS %d\n#define ATS %d\n",
-                 (int)program, effects, ats);
+                  "#define GEMS (PROGRAM == GEM || PROGRAM == SKNGEM)\n#define EFFECTS %d\n#define ATS %d\n#define GRASS_BATCH %d\n",
+                 (int)program, effects, ats, grass && type == GL_VERTEX_SHADER ? NW_VU_GRASS_BATCH : 0);
     const GLchar *parts[] = { head, text };
     const GLint lengths[] = { -1, size ? (GLint)size : -1 };
     GLuint s = glCreateShader(type);
@@ -100,18 +101,18 @@ static GLuint nw_vu_shader_text(GLenum type, NwVuProgram program, const char *na
     return s;
 }
 
-static GLuint nw_vu_shader(GLenum type, NwVuProgram program, size_t source, bool effects, bool ats)
+static GLuint nw_vu_shader(GLenum type, NwVuProgram program, size_t source, bool effects, bool ats, bool grass)
 {
     return nw_vu_shader_text(type, program, nw_vu_sources[source].name, nw_vu_sources[source].text,
-                             nw_vu_sources[source].size, effects, ats);
+                             nw_vu_sources[source].size, effects, ats, grass);
 }
 
-static bool nw_vu_link(NwVuProgram program, bool effects, bool ats)
+static bool nw_vu_link(NwVuProgram program, bool effects, bool ats, bool grass)
 {
-    nw_vu[program] = &nw_vu_variants[effects + 2 * ats][program];
-    GLuint vs = nw_vu_shader(GL_VERTEX_SHADER, program, NW_VU_SOURCE_VS, effects, ats);
+    nw_vu[program] = &nw_vu_variants[grass ? 4 : effects + 2 * ats][program];
+    GLuint vs = nw_vu_shader(GL_VERTEX_SHADER, program, NW_VU_SOURCE_VS, effects, ats, grass);
     bool gem = program == NW_VU_GEM || program == NW_VU_SKNGEM;
-    GLuint fs = vs ? nw_vu_shader(GL_FRAGMENT_SHADER, program, gem ? NW_VU_SOURCE_GEM : NW_VU_SOURCE_FS, effects, ats)
+    GLuint fs = vs ? nw_vu_shader(GL_FRAGMENT_SHADER, program, gem ? NW_VU_SOURCE_GEM : NW_VU_SOURCE_FS, effects, ats, grass)
                    : 0;
     if (!fs) {
         glDeleteShader(vs);
@@ -133,6 +134,9 @@ static bool nw_vu_link(NwVuProgram program, bool effects, bool ats)
         return SDL_SetError("vu: program: %s", log);
     }
     nw_vu[program]->lv = glGetUniformLocation(p, "u_lv");
+    nw_vu[program]->grass_lv = glGetUniformLocation(p, "u_grass_lv[0]");
+    nw_vu[program]->grass_light = glGetUniformLocation(p, "u_grass_light[0]");
+    nw_vu[program]->grass_sprite = glGetUniformLocation(p, "u_grass_sprite[0]");
     nw_vu[program]->diffuse = glGetUniformLocation(p, "u_diffuse");
     nw_vu[program]->fx = glGetUniformLocation(p, "u_fx");
     nw_vu[program]->ambient = glGetUniformLocation(p, "u_ambient");
@@ -201,8 +205,8 @@ static struct {
 static bool nw_vu_silhouette_link(bool skin)
 {
     NwVuProgram program = skin ? NW_VU_SKIN : NW_VU_TRICU;
-    GLuint vs = nw_vu_shader(GL_VERTEX_SHADER, program, NW_VU_SOURCE_VS, false, false);
-    GLuint fs = vs ? nw_vu_shader_text(GL_FRAGMENT_SHADER, program, "silhouette", nw_vu_silhouette_fs, 0, false, false)
+    GLuint vs = nw_vu_shader(GL_VERTEX_SHADER, program, NW_VU_SOURCE_VS, false, false, false);
+    GLuint fs = vs ? nw_vu_shader_text(GL_FRAGMENT_SHADER, program, "silhouette", nw_vu_silhouette_fs, 0, false, false, false)
                    : 0;
     if (!fs) {
         glDeleteShader(vs);
@@ -240,7 +244,7 @@ bool nw_vu_init(void)
         return false;
     }
     for (int i = 0; i < NW_VU_PROGRAMS; i++) {
-        if (!nw_vu_link((NwVuProgram)i, false, false)) {
+        if (!nw_vu_link((NwVuProgram)i, false, false, false)) {
             nw_vu_shutdown();
             return false;
         }
@@ -257,7 +261,7 @@ void nw_vu_shutdown(void)
     nw_tex_set_max_side(0);
     nw_tex_set_max_layers(0);
     for (int i = 0; i < NW_VU_PROGRAMS; i++) {
-        for (int variant = 0; variant < 4; variant++) {
+        for (int variant = 0; variant < (int)SDL_arraysize(nw_vu_variants); variant++) {
             glDeleteProgram(nw_vu_variants[variant][i].prog);
             nw_vu_variants[variant][i].prog = 0;
         }
@@ -327,7 +331,7 @@ void nw_vu_skin(NwVuProgram program, uint32_t joints, uint32_t weights, uint32_t
 void nw_vu_waves(const float waves[32][4])
 {
     for (int program = NW_VU_WATER; program <= NW_VU_WATERUV; program++) {
-        for (int variant = 0; variant < 4; variant++) {
+        for (int variant = 0; variant < (int)SDL_arraysize(nw_vu_variants); variant++) {
             const NwVuState *state = &nw_vu_variants[variant][program];
             if (state->prog) {
                 glUseProgram(state->prog);
@@ -349,7 +353,8 @@ NwVuProgram nw_vu_particle_program(const NwVuTexture *texture, const NwMtlState 
     return texture && texture->power_of_two && state->mmin < 2 && bilinear ? NW_VU_PTL : NW_VU_PTL_GENERAL;
 }
 
-uint32_t nw_vu_use(NwVuProgram program, const NwVuObject *o, const NwVuMaterial *m, NwMtlPass pass[2])
+static uint32_t vu_use(NwVuProgram program, const NwVuObject *o, const NwVuMaterial *m, NwMtlPass pass[2],
+                       bool grass)
 {
     bool array = m->tex && m->tex->layers;
     if (array && (!m->tex->index || m->layer < 0 || (uint32_t)m->layer >= m->tex->layers ||
@@ -361,8 +366,8 @@ uint32_t nw_vu_use(NwVuProgram program, const NwVuObject *o, const NwVuMaterial 
     bool effects = m->fx[0] != 0.0f && program != NW_VU_PTL && program != NW_VU_PTL_GENERAL &&
                    program != NW_VU_GEM && program != NW_VU_SKNGEM;
     bool ats = m->uv.binding != 0;
-    int variant = effects + 2 * ats;
-    if (!nw_vu_variants[variant][program].prog && !nw_vu_link(program, effects, ats)) {
+    int variant = grass ? 4 : effects + 2 * ats;
+    if (!nw_vu_variants[variant][program].prog && !nw_vu_link(program, effects, ats, grass)) {
         SDL_Log("vu: effect program: %s", SDL_GetError());
         nw_vu_variants[variant][program].prog = 0;
         return 0;
@@ -468,6 +473,32 @@ uint32_t nw_vu_use(NwVuProgram program, const NwVuObject *o, const NwVuMaterial 
         glBindTexture(GL_TEXTURE_2D, m->tex->index);
     }
     return nw_mtl_passes(&m->state, pass);
+}
+
+uint32_t nw_vu_use(NwVuProgram program, const NwVuObject *o, const NwVuMaterial *m, NwMtlPass pass[2])
+{
+    return vu_use(program, o, m, pass, false);
+}
+
+uint32_t nw_vu_grass(NwVuProgram program, const NwVuObject *objects, const NwVuMaterial *material,
+                     uint32_t count, NwMtlPass pass[2])
+{
+    uint32_t passes = vu_use(program, objects, material, pass, true);
+    if (!passes) {
+        return 0;
+    }
+    float lv[NW_VU_GRASS_BATCH][16], light[NW_VU_GRASS_BATCH][3][4];
+    float sprite[NW_VU_GRASS_BATCH][4];
+    for (uint32_t i = 0; i < count; i++) {
+        memcpy(lv[i], objects[i].lv, sizeof(lv[i]));
+        memcpy(light[i], objects[i].lightdir, sizeof(light[i]));
+        memcpy(sprite[i], objects[i].sprite, sizeof(sprite[i]));
+    }
+    const NwVuState *state = nw_vu[program];
+    glUniformMatrix4fv(state->grass_lv, (GLsizei)count, GL_FALSE, lv[0]);
+    glUniform4fv(state->grass_light, (GLsizei)(3 * count), light[0][0]);
+    glUniform4fv(state->grass_sprite, (GLsizei)count, sprite[0]);
+    return passes;
 }
 
 static bool nw_vu_alpha = true;

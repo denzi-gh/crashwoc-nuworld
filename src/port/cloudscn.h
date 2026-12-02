@@ -13,7 +13,8 @@ struct NUGCUTSCENE_s;
 /* Marks the geoms of a scene the game just loaded (path: as the game opens it); other scenes stay as they are. */
 void nw_cloudscn_mark(struct nugscn_s *scene, const char *path);
 /* Notes a cutscene the game just loaded (path: as the game opens it), so that its running is known. */
-void nw_cloudscn_cut(const char *path, const struct NUGCUTSCENE_s *def);
+/* As a cutscene loads: its storm, as its TXT says (port/cutrules.h). */
+void nw_cloudscn_cut(const struct NUGCUTSCENE_s *def);
 /* While sunny.cut or storm.cut runs: true, with *storm from 0 (a clear sky) to 1 (overcast). */
 bool nw_cloudscn_storm(float *storm);
 

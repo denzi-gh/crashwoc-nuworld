@@ -1,0 +1,231 @@
+--- a/src/gamelib/nuwind.c
++++ b/src/gamelib/nuwind.c
+@@ -27,13 +27,23 @@
+     float centrez;
+     char drawn;
+     char visible;
+-    short count;
++    int count;
+     int reactive;
+     float wind;
+     float height;
+     float radiussq;
++    int pc;
+ };
+ 
++extern void *nw_grass_allocate(unsigned int count, unsigned int size);
++extern void nw_grass_free(void *memory);
++extern void nw_grass_yaw(struct numtx_s *m, float yaw);
++extern float nw_grass_radius(float squared);
++extern float nw_grass_wind_step(float *time);
++extern void nw_grass_wind_bend(struct numtx_s *m, const struct nuvec_s *player, float wind, float height,
++                               int reactive, float time, float response);
++
++extern int nw_rndr_grass(struct nugobj_s *gobj, struct numtx_s *m);
+ extern int NuRndrGScnObj(struct nugobj_s *gobj, struct numtx_s *m);
+ extern float NuFsqrt(float x);
+ 
+@@ -48,6 +58,29 @@
+ int NuWindDir2 = 0;
+ struct numtx_s NuWindMtxs[1024] = { 0 };
+ struct nuwindgrp_s NuWindGroup[64] = { 0 };
++static struct nuwindgrp_s *pc_groups;
++static struct numtx_s *pc_matrices;
++static int pc_group_limit, pc_matrix_limit;
++static float pc_wind_time;
++
++_Bool nw_wind_capacity(int groups, int instances)
++{
++    struct nuwindgrp_s *group = groups ? nw_grass_allocate(groups, sizeof(*group)) : NULL;
++    struct numtx_s *matrix = instances ? nw_grass_allocate(instances, sizeof(*matrix)) : NULL;
++    if ((groups && !group) || (instances && !matrix)) {
++        nw_grass_free(group);
++        nw_grass_free(matrix);
++        return 0;
++    }
++    nw_grass_free(pc_groups);
++    nw_grass_free(pc_matrices);
++    pc_groups = group;
++    pc_matrices = matrix;
++    pc_group_limit = groups;
++    pc_matrix_limit = instances;
++    return 1;
++}
++
+ 
+ 
+ inline int NuWindRand(void)
+@@ -59,9 +92,9 @@
+ 
+ inline struct nuwindgrp_s *NuWindAllocateGrp(void)
+ {
+-    if (NuWindGCount < 64) {
++    if (NuWindGCount < (pc_groups ? pc_group_limit : 64)) {
+         NuWindGCount++;
+-        return &NuWindGroup[NuWindGCount - 1];
++        return &(pc_groups ? pc_groups : NuWindGroup)[NuWindGCount - 1];
+     }
+     return 0;
+ }
+@@ -79,10 +112,11 @@
+ {
+     int end;
+ 
+-    end = count + NuWindMtxIndex;
+-    if (end < 1024) {
++    int limit = pc_matrices ? pc_matrix_limit : 1023;
++    if (count >= 0 && count <= limit - NuWindMtxIndex) {
++        end = count + NuWindMtxIndex;
+         NuWindMtxIndex = end;
+-        return &NuWindMtxs[end - count];
++        return &(pc_matrices ? pc_matrices : NuWindMtxs)[end - count];
+     }
+     return 0;
+ }
+@@ -96,8 +130,8 @@
+ }
+ 
+ 
+-struct nuwindgrp_s *NuWindCreate(struct nuinstance_s *instance, struct nuvec4_s *points, short count,
+-                                 float wind, float height, int reactive)
++static struct nuwindgrp_s *wind_create(struct nuinstance_s *instance, struct nuvec4_s *points, int count,
++                                          float wind, float height, int reactive, const float *yaw)
+ {
+     struct nuwindgrp_s *grp;
+     struct numtx_s *mtx;
+@@ -110,6 +144,7 @@
+     mtx = NuWindAllocMtxs(count);
+     if (grp != 0 && mtx != 0) {
+         grp->instance = instance;
++        grp->pc = yaw != 0;
+         grp->height = height;
+         grp->reactive = reactive;
+         grp->mtxs = mtx;
+@@ -119,7 +154,11 @@
+         maxx = maxy = maxz = -10000000.0f;
+         for (i = 0; i < count; i++, mtx++) {
+             NuMtxSetIdentity(mtx);
+-            NuMtxPreRotateY(mtx, NuWindRand());
++            if (yaw) {
++                nw_grass_yaw(mtx, yaw[i]);
++            } else {
++                NuMtxPreRotateY(mtx, NuWindRand());
++            }
+             mtx->_11 = points[i].w;
+             mtx->_00 *= points[i].w;
+             mtx->_02 *= points[i].w;
+@@ -128,7 +167,7 @@
+             mtx->_30 = points[i].x;
+             mtx->_31 = points[i].y;
+             mtx->_32 = points[i].z;
+-            mtx->_33 = wind * points[i].w;
++            mtx->_33 = yaw ? points[i].w : wind * points[i].w;
+             if (points[i].x < minx) {
+                 minx = points[i].x;
+             }
+@@ -154,12 +193,30 @@
+         grp->centrex = x;
+         grp->centrey = y;
+         grp->centrez = z;
++        if (yaw) {
++            x = maxx - x;
++            y = maxy - y;
++            z = maxz - z;
++        }
+         grp->radiussq = x * x + y * y + z * z + 1.0f;
+         return grp;
+     }
+     NuWindFreeGrp(grp);
+     NuWindFreeMtxs(mtx, count);
+     return 0;
++}
++
++
++struct nuwindgrp_s *NuWindCreate(struct nuinstance_s *instance, struct nuvec4_s *points, short count,
++                                 float wind, float height, int reactive)
++{
++    return wind_create(instance, points, count, wind, height, reactive, 0);
++}
++
++void nw_wind_grass_group(struct nuinstance_s *instance, struct nuvec4_s *points, int count,
++                        float wind, float height, _Bool reactive, const float *yaw)
++{
++    wind_create(instance, points, count, wind, height, reactive, yaw);
+ }
+ 
+ 
+@@ -174,6 +231,26 @@
+         return 1;
+     }
+     return 0;
++}
++
++
++static void wind_update_pc(const struct nuvec_s *player)
++{
++    float response = nw_grass_wind_step(&pc_wind_time);
++    for (int i = 0; i < NuWindGCount; i++) {
++        struct nuwindgrp_s *grp = &pc_groups[i];
++        float dx = grp->centrex - global_camera.mtx._30;
++        float dy = grp->centrey - global_camera.mtx._31;
++        float dz = grp->centrez - global_camera.mtx._32;
++        float reach = global_camera.farclip + nw_grass_radius(grp->radiussq);
++        grp->visible = dx * dx + dy * dy + dz * dz < reach * reach;
++        if (grp->visible) {
++            for (int j = 0; j < grp->count; j++) {
++                nw_grass_wind_bend(&grp->mtxs[j], player, grp->wind, grp->height, grp->reactive,
++                                   pc_wind_time, response);
++            }
++        }
++    }
+ }
+ 
+ 
+@@ -188,6 +265,10 @@
+     float swayx, swayz, pushx, pushz, mag;
+     int i, j;
+ 
++    if (NuWindGCount && pc_groups && pc_groups[0].pc) {
++        wind_update_pc(pos);
++        return;
++    }
+     NuWindDir += 0x85;
+     NuWindDir2 += 0x179;
+     gust = NuTrigTable[NuWindDir & 0xFFFF] * 8192.0f;
+@@ -196,7 +277,7 @@
+     wind.z = NuTrigTable[(int)gust & 0xFFFF] * 0.75f - NuTrigTable[NuWindDir2 & 0xFFFF] * 0.15f;
+     NuWindWave += 0x1F5;
+ 
+-    grp = NuWindGroup;
++    grp = pc_groups ? pc_groups : NuWindGroup;
+     for (i = 0; i < NuWindGCount; i++, grp++) {
+         dx = grp->centrex - global_camera.mtx._30;
+         dy = grp->centrey - global_camera.mtx._31;
+@@ -311,6 +392,7 @@
+ 
+ void NuWindInit(void)
+ {
++    pc_wind_time = 0;
+     NuWindDir = 0;
+     NuWindDir2 = 0;
+     NuWindWave = 0;
+@@ -326,7 +408,7 @@
+     float saved23, saved33;
+     int i, j;
+ 
+-    grp = NuWindGroup;
++    grp = pc_groups ? pc_groups : NuWindGroup;
+     for (i = 0; i < NuWindGCount; i++, grp++) {
+         if (grp->visible) {
+             grp->drawn = 0;
+@@ -336,7 +418,9 @@
+                 saved33 = mtx->_33;
+                 mtx->_23 = 0.0f;
+                 mtx->_33 = 1.0f;
+-                if (NuRndrGScnObj(scene->gobjs[grp->instance->objid], mtx)) {
++                struct nugobj_s *object = scene->gobjs[grp->instance->objid];
++                int visible = grp->pc ? nw_rndr_grass(object, mtx) : NuRndrGScnObj(object, mtx);
++                if (visible) {
+                     grp->drawn = 1;
+                 }
+                 mtx->_23 = saved23;

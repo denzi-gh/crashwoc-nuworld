@@ -15,6 +15,7 @@
 #include "platform/log.h"
 #include "port/animpc.h"
 #include "port/animpc_internal.h"
+#include "port/game.h"
 #include "port/nuanimpc/nuanimpc_objects.h"
 
 #define TABLE_OBJECTS 64
@@ -48,6 +49,8 @@ int edanimFileLoad__retail(char *filename);
 int edanimLookupSpecial(char *name);
 int edanimLookupInstanceIndex(int special);
 extern struct numtx_s numtx_identity;
+extern unsigned char object_switches[128];
+extern struct nuvec_s *edmainQueryLocVec(void);
 extern int LookupDebrisEffect(char *name);
 extern int edbitsLookupSoundFX(char *name);
 extern void edbitsSoundPlay(struct nuvec_s *pos, int id);
@@ -56,13 +59,106 @@ extern void AddVariableShotDebrisEffectMtx2(int effect, struct nuvec_s *pos, int
 
 static NUANIMPCOBJECTS_s *dynamic_amt;
 static struct edanimparam_s *dynamic_entries;
+typedef struct AmtActivation {
+    float remaining_ticks;
+    bool initialized, active, pending, started;
+} AmtActivation;
+
+static AmtActivation *activations;
+static uint32_t activation_count;
+static int amt_contact = -1;
+static int pending_contact = -1;
 
 void nw_animpc_amt_reset(void)
 {
     NuAnimPCObjectsFree(dynamic_amt);
     SDL_free(dynamic_entries);
+    SDL_free(activations);
     dynamic_amt = NULL;
     dynamic_entries = NULL;
+    activations = NULL;
+    activation_count = 0;
+    amt_contact = pending_contact = -1;
+}
+
+void nw_animpc_amt_contact(int platform)
+{
+    pending_contact = platform;
+}
+
+bool nw_animpc_amt_begin_update(void)
+{
+    amt_contact = pending_contact;
+    pending_contact = -1;
+    return activations != NULL;
+}
+
+/* Contacts and delayed starts are AMT controls. Zero-delay retail triggers
+   continue through the existing scene update switch. */
+struct edanimparam_s *nw_animpc_amt_entry(int index);
+
+bool nw_animpc_amt_trigger(int index, struct nuinstanim_s *anim, float dt, struct nuspecial_s *special)
+{
+    if ((uint32_t)index >= activation_count) {
+        return false;
+    }
+    const struct edanimparam_s *entry = nw_animpc_amt_entry(index);
+    int trigger = entry->switch_type;
+    bool terrain = trigger >= NUANIMPC_TRIGGER_TERRAIN && trigger <= NUANIMPC_TRIGGER_TERRAIN_LOOP;
+    if (!terrain && (!(entry->switch_delay > 0) || trigger == NUANIMPC_TRIGGER_NONE ||
+                     trigger == NUANIMPC_TRIGGER_NO_ANIM)) {
+        return false;
+    }
+
+    AmtActivation *state = &activations[index];
+    bool gated = trigger == NUANIMPC_TRIGGER_SWITCH || trigger == NUANIMPC_TRIGGER_PROXIMITY ||
+                 trigger == NUANIMPC_TRIGGER_TERRAIN;
+    bool once = trigger == NUANIMPC_TRIGGER_SWITCH_ONCE || trigger == NUANIMPC_TRIGGER_PROXIMITY_ONCE ||
+                trigger == NUANIMPC_TRIGGER_TERRAIN_ONCE;
+    bool active = true;
+    if (terrain) {
+        active = entry->bouncy_instance >= 0 && entry->bouncy_instance == amt_contact;
+    } else if (trigger <= NUANIMPC_TRIGGER_SWITCH_LOOP) {
+        active = entry->switch_id >= 0 && entry->switch_id < 128 && object_switches[entry->switch_id];
+    } else if (trigger <= NUANIMPC_TRIGGER_PROXIMITY_LOOP) {
+        struct nuvec_s *player = edmainQueryLocVec();
+        float distance = player ? NuVecDist((struct nuvec_s *)&special->mtx._30, player, 0) : 0;
+        active = distance < entry->switch_var;
+    }
+
+    bool entered = active && !state->active;
+    state->active = active;
+    if (!state->initialized || (gated && !active)) {
+        state->initialized = true;
+        state->pending = false;
+        anim->playing = 0;
+        anim->waiting = 0;
+    }
+    if (state->pending) {
+        state->remaining_ticks -= dt;
+    } else if (active && !anim->playing &&
+               (trigger != NUANIMPC_TRIGGER_TERRAIN_ONCE || entered) &&
+               (trigger < NUANIMPC_TRIGGER_PLAY || !state->started)) {
+        state->remaining_ticks = entry->switch_delay / (float)nw_game_tick_seconds();
+        state->pending = true;
+    }
+    if (state->pending && state->remaining_ticks <= 0) {
+        state->pending = false;
+        state->started = true;
+        if (once) {
+            anim->repeating = 0;
+        } else if (trigger == NUANIMPC_TRIGGER_SWITCH_LOOP || trigger == NUANIMPC_TRIGGER_PROXIMITY_LOOP ||
+                   trigger == NUANIMPC_TRIGGER_TERRAIN_LOOP || trigger == NUANIMPC_TRIGGER_PLAY_LOOP) {
+            anim->repeating = 1;
+        }
+        if (!gated) {
+            anim->ltime = 1.0f;
+            anim->backwards = 0;
+        }
+        anim->waiting = 0;
+        anim->playing = 1;
+    }
+    return true;
 }
 
 int nw_animpc_amt_count(void)
@@ -254,6 +350,15 @@ static NUANIMPCOBJECTS_s *read_objects(const char *anm, char *txt, size_t txt_si
     SDL_free(text);
     if (!objects) {
         nw_log_warn(NW_LOG_LOAD, "animpc: %s", error.text);
+        return NULL;
+    }
+    for (uint32_t i = 0; i < objects->count; i++) {
+        const NUANIMPCOBJECT_s *def = &objects->objects[i];
+        if (!isfinite(def->delay) || def->switch_number < -1 || def->switch_number >= 128) {
+            nw_log_warn(NW_LOG_LOAD, "animpc: %s: %s has an invalid delay or switch", txt, def->name);
+            NuAnimPCObjectsFree(objects);
+            return NULL;
+        }
     }
     return objects;
 }
@@ -320,15 +425,20 @@ int edanimFileLoad(char *filename)
     int loaded = 1;
     if (nw_animpc_comparing()) {
         loaded = fits(objects) ? compare_tables(filename, objects, txt) : edanimFileLoad__retail(filename);
+    } else if (objects->count && !(activations = SDL_calloc(objects->count, sizeof(*activations)))) {
+        loaded = edanimFileLoad__retail(filename);
     } else if (!fits(objects)) {
         if (load_dynamic(objects, txt)) {
+            activation_count = objects->count;
             nw_log_info(NW_LOG_LOAD, "animpc: %s gives the level %u dynamically allocated animated objects",
                         txt, objects->count);
             return 1;
         }
+        nw_animpc_amt_reset();
         nw_log_warn(NW_LOG_LOAD, "animpc: %s: could not load dynamic AMT data", txt);
         loaded = edanimFileLoad__retail(filename);
     } else {
+        activation_count = objects->count;
         for (uint32_t i = 0; i < objects->count; i++) {
             set_entry(&AnimParams[i], &objects->objects[i]);
         }

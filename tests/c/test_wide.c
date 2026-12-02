@@ -8,6 +8,7 @@
 #include "nu3d/nuvport.h"
 #include "numath/numtx.h"
 #include "port/wide.h"
+#include "port/cutrules.h"
 
 extern float WUMPAOBJSX, WUMPATXTSX, LIVESOBJSX, CRATEOBJSX, PANELCRUNCHX, FIREBOSSBARX;
 extern float PANEL3DMULX;
@@ -138,9 +139,12 @@ int main(void)
     nw_wide_draw_distance(100);
     nw_wide_poll();
 
-    struct instNUGCUTSCENE_s chamber = { 0 }, other = { 0 };
-    memcpy(chamber.name, "tro\\inchambr.cut", sizeof(chamber.name));
-    memcpy(other.name, "ro2\\corridor.cut", sizeof(other.name));
+    /* the holds are INCHAMBR.TXT's wide_hold lines, read as a CUT's load reads them (port/cutrules.h) */
+    static struct NUGCUTSCENE_s chamber_def, other_def;
+    struct instNUGCUTSCENE_s chamber = { .def = &chamber_def }, other = { .def = &other_def };
+    nw_cut_rules_read("levels\\b\\intro\\inchambr.cut", &chamber_def);
+    nw_cut_rules_read("levels\\b\\intro2\\corridor.cut", &other_def);
+    CHECK(nw_cut_rules(&chamber_def) && nw_cut_rules(&chamber_def)->hold_count == 3 && !nw_cut_rules(&other_def));
     char tiny_name[] = "CS_Tiny_group", dingo_name[] = "CS_Dingo_group", cortex_name[] = "CS_Cortex_group";
     struct NUGCUTCHAR_s tiny = { .name = tiny_name }, dingo = { .name = dingo_name }, cortex = { .name = cortex_name };
     nw_wide_set(4.0f / 3.0f, 16.0f / 9.0f);

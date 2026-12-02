@@ -114,6 +114,10 @@ void edanimRegisterBaseScene(struct nugscn_s *scene);
 void edanimParamReset(void);
 int edanimFileLoad(char *filename);
 void edanimUpdateObjects(float dt);
+void nw_animpc_amt_contact(int platform);
+extern unsigned char object_switches[128];
+int __real_edbitsLookupSoundFX(char *name);
+void __real_edbitsSoundPlay(struct nuvec_s *pos, int id);
 extern struct grassclump_s GrassClumps[64];
 extern int edgra_units_used, NuWindGCount, NuWindMtxIndex;
 extern struct numtx_s NuWindMtxs[1024];
@@ -525,6 +529,110 @@ static const Mode modes[] = {
 };
 static const Mode *mode;
 static bool native_fixture;
+static const char *amt_overlay;
+#ifdef NW_TEST_WRAP_AMT_SOUND
+static bool trace_amt_sound;
+static struct nuvec_s amt_sound_pos[2];
+static unsigned amt_sound_count[2];
+
+int __wrap_edbitsLookupSoundFX(char *name)
+{
+    if (!trace_amt_sound) {
+        return __real_edbitsLookupSoundFX(name);
+    }
+    return !strcmp(name, "amt_left") ? 0 : !strcmp(name, "amt_right") ? 1 : -1;
+}
+
+void __wrap_edbitsSoundPlay(struct nuvec_s *pos, int id)
+{
+    if (!trace_amt_sound) {
+        __real_edbitsSoundPlay(pos, id);
+    } else if (id >= 0 && id < 2) {
+        amt_sound_pos[id] = *pos;
+        amt_sound_count[id]++;
+    }
+}
+#endif
+
+static void check_amt_fixture(char *path)
+{
+    struct nuinstanim_s anim[4] = {0};
+    struct nuinstance_s instance[5] = {0};
+    char names[5][16] = { "amt_gate", "amt_once", "amt_loop", "amt_switch", "amt_audio" };
+    struct nuspecial_s special[5] = {0};
+    struct nugscn_s scene = {
+        .instances = instance, .numinstance = 5, .specials = special, .numspecial = 5,
+    };
+    TerrainSetType *terrain = SDL_calloc(1, sizeof(*terrain));
+    CHECK(terrain != NULL);
+    if (!terrain) {
+        return;
+    }
+    for (int i = 0; i < 5; i++) {
+        NuMtxSetIdentity(&instance[i].mtx);
+        NuMtxSetIdentity(&special[i].mtx);
+        special[i].instance = &instance[i];
+        special[i].name = names[i];
+        if (i < 4) {
+            NuMtxSetIdentity(&anim[i].mtx);
+            anim[i].ltime = 1;
+            anim[i].playing = 1;
+            instance[i].anim = &anim[i];
+        }
+        if (i < 3) {
+            terrain->platdata[i].instance = i;
+            terrain->platdata[i].curmtx = &anim[i].mtx;
+        }
+    }
+    instance[4].mtx._30 = 10;
+    TerrainSetCur(terrain);
+    edanimRegisterBaseScene(&scene);
+    edanimParamReset();
+#ifdef NW_TEST_WRAP_AMT_SOUND
+    trace_amt_sound = true;
+    SDL_zeroa(amt_sound_count);
+#endif
+    CHECK(edanimFileLoad(path));
+    edanimUpdateObjects(0);
+    CHECK(!anim[0].playing && !anim[1].playing && !anim[2].playing && !anim[3].playing);
+    nw_animpc_amt_contact(0);
+    edanimUpdateObjects(1);
+    CHECK(!anim[0].playing);
+    edanimUpdateObjects(1);
+    CHECK(!anim[0].playing);
+    for (int i = 0; i < 3; i++) {
+        nw_animpc_amt_contact(0);
+        edanimUpdateObjects(1);
+        CHECK((bool)anim[0].playing == (i == 2));
+    }
+    edanimUpdateObjects(1);
+    CHECK(!anim[0].playing);
+
+    nw_animpc_amt_contact(1);
+    object_switches[3] = 1;
+    edanimUpdateObjects(1);
+    CHECK(!anim[1].playing && !anim[3].playing);
+    edanimUpdateObjects(1);
+    CHECK(!anim[1].playing && !anim[3].playing);
+    edanimUpdateObjects(1);
+    CHECK(anim[1].playing && !anim[1].repeating && anim[1].ltime == 1);
+    CHECK(anim[3].playing && !anim[3].repeating && anim[3].ltime == 1);
+    object_switches[3] = 0;
+    nw_animpc_amt_contact(2);
+    edanimUpdateObjects(1);
+    CHECK(anim[2].playing && anim[2].repeating);
+    edanimUpdateObjects(1);
+    CHECK(anim[2].playing);
+#ifdef NW_TEST_WRAP_AMT_SOUND
+    CHECK(amt_sound_count[0] > 0 && amt_sound_count[1] > 0);
+    CHECK(amt_sound_pos[0].x == 8 && amt_sound_pos[1].x == 13);
+    trace_amt_sound = false;
+#endif
+    edanimParamReset();
+    edanimRegisterBaseScene(NULL);
+    TerrainSetCur(NULL);
+    SDL_free(terrain);
+}
 
 /* Fixture IDs address a scene whose physical instance indices run backwards. */
 static void check_native_fixture(void)
@@ -581,6 +689,14 @@ static int retail_main(int argc, char **argv)
     if (native_fixture) {
         NuFileInitEx(1, 1);
         check_native_fixture();
+        return 0;
+    }
+    if (amt_overlay) {
+        NuFileInitEx(1, 1);
+        char compact[] = "LEVELS/A/CASTLE_C/CASTLE_C.ANM";
+        char dynamic[] = "LEVELS/A/CASTLE/CASTLE.ANM";
+        check_amt_fixture(compact);
+        check_amt_fixture(dynamic);
         return 0;
     }
     size_t size = 0x2400000; /* the scene viewer's buffer */
@@ -676,6 +792,14 @@ int main(int argc, char *argv[])
         return 1;
     }
     nw_shim_file_init(&retail_vfs);
+    if (mode->level == edanim_level) {
+        amt_overlay = getenv("NUWORLD_AMT_TEST_OVERLAY");
+        if (amt_overlay && !nw_vfs_overlay(&retail_vfs, amt_overlay, NULL, NULL)) {
+            fprintf(stderr, "AMT test overlay: %s\n", SDL_GetError());
+            SDL_free(elf);
+            return 1;
+        }
+    }
     if (mode->level == edobj_level) {
         obj_reference = getenv("NUWORLD_OBJ_REFERENCE");
         obj_overlay = getenv("NUWORLD_OBJPC_TEST_OVERLAY");
@@ -718,6 +842,16 @@ int main(int argc, char *argv[])
     }
     if (state == NW_GAME_FATAL) {
         fprintf(stderr, "retail: %s\n", nw_game_error());
+    }
+    if (amt_overlay) {
+        CHECK(state == NW_GAME_RETURNED);
+        if (!failures) {
+            puts("AMT fixture: contact 0, contact gate, one-shot, loop and switch delay in both loaders");
+#ifdef NW_TEST_WRAP_AMT_SOUND
+            puts("AMT fixture: two sound positions in both loaders");
+#endif
+        }
+        return failures ? 1 : 0;
     }
     if (native_fixture) {
         CHECK(state == NW_GAME_RETURNED);

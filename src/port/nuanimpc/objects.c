@@ -62,6 +62,16 @@ static bool word_every(NUCOREPCTXT_s *txt, void *t)
     return NuCorePCTxtFloat(txt, &SOUND(t)->timing);
 }
 
+static bool word_amt_every(NUCOREPCTXT_s *txt, void *t)
+{
+    if (!word_every(txt, t)) {
+        return false;
+    }
+    float frames = SOUND(t)->timing;
+    return (isfinite(frames) && frames >= 1.0f && frames < 0x1p31f) ||
+           NuCorePCTxtFail(txt, "every must be at least one frame and below 2^31 frames");
+}
+
 static bool word_at(NUCOREPCTXT_s *txt, void *t)
 {
     SOUND(t)->has_at = true;
@@ -141,7 +151,7 @@ static const NUCOREPCWORD_s particle_words[] = {
 static const NUCOREPCVOCABULARY_s particle_vocabulary = VOCABULARY(particle_words);
 
 static const NUCOREPCWORD_s sound_words[] = {
-    WORD(name, sound_name), WORD(every, every), WORD(at, at), WORD(pos, sound_pos),
+    WORD(name, sound_name), WORD(every, amt_every), WORD(at, at), WORD(pos, sound_pos),
 };
 static const NUCOREPCVOCABULARY_s sound_vocabulary = VOCABULARY(sound_words);
 

@@ -148,27 +148,19 @@ static int resident_intro(void)
         CHECK(!nw_logos_owns(title_definition) && !nw_logos_owns(station_definition));
     CHECK(cutmovie == 1 && next_cut_movie == -1 && nw_intro.on && !nw_intro_ready());
     CHECK(world_scene[0] == station && superbuffer_ptr.charptr == heap_before);
-    CHECK(CutAudio[0] == 173 && CutInst[0]->chain == CutInst[1]);
+    CHECK(CutAudio[0] == 173 && !CutInst[0]->chain); /* the PC player chains the intro's shots */
     CHECK(!CutScene[0]->rigiddef && !CutScene[0]->camdef); /* all tracks come from CSP */
     instNuGCutSceneUpdate(CutInst[0], 0);
     CHECK(fabsf(cutscenecammtx._30 - 7.5f) < 0.0001f);
     for (int i = 0; i < 4; i++) CHECK(!memcmp(&before[i], &target[i]->mtx, sizeof(before[i])));
-    CutInst[0]->time = 45;
-    instNuGCutSceneUpdate(CutInst[0], 1);
+    /* the station on the player's clock: some 45 frames on, its objects have moved */
+    for (int i = 0; i < 90 && CutInst[0]->time < 45; i++) {
+        SetCutMovieRate();
+        instNuGCutSceneUpdate(CutInst[0], 0);
+    }
+    CHECK(cutworldix == 0 && CutInst[0]->time >= 45);
     CHECK(memcmp(&before[1], &target[1]->mtx, sizeof(before[1])) != 0);
     CHECK(superbuffer_ptr.charptr == heap_before);
-    if (SDL_getenv("NUWORLD_INTRO_PROGRESSIVE") && !strcmp(SDL_getenv("NUWORLD_INTRO_PROGRESSIVE"), "1")) {
-        CHECK(!CutInst[2]);
-        for (int i = 2; i <= 10; i++) {
-            cutworldix = i - 2;
-            CutInst[cutworldix]->time = 2;
-            SetCutMovieRate();
-            CHECK(CutInst[i] && CutScene[i] && world_scene[i]);
-            CHECK(CutInst[i - 1]->chain == CutInst[i]);
-            CHECK(!CutInst[i + 1]);
-        }
-        CHECK(!CutInst[10]->chain);
-    }
     if (getenv("NUWORLD_TEST_CSP_SIGNALS")) {
         float *value = nw_signal("test.csp.light");
         CHECK(value);

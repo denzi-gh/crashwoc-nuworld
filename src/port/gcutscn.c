@@ -7,6 +7,7 @@
 
 #include "nw_convert.h"
 #include "port/cloudscn.h"
+#include "port/cutrules.h"
 #include "port/heap.h"
 #include "port/opening.h"
 #include "port/opening/logos.h"
@@ -242,9 +243,13 @@ static void nw_cut_triggers(NwCutLoad *ld, struct NUGCUTSCENE_s *def)
 struct NUGCUTSCENE_s *NuGCutSceneLoad(char *name, union variptr_u *heap, union variptr_u *heapend)
 {
     struct NUGCUTSCENE_s *native = nw_logos_definition(&name);
-    if (native) return native;
-    native = nw_intro_shot_definition(&name);
-    if (native || !name) return native;
+    if (!native) native = nw_intro_shot_definition(&name);
+    if (native) { /* a CSP's: its rules bound with its TXT (port/opening/logos.c) */
+        nw_cloudscn_cut(native);
+        nw_silhouette_cut(native, heap, heapend);
+        return native;
+    }
+    if (!name) return NULL;
     name = nw_opening_data(name);
     heap->charptr = (char *)(((uintptr_t)heap->charptr + 15) & ~(uintptr_t)15);
     int size = NuFileLoadBuffer(name, heap->voidptr, (int)(heapend->charptr - heap->charptr));
@@ -282,7 +287,8 @@ struct NUGCUTSCENE_s *NuGCutSceneLoad(char *name, union variptr_u *heap, union v
         nw_cut_triggers(&ld, def);
     }
     def->bounds = (struct NUGCUTBBOX_s *)NW_CUT_PTR(&ld, def->bounds, sizeof(nw_ps2_NUGCUTBBOX_s));
-    nw_cloudscn_cut(name, def);
-    nw_silhouette_cut(name, def, heap, heapend);
+    nw_cut_rules_read(name, def);
+    nw_cloudscn_cut(def);
+    nw_silhouette_cut(def, heap, heapend);
     return def;
 }

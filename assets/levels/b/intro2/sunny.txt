@@ -2,3 +2,4 @@ scene           main    levels\b\intro\volcano.gsc
 render_group    5
 next_cut_scene  levels\b\intro2\storm
 on_end          next
+storm           gather      ;; the storm gathers over the volcano's sky (port/cloudscn.c)

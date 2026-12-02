@@ -2,7 +2,7 @@
    shots while loading the title, then change ownership between updates of the scene list. */
 #include "port/opening/internal.h"
 #include "port/opening/logos.h"
-#include "port/gcutpc/nugcutpc_config.h"
+#include "port/gcutpc/nugcutpc_player.h"
 #include "game/cut.h"
 
 extern struct csc_s *CutChar;
@@ -10,8 +10,11 @@ extern struct csccache_s ghg_insts[];
 extern struct scenecache_s scene_insts[];
 extern s32 ghg_inst_count, scene_inst_count, gamesfx_channel, set_cutscenecammtx;
 s32 NuSoundKeyStatus(unsigned channel);
-void CutSceneEndFunction(struct instNUGCUTSCENE_s *instance);
-void CutSceneNextFunction(struct instNUGCUTSCENE_s *instance);
+void instNuGCutSceneUpdate__retail(struct instNUGCUTSCENE_s *scene, int paused);
+int sceGsSyncV(int mode);
+void NuSoundUpdate(void);
+extern s32 cut_on;
+extern int nw_hz; /* the game's ticks a second: 50 or 60 (src/port/hz.c) */
 extern struct game_s Game;
 s32 LoadCutComponents(struct cutscenedesc_s *shots, struct csc_s *cast);
 s32 NuSoundStopStream(s32 channel);
@@ -32,17 +35,18 @@ typedef struct ShotSlots {
 
 static ShotSlots parked;
 static struct csc_s cast[SLOTS + 1];
-static NUGCUTPCSCENE_s *clip;
-static NUGCUTPCCONFIG_s *config;
-static NUGCUTPCCONFIG_s *following[SLOTS];
+/* Movie 1 as the PC player reads it: the station shot (clip, config) and the TXTs of the shots after it, all
+   owned by movie. The player keeps the intro's clock and decides when a shot ends, which comes next and when its
+   voice plays; the game's cut instances only draw each shot at the player's time. */
+static NUGCUTPCMOVIEDEF_s *movie;
+static instNUGCUTPCMOVIE_s *player;
+static const NUGCUTPCSCENE_s *clip;
+static const NUGCUTPCCONFIG_s *config;
+static const NUGCUTPCCONFIG_s *following[SLOTS];
 static char following_cuts[SLOTS][256];
 static bool ready, playing, sound_requested;
-static int pending_shot;
-static Uint64 previous_tick;
-static Uint64 worst_load_frame;
-static bool loaded_last_tick;
-/* A clock and an end callback for the existing movie chain. The geometry and camera
-   of this shot are evaluated entirely by the PC player. */
+/* The station's cut instance has nothing to play: a duration for the game's cut system. Its camera and objects
+   are sampled from the CSP at the player's time (nw_opening_sample_intro). */
 static struct NUGCUTSCENE_s timeline;
 typedef struct StationRigid {
     struct nuinstance_s *target;
@@ -75,18 +79,13 @@ static void discard_parked(void)
 
 static void release_intro(void)
 {
-    pending_shot = 0;
-    previous_tick = 0;
-    worst_load_frame = 0;
-    loaded_last_tick = false;
     discard_parked();
     nw_csp_release_intro_shots();
-    NuGCutPCSceneFree(clip);
-    NuGCutPCConfigFree(config);
-    for (int i = 1; i < SLOTS; i++) {
-        NuGCutPCConfigFree(following[i]);
-        following[i] = NULL;
-    }
+    instNuGCutPCMovieDestroy(player);
+    player = NULL;
+    NuGCutPCMovieFree(movie);
+    movie = NULL;
+    SDL_zeroa(following);
     clip = NULL;
     config = NULL;
     station_frame = NULL;
@@ -108,6 +107,8 @@ void CloseCutMovie(s32 all)
     nw_intro.on = false;
 }
 
+extern s32 Paused;
+
 static bool load_files(void)
 {
     const NwTexAnimIO *io = &nw_opening_io;
@@ -117,23 +118,19 @@ static bool load_files(void)
     if (!io->read(io->context, index, &file)) return false;
     NUGCUTPCMOVIES_s *movies = NuGCutPCMoviesRead(file.bytes, file.size, index, &error);
     io->release(io->context, &file);
-    const char *base = movies ? NuGCutPCMovieCut(movies, 1) : NULL;
-    char txt[256];
-    bool fits = base && SDL_snprintf(clip_path, sizeof(clip_path), "%s.csp", base) < (int)sizeof(clip_path);
-    if (fits) {
-        SDL_snprintf(txt, sizeof(txt), "%s.txt", base);
-    }
+    movie = movies ? NuGCutPCMovieOpen(movies, 1, &nw_opening_movie_files, &error) : NULL;
     NuGCutPCMoviesFree(movies);
-    if (!fits || !io->read(io->context, clip_path, &file)) return false;
-    clip = NuGCutPCSceneLoad(file.bytes, file.size, &error);
-    io->release(io->context, &file);
-    if (clip && io->read(io->context, txt, &file)) {
-        config = NuGCutPCConfigure(file.bytes, file.size, txt, &error);
-        io->release(io->context, &file);
+    const NUGCUTPCSHOT_s *station = NuGCutPCMovieShot(movie, 0);
+    if (!station || SDL_snprintf(clip_path, sizeof(clip_path), "%s.csp", station->base) >= (int)sizeof(clip_path)) {
+        SDL_Log("opening: movie 1: %s", movie ? "path too long" : error.text);
+        return false;
     }
-    if (!config) SDL_Log("opening: %s: %s", clip_path, error.text);
-    else station_frame = nw_csp_events(clip_path, config);
-    return config && NuGCutPCCameraShown(clip, 1) >= 0;
+    clip = station->scene;
+    config = station->config;
+    for (uint32_t i = 1; i < SLOTS && i < NuGCutPCMovieShotCount(movie); i++)
+        following[i] = NuGCutPCMovieShot(movie, i)->config;
+    station_frame = nw_csp_events(clip_path, config);
+    return NuGCutPCCameraShown(clip, 1) >= 0;
 }
 
 static void shot_csp_path(const char *cut, char *path, size_t size)
@@ -148,8 +145,8 @@ struct NUGCUTSCENE_s *nw_intro_shot_definition(char **name)
         if (*name != following_cuts[i]) continue;
         char path[sizeof following_cuts[i]];
         shot_csp_path(*name, path, sizeof(path));
-        struct NUGCUTSCENE_s *def = nw_csp_load_intro_shot(path, cast, following[i]);
-        if (!def && NuFileSize(*name) <= 0) {
+        struct NUGCUTSCENE_s *def = nw_csp_load_intro_shot(path, cast, following[i], NuGCutPCMovieShot(movie, i)->scene);
+        if (!def) {
             SDL_Log("opening: no playable definition for %s", path);
             *name = NULL;
         }
@@ -161,7 +158,6 @@ struct NUGCUTSCENE_s *nw_intro_shot_definition(char **name)
 /* Each sidecar selects its scene, render group, stream and successor. */
 static bool read_following(struct cutscenedesc_s *shots)
 {
-    const NwTexAnimIO *io = &nw_opening_io;
     const NUGCUTPCCONFIG_s *previous = config;
     for (int i = 1; i < SLOTS; i++) {
         const char *base = previous->next_cut_scene;
@@ -169,26 +165,13 @@ static bool read_following(struct cutscenedesc_s *shots)
         if (!base || SDL_snprintf(txt, sizeof(txt), "%s.txt", base) >= (int)sizeof(txt) ||
             SDL_strlen(base) + 4 < 16) return false; /* legacy instance name is the trailing 16 bytes */
         SDL_snprintf(following_cuts[i], sizeof(following_cuts[i]), "%s.cut", base);
-        for (int j = 1; j < i; j++)
-            if (!SDL_strcasecmp(following_cuts[j], following_cuts[i])) return false;
-        NwTexAnimFile file;
-        if (!io->read(io->context, txt, &file)) return false;
-        NUGCUTPCERROR_s error = {0};
-        NUGCUTPCCONFIG_s *shot = NuGCutPCConfigure(file.bytes, file.size, txt, &error);
-        io->release(io->context, &file);
-        following[i] = shot;
+        const NUGCUTPCCONFIG_s *shot = following[i]; /* the movie followed the same next_cut_scene */
         if (!shot || shot->scene_count != 1 || shot->sfx_count > 1 || !isfinite(shot->fpsec) || shot->fpsec <= 0) return false;
         if (shot->sfx_count && (!shot->sfx->per_language || !isnan(shot->sfx->frame) ||
             !isnan(shot->sfx->pos[0]) || shot->sfx->id < 0 || shot->sfx->id > INT32_MAX - 1024)) return false;
         shots[i] = (struct cutscenedesc_s){ (char *)shot->scenes[0].path, following_cuts[i],
             shot->sfx_count ? shot->sfx->id : -1, shot->render_group };
         if (NuFileSize(shots[i].gscname) <= 0) return false;
-        if (NuFileSize(shots[i].cutname) <= 0) {
-            char path[sizeof following_cuts[i]];
-            shot_csp_path(shots[i].cutname, path, sizeof(path));
-            if (!io->read(io->context, path, &file)) return false;
-            io->release(io->context, &file);
-        }
         if (shot->on_end == NUGCUTPC_END_MOVIE)
             return !shot->next_cut_scene && scene_inst_count + i <= SLOTS;
         if (shot->on_end != NUGCUTPC_END_NEXT) return false;
@@ -255,11 +238,6 @@ void nw_intro_prepare(void)
     if (archive) NuDatClose(archive);
     struct csc_s *title_cast = CutChar;
     swap_shots(&parked);
-    const char *mode = SDL_getenv("NUWORLD_INTRO_PROGRESSIVE");
-    if (mode && !SDL_strcmp(mode, "1") && shots[2].cutname) {
-        shots[2] = (struct cutscenedesc_s){0};
-        pending_shot = 2;
-    }
     int count = LoadCutComponents(shots + 1, cast);
     swap_shots(&parked);
     CutChar = title_cast;
@@ -281,27 +259,93 @@ void nw_intro_prepare(void)
     ready = true;
     for (int i = 0; i <= count; i++) ready = ready && parked.inst[i] && parked.world[i];
     if (!ready) { discard_parked(); return; }
-    parked.inst[0]->chain = parked.inst[1];
-    instNuGCutSceneSetEndCallback(parked.inst[0], CutSceneNextFunction);
     SDL_Log("opening: prepared %s and %d shots on the resident station", clip_path, count + 1);
 }
 
 bool nw_intro_ready(void) { return ready; }
+
+/* The player's host. What the game's cut chain did at the end of a shot (instNuGCutSceneUpdate's chain, then
+   CutSceneNextFunction and CutSceneEndFunction), now when the player says so, in the same update. */
+
+/* Shot from the player's time on: the previous one ends, this one starts, already started, and is brought up to its
+   time as a paused update does; the game draws it from now on. */
+static void intro_shot_start(void *context, uint32_t shot)
+{
+    (void)context;
+    if (shot == 0 || !playing) return; /* the station starts with the movie (StartCutMovie) */
+    if (fadeval != 0) fade_rate = nw_hz == 60 ? -8 : -10; /* CutSceneNextFunction's -NW_HZ(10, 8) */
+    struct instNUGCUTSCENE_s *old = CutInst[shot - 1];
+    instNuGCutSceneEnd(old);
+    struct instNUGCUTSCENE_s *next = shot < SLOTS ? CutInst[shot] : NULL;
+    if (!next) { /* a shot the movie has and the game could not load: the movie ends there */
+        cut_on = 0;
+        return;
+    }
+    cutworldix = (s32)shot;
+    instNuGCutSceneStart(next);
+    next->time = instNuGCutPCMovieTime(player);
+    next->speed = 0;
+    next->flags |= NUGCUTSCENE_STARTED | NUGCUTSCENE_UPDATED;
+    instNuGCutSceneUpdate__retail(next, 1);
+}
+
+/* The end of a shot. Before the next shows, as CutSceneNextFunction does it: the next shot becomes the one the game
+   draws and, when it has a voice of its own, the stream playing is stopped and waited for (vblanks pass here). */
+static void intro_shot_end(void *context, uint32_t shot, NuGCutPCOnEnd how)
+{
+    (void)context;
+    if (how == NUGCUTPC_END_MOVIE) {
+        cut_on = 0;
+        return;
+    }
+    const NUGCUTPCSHOT_s *next = NuGCutPCMovieShot(movie, shot + 1);
+    if (!playing || !next || shot + 1 >= SLOTS || !CutInst[shot + 1]) return;
+    cutworldix = (s32)(shot + 1);
+    bool voice = false;
+    for (uint32_t i = 0; i < next->config->sfx_count; i++) voice |= isnan(next->config->sfx[i].frame);
+    if (!voice) return;
+    NuSoundStopStream(4);
+    do {
+        NuSoundUpdate();
+        if (NuSoundKeyStatus(4) == 1) sceGsSyncV(0);
+    } while (NuSoundKeyStatus(4) == 1);
+}
+
+/* A shot's voice on stream 4, in the game's language (the stream before it already stopped: intro_shot_end). */
+static void intro_sound(void *context, uint32_t shot, const NUGCUTPCSFX_s *sfx)
+{
+    (void)context;
+    (void)shot;
+    gamesfx_channel = 4;
+    GameSfx(sfx->id + (sfx->per_language ? Game.language * 4 : 0), NULL);
+}
+
+static bool intro_audio_started(void *context, uint32_t shot)
+{
+    (void)context;
+    (void)shot;
+    return NuSoundKeyStatus(4) == 1;
+}
+
+static const NUGCUTPCPLAYHOST_s intro_host = {
+    .shot_start = intro_shot_start,
+    .shot_end = intro_shot_end,
+    .sound = intro_sound,
+    .audio_started = intro_audio_started,
+};
 
 void nw_opening_commit_intro(void)
 {
     if (nw_go.phase != NW_GO_READY || !ready || cutmovie != 0) return;
     if (!sound_requested) {
         for (int i = 0; i < 5; i++) NuSoundStopStream(i);
-        if (config->sfx_count) {
-            const NUGCUTPCSFX_s *sfx = config->sfx;
-            gamesfx_channel = 4;
-            GameSfx(sfx->id + (sfx->per_language ? Game.language * 4 : 0), NULL);
-        }
+        player = instNuGCutPCMovieCreate(movie, &intro_host);
+        if (!player) return;
+        instNuGCutPCMovieStart(player); /* the voice */
         sound_requested = true;
     }
     /* While the voice starts, STATIONT keeps turning in the title's normal update. */
-    if (config->holdaudio && config->sfx_count && NuSoundKeyStatus(4) != 1) return;
+    if (instNuGCutPCMovieHeld(player) && !intro_audio_started(NULL, 0)) return;
     for (uint32_t i = 0; i < NuGCutPCRigidCount(clip); i++) {
         rigids[i].last_title = rigids[i].target->mtx;
         nw_mul(&rigids[i].carry, &rigids[i].inverse_start, &rigids[i].last_title);
@@ -314,6 +358,11 @@ void nw_opening_commit_intro(void)
     nw_mul(&camera_offset, &inv, &nw_op.real);
     swap_shots(&parked);
     discard_parked();
+    for (int i = 0; i < SLOTS; i++) { /* the player chains the shots */
+        if (!CutInst[i]) continue;
+        CutInst[i]->chain = NULL;
+        instNuGCutSceneSetEndCallback(CutInst[i], NULL);
+    }
     nw_logos_release_clip();
     CutChar = cast;
     cutmovie = 1;
@@ -334,81 +383,17 @@ void nw_opening_commit_intro(void)
     SDL_Log("opening: New Game started the resident intro");
 }
 
-/* Only the game thread can publish GSC materials, fix up the cast and link the
-   instance into the scene list. Run between scene updates, ahead of its first use. */
-static bool prepare_next_shot(int i, Uint64 *scene_ready)
-{
-    const NUGCUTPCCONFIG_s *shot = following[i];
-    char *cut = following_cuts[i];
-    char *path = (char *)shot->scenes[0].path;
-    struct nugscn_s *world = NULL;
-    for (int n = 0; n < scene_inst_count; n++) {
-        if (!SDL_strcasecmp(path, scene_insts[n].path)) {
-            world = scene_insts[n].scene;
-            break;
-        }
-    }
-    if (!world) {
-        if (scene_inst_count >= SLOTS || NuFileSize(path) <= 0) return false;
-        world = NuGScnRead(&superbuffer_ptr.charptr, superbuffer_end.charptr, path);
-        if (!world) return false;
-        scene_insts[scene_inst_count++] = (struct scenecache_s){path, world};
-    }
-    *scene_ready = SDL_GetTicksNS();
-    struct NUGCUTSCENE_s *def = NuGCutSceneLoad(cut, &superbuffer_ptr, &superbuffer_end);
-    if (!def) return false;
-    NuGCutSceneFixUp(def, world, NULL);
-    struct instNUGCUTSCENE_s *inst = instNuGCutSceneCreate(def, NULL, NULL,
-        cut + (SDL_strlen(cut) - 16), &superbuffer_ptr);
-    if (!inst) return false;
-    inst->speed = 0.6f;
-    instNuGCutSceneSetEndCallback(inst, CutSceneEndFunction);
-    CutInst[i] = inst;
-    CutScene[i] = def;
-    world_scene[i] = world;
-    CutAudio[i] = shot->sfx_count ? shot->sfx->id : -1;
-    cutdebgroups[i] = shot->render_group;
-    CutInst[i - 1]->chain = inst;
-    instNuGCutSceneSetEndCallback(CutInst[i - 1], CutSceneNextFunction);
-    return true;
-}
-
-static void advance_preload(void)
-{
-    if (!pending_shot && !loaded_last_tick) return;
-    Uint64 now = SDL_GetTicksNS();
-    if (loaded_last_tick) {
-        Uint64 elapsed = now - previous_tick;
-        if (elapsed > worst_load_frame) {
-            worst_load_frame = elapsed;
-            SDL_Log("opening: longest update interval containing a shot load %llu us",
-                    (unsigned long long)(elapsed / 1000));
-        }
-        loaded_last_tick = false;
-    }
-    /* Leave the first presented frame and its audio handoff untouched. */
-    if (!pending_shot || pending_shot > cutworldix + 2 || CutInst[cutworldix]->time <= 1) return;
-    int i = pending_shot;
-    previous_tick = now;
-    loaded_last_tick = true;
-    Uint64 scene_ready;
-    if (!prepare_next_shot(i, &scene_ready)) {
-        SDL_Log("opening: could not prepare %s, ending after the last ready shot", following_cuts[i]);
-        pending_shot = 0;
-        return;
-    }
-    SDL_Log("opening: prepared shot %d %s in %llu us (scene %llu us)", i, following_cuts[i],
-            (unsigned long long)((SDL_GetTicksNS() - now) / 1000),
-            (unsigned long long)((scene_ready - now) / 1000));
-    pending_shot = i + 1 < SLOTS && following[i + 1] ? i + 1 : 0;
-}
-
 void nw_intro_apply_rate(void)
 {
     if (playing && cutmovie == 1 && cutworldix >= 0 && cutworldix < SLOTS) {
-        advance_preload();
-        const NUGCUTPCCONFIG_s *shot = cutworldix ? following[cutworldix] : config;
-        if (shot) CutInst[cutworldix]->speed *= shot->fpsec / 30.0f;
+        /* The player keeps the intro's clock, at SetCutMovieRate's speed; it may end the shot and start the next
+           here (intro_shot_start). The game's instance of the shot now shown only follows its time. */
+        if (!Paused) instNuGCutPCMovieUpdate(player, CutInst[cutworldix]->speed);
+        struct instNUGCUTSCENE_s *shown = CutInst[cutworldix];
+        if (shown && cut_on) {
+            if (!(shown->flags & NUGCUTSCENE_UPDATED)) shown->time = instNuGCutPCMovieTime(player);
+            shown->speed = 0;
+        }
     }
 }
 
@@ -421,10 +406,11 @@ const NUGCUTPCSCENE_s *nw_csp_intro_station(const struct instNUGCUTSCENE_s *scen
     return clip;
 }
 
-void nw_opening_sample_intro(struct instNUGCUTSCENE_s *scene)
+void nw_opening_sample_intro(struct instNUGCUTSCENE_s *scene, int paused)
 {
+    (void)paused;
     if (!playing || cutmovie != 1 || cutworldix != 0 || scene != CutInst[0]) return;
-    float time = scene->time;
+    float time = instNuGCutPCMovieTime(player);
     int camera = NuGCutPCCameraShown(clip, time);
     NUGCUTPCMTX_s sample;
     struct numtx_s m;

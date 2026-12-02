@@ -102,6 +102,7 @@ void nw_opening_skip(struct instNUGCUTSCENE_s *scene)
     }
     nw_op.skip_until = 0;
     scene->time = fminf(to, CutScene[0]->duration - 4.0f); /* under black, the logo's arrival fading in */
+    nw_logos_seek(scene->time);
     SDL_Log("opening: skipped logos to frame %.1f", scene->time);
     fadeval = 255;
     fade_rate = -16;

@@ -36,6 +36,7 @@ typedef struct NwGpuCloud {
 typedef struct NwGpuMesh {
     NwVifMesh mesh;
     unsigned int vao, vbo, ibo;
+    float bounds[2][3];
     NwGpuCloud cloud;
     bool heroes_picture; /* control.gsc's picture of the heroes in the door, left out where their models stand in
                             it (src/port/silhouette.c) */
@@ -193,6 +194,7 @@ typedef struct NwCmd {
             float silhouette_scale;
             bool heroes_black;          /* DRAW/SKIN: one of control.cut's heroes in the door, black against the
                                            light; left out without the silhouettes option (src/port/silhouette.c) */
+            bool grass;                 /* scene draw eligible for ordered instancing of PC vegetation */
             uint32_t ptllist;           /* PARTICLES: the effect list in NwPacket.ptllists */
             bool ptl_own;               /* PARTICLES: a group port/opening draws in a frame of its own
                                            (nw_rndr_particle_own_xform): its sprites as large as its matrix scales */

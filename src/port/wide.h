@@ -2,6 +2,8 @@
 #ifndef NUWORLD_PORT_WIDE_H
 #define NUWORLD_PORT_WIDE_H
 
+#include <stdbool.h>
+
 #define NW_WIDE_MIN (4.0f / 3.0f)
 #define NW_WIDE_MAX (32.0f / 9.0f)
 
@@ -9,6 +11,11 @@
 void nw_wide_set(float aspect, float hud);
 /* The GS frame's width: 640 at 4:3, even so that its centre is a whole pixel. Any thread. */
 int nw_wide_width(void);
+bool nw_wide_on(void); /* the picture wider than 4:3 */
+/* A cut character's frame for its root and visibility: the shot's wide_hold frame in widescreen (port/cutrules.h). */
+struct instNUGCUTSCENE_s;
+struct NUGCUTCHAR_s;
+float nw_wide_cut_frame(struct instNUGCUTSCENE_s *scene, struct NUGCUTCHAR_s *who, float frame);
 /* Asks the game thread for nw_wide_set(aspect, hud) at its next frame; the last request wins. Any thread. */
 void nw_wide_request(float aspect, float hud);
 /* Draw radii and the enemies' spawn radius in percent of retail's, from the next nw_wide_poll. Any thread. */

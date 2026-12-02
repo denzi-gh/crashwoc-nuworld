@@ -2,9 +2,11 @@
 
 #include "game/cut.h"
 #include "port/opening/internal.h"
-#include "port/gcutpc/nugcutpc_config.h"
+#include "port/gcutpc/nugcutpc_player.h"
 #include "port/opening/logos.h"
 #include "port/signals.h"
+#include "port/cutrules.h"
+#include "port/wide.h"
 #include "port/subtitles.h"
 #include "gfx/interp.h"
 #include "gfx/rndr.h"
@@ -20,6 +22,7 @@ typedef struct LogoSkeleton {
 typedef struct NativeShot {
     struct NativeShot *next;
     NUGCUTPCSCENE_s *clip;
+    bool borrowed; /* clip belongs to the PC player's movie */
     LogoSkeleton *skeletons;
     float *frame; /* its cut.NAME.frame signal */
     const NUGCUTPCCONFIG_s *config; /* its TXT, when it has one */
@@ -33,14 +36,24 @@ typedef struct NativeShot {
 
 static NativeShot title, *title_shots, *intro_shots;
 static bool awaiting_cast;
-static NUGCUTPCCONFIG_s *config, *next_config; /* the title's TXT and the next shot's */
+/* Movie 0 as the PC player reads it: the logos (title, config), the title after them (next_config), the station
+   beside both; the player keeps their clocks and says when the logos end, the title loops, the station goes round.
+   The game's cut instances only draw each shot at the player's time. */
+static NUGCUTPCMOVIEDEF_s *title_movie;
+static instNUGCUTPCMOVIE_s *title_player;
+static bool station_looped;
+/* The speed the game gave the instance updating now: 0 for its update alone (the player moves it), then back, for
+   what reads it after (the late revision's title texture animations wait while the shot drawn has speed 0). */
+static struct instNUGCUTSCENE_s *speed_held;
+static float held_speed;
+static const NUGCUTPCCONFIG_s *config, *next_config; /* the title's TXT and the next shot's */
 static bool title_loading;  /* LoadCutMovie(0) is loading the titles: their shots come from MOVIES.TXT */
 static char *title_fallback; /* the game's own first title cut, played when the native title cannot be */
 static struct csc_s cast[33];
 static char clip_path[256], next_cut[256], beside_cut[256];
 static char *next_fallback;
 static struct NUGCUTSCENE_s *load_shot(const char *path, struct csc_s *models, NativeShot **list, const char *sequence,
-                                       const NUGCUTPCCONFIG_s *config);
+                                       const NUGCUTPCCONFIG_s *config, const NUGCUTPCSCENE_s *scene);
 
 static void release_shot(NativeShot *shot)
 {
@@ -52,7 +65,7 @@ static void release_shot(NativeShot *shot)
     SDL_free(shot->char_sys.chars);
     SDL_free(shot->locator_sys.locators);
     SDL_free(shot->locator_sys.types);
-    NuGCutPCSceneFree(shot->clip);
+    if (!shot->borrowed) NuGCutPCSceneFree(shot->clip);
     NuGCutPCConfigFree(shot->own);
     SDL_zerop(shot);
 }
@@ -69,6 +82,9 @@ static void release_shots(NativeShot **list)
 
 void nw_logos_release_clip(void)
 {
+    instNuGCutPCMovieDestroy(title_player);
+    title_player = NULL;
+    speed_held = NULL;
     nw_csp_signals_restore();
     nw_csp_lens_restore();
     release_shot(&title);
@@ -87,17 +103,6 @@ static void shot_csp_path(const char *cut, char *path, size_t size)
     SDL_snprintf(path, size, "%.*s.csp", (int)SDL_strlen(cut) - 4, cut);
 }
 
-static bool available(const char *cut)
-{
-    if (NuFileSize((char *)cut) > 0) return true;
-    char path[256];
-    shot_csp_path(cut, path, sizeof(path));
-    const NwTexAnimIO *io = &nw_opening_io;
-    NwTexAnimFile file;
-    if (!io->read(io->context, path, &file)) return false;
-    io->release(io->context, &file);
-    return true;
-}
 
 static NativeShot *find_shot(const struct NUGCUTSCENE_s *def)
 {
@@ -275,9 +280,9 @@ void nw_logos_close(void)
     SDL_free(cut_signals);
     cut_signals = NULL;
     cut_signal_capacity = 0;
-    /* The shared model and scene caches borrow paths from the TXT until movie close. */
-    NuGCutPCConfigFree(config);
-    NuGCutPCConfigFree(next_config);
+    /* The shared model and scene caches borrow paths from the TXTs until movie close. */
+    NuGCutPCMovieFree(title_movie);
+    title_movie = NULL;
     config = next_config = NULL;
 }
 
@@ -343,31 +348,26 @@ static bool read_title(void)
     if (!io->read(io->context, index, &file)) return false;
     NUGCUTPCMOVIES_s *movies = NuGCutPCMoviesRead(file.bytes, file.size, index, &error);
     io->release(io->context, &file);
-    const char *base = movies ? NuGCutPCMovieCut(movies, 0) : NULL;
-    char txt[sizeof clip_path];
-    bool fits = base && SDL_snprintf(clip_path, sizeof clip_path, "%s.csp", base) < (int)sizeof clip_path &&
-        SDL_strlen(clip_path) >= 16;
-    if (fits) SDL_snprintf(txt, sizeof txt, "%s.txt", base);
+    NuGCutPCMovieFree(title_movie);
+    title_movie = movies ? NuGCutPCMovieOpen(movies, 0, &nw_opening_movie_files, &error) : NULL;
     NuGCutPCMoviesFree(movies);
-    if (!fits || !io->read(io->context, clip_path, &file)) return false;
-    title.clip = NuGCutPCSceneLoad(file.bytes, file.size, &error);
-    io->release(io->context, &file);
-    if (!title.clip || !io->read(io->context, txt, &file)) return false;
-    config = NuGCutPCConfigure(file.bytes, file.size, txt, &error);
-    io->release(io->context, &file);
-    if (!config || config->scene_count != 1 || !config->character_count || config->character_count > 32 ||
+    const NUGCUTPCSHOT_s *logos = NuGCutPCMovieShot(title_movie, 0), *after = NuGCutPCMovieShot(title_movie, 1);
+    if (!title_movie) SDL_Log("opening: movie 0: %s", error.text);
+    if (!logos || !after || NuGCutPCMovieShotCount(title_movie) != 2 || logos->beside_count != 1 ||
+        SDL_snprintf(clip_path, sizeof clip_path, "%s.csp", logos->base) >= (int)sizeof clip_path ||
+        SDL_strlen(clip_path) < 16) return false;
+    title.clip = logos->scene;
+    title.borrowed = true;
+    config = logos->config;
+    next_config = after->config;
+    if ( config->scene_count != 1 || !config->character_count || config->character_count > 32 ||
         config->sfx_count > 1 || config->on_end != NUGCUTPC_END_TITLE_MENU || !config->next_cut_scene ||
         SDL_snprintf(next_cut, sizeof next_cut, "%s.cut", config->next_cut_scene) >= (int)sizeof next_cut ||
-        SDL_strlen(next_cut) < 16 || !available(next_cut) || NuFileSize((char *)config->scenes[0].path) <= 0)
+        SDL_strlen(next_cut) < 16 || NuFileSize((char *)config->scenes[0].path) <= 0)
         return false;
     if (config->beside_count != 1 || SDL_snprintf(beside_cut, sizeof beside_cut, "%s.cut", config->beside[0].cut)
-        >= (int)sizeof beside_cut || !available(beside_cut)) return false;
-    char next_txt[sizeof next_cut];
-    SDL_snprintf(next_txt, sizeof next_txt, "%s.txt", config->next_cut_scene);
-    if (!io->read(io->context, next_txt, &file)) return false;
-    next_config = NuGCutPCConfigure(file.bytes, file.size, next_txt, &error);
-    io->release(io->context, &file);
-    if (!next_config || next_config->sfx_count > 1) return false;
+        >= (int)sizeof beside_cut) return false;
+    if (next_config->sfx_count > 1) return false;
     SDL_zero(cast);
     for (unsigned i = 0; i < config->character_count; i++) {
         const NUGCUTPCMODEL_s *model = &config->characters[i];
@@ -510,7 +510,7 @@ bool nw_csp_fidelity(const char *csp_path, struct NUGCUTSCENE_s *cut, struct csc
     unsigned seen[3] = {0};
     float pose_apart = 0;
     bool ok = true;
-    if (palettes && NuGCutPCCharacterCount(clip) && !load_shot(csp_path, models, &list, "fidelity", NULL))
+    if (palettes && NuGCutPCCharacterCount(clip) && !load_shot(csp_path, models, &list, "fidelity", NULL, NULL))
         ok = SDL_SetError("%s: its characters do not fit the models", csp_path);
     struct NUGCUTCAMSYS_s *cams = cut->camdef;
     float duration = SDL_min(NuGCutPCSceneDuration(clip), cut->duration);
@@ -646,8 +646,10 @@ struct NUGCUTSCENE_s *nw_logos_definition(char **name)
     if (*name == next_cut && next_fallback) {
         char path[sizeof next_cut];
         shot_csp_path(next_cut, path, sizeof(path));
-        struct NUGCUTSCENE_s *def = load_shot(path, cast, &title_shots, "title", NULL);
-        if (!def && NuFileSize(next_cut) <= 0) *name = next_fallback;
+        const NUGCUTPCSHOT_s *after = NuGCutPCMovieShot(title_movie, 1);
+        struct NUGCUTSCENE_s *def = after ? load_shot(path, cast, &title_shots, "title", after->config, after->scene)
+                                          : NULL;
+        if (!def) *name = next_fallback; /* the game's own title cut */
         return def;
     }
     if (!awaiting_cast || *name != clip_path) return NULL;
@@ -662,18 +664,26 @@ struct NUGCUTSCENE_s *nw_logos_definition(char **name)
     return NULL;
 }
 
+/* The shot at path: its CSP read here, or scene, borrowed, when the PC player's movie has already read it. */
 static struct NUGCUTSCENE_s *load_shot(const char *path, struct csc_s *models, NativeShot **list, const char *sequence,
-                                       const NUGCUTPCCONFIG_s *config)
+                                       const NUGCUTPCCONFIG_s *config, const NUGCUTPCSCENE_s *scene)
 {
-    const NwTexAnimIO *io = &nw_opening_io;
-    NwTexAnimFile file;
-    if (!io->read(io->context, path, &file)) return NULL;
     NativeShot *shot = SDL_calloc(1, sizeof(*shot));
     NUGCUTPCERROR_s error = {0};
-    if (shot) shot->clip = NuGCutPCSceneLoad(file.bytes, file.size, &error);
-    io->release(io->context, &file);
+    if (shot && scene) {
+        shot->clip = (NUGCUTPCSCENE_s *)scene;
+        shot->borrowed = true;
+    } else if (shot) {
+        const NwTexAnimIO *io = &nw_opening_io;
+        NwTexAnimFile file;
+        if (io->read(io->context, path, &file)) {
+            shot->clip = NuGCutPCSceneLoad(file.bytes, file.size, &error);
+            io->release(io->context, &file);
+        }
+    }
     if (shot && shot->clip && build_definition(shot) && bind_scene(shot, models)) {
         shot->config = config ? config : (shot->own = read_sidecar(path));
+        nw_cut_rules_bind(&shot->definition, shot->config);
         shot->frame = nw_csp_events(path, shot->config);
         shot->next = *list;
         *list = shot;
@@ -688,16 +698,181 @@ static struct NUGCUTSCENE_s *load_shot(const char *path, struct csc_s *models, N
     return NULL;
 }
 
-struct NUGCUTSCENE_s *nw_csp_load_intro_shot(const char *path, struct csc_s *models, const NUGCUTPCCONFIG_s *config)
+struct NUGCUTSCENE_s *nw_csp_load_intro_shot(const char *path, struct csc_s *models, const NUGCUTPCCONFIG_s *config,
+                                             const NUGCUTPCSCENE_s *scene)
 {
-    return load_shot(path, models, &intro_shots, "intro", config);
+    return load_shot(path, models, &intro_shots, "intro", config, scene);
 }
 
 struct NUGCUTSCENE_s *nw_logos_beside_definition(const char *cut)
 {
     char path[sizeof beside_cut];
     shot_csp_path(cut, path, sizeof(path));
-    return load_shot(path, cast, &title_shots, "title", NULL);
+    const NUGCUTPCSHOT_s *logos = NuGCutPCMovieShot(title_movie, 0);
+    const NUGCUTPCSHOT_s *station = logos && logos->beside_count ? logos->beside[0] : NULL;
+    return station ? load_shot(path, cast, &title_shots, "title", station->config, station->scene) : NULL;
+}
+
+/* The player's host for the titles: what the game's cut chain did (instNuGCutSceneUpdate's chain and loop,
+   CutSceneNextLogoFunction), now when the player says so, in the same update. */
+void NewMenu(void *cursor, s32 a, s32 b, s32 c);
+void GameMusic(s32 sfx, s32 i);
+void instNuGCutSceneUpdate__retail(struct instNUGCUTSCENE_s *scene, int paused);
+extern s32 logos_played;
+
+/* The logos end: the title becomes the shot drawn, and the menu opens. */
+static void title_shot_end(void *context, uint32_t shot, NuGCutPCOnEnd how)
+{
+    (void)context;
+    if (shot + 1 >= NuGCutPCMovieShotCount(title_movie) || shot + 1 >= 32 || !CutInst[shot + 1]) return;
+    cutworldix = (s32)(shot + 1);
+    if (how == NUGCUTPC_END_TITLE_MENU) NewMenu(&Cursor, 0, 0, -1);
+}
+
+/* The logos' instance ends; the title's starts at the player's time, already started, brought up to it as a paused
+   update does. */
+static void title_shot_start(void *context, uint32_t shot)
+{
+    (void)context;
+    if (shot == 0 || shot >= 32 || !CutInst[shot]) return;
+    instNuGCutSceneEnd(CutInst[shot - 1]);
+    struct instNUGCUTSCENE_s *next = CutInst[shot];
+    instNuGCutSceneStart(next);
+    next->time = instNuGCutPCMovieTime(title_player);
+    next->flags |= NUGCUTSCENE_STARTED | NUGCUTSCENE_UPDATED;
+    instNuGCutSceneUpdate__retail(next, 1);
+}
+
+/* The title went round: its instance starts again at the player's time. */
+static void title_shot_loop(void *context, uint32_t shot)
+{
+    (void)context;
+    struct instNUGCUTSCENE_s *inst = shot < 32 ? CutInst[shot] : NULL;
+    if (!inst) return;
+    instNuGCutSceneStart(inst);
+    inst->time = instNuGCutPCMovieTime(title_player);
+    inst->flags |= NUGCUTSCENE_STARTED;
+}
+
+static void title_beside_loop(void *context, uint32_t beside)
+{
+    (void)context;
+    if (beside == 0) station_looped = true;
+}
+
+/* The title's music, unless it already plays: the logos seen (StartCutMovie) or skipped (nw_opening_skip). */
+static void title_music(void *context, int32_t id)
+{
+    (void)context;
+    if (!logos_played) GameMusic(id, 0);
+}
+
+/* The logos' sound and its wait stay StartCutMovie's: it plays them only when the logos play from the start. */
+static const NUGCUTPCPLAYHOST_s title_host = {
+    .shot_start = title_shot_start,
+    .shot_end = title_shot_end,
+    .music = title_music,
+    .shot_loop = title_shot_loop,
+    .beside_loop = title_beside_loop,
+};
+
+extern s32 cutmovie_hold, texanimbits, gamesfx_channel;
+extern struct game_s Game;
+void GameSfx(s32 sound, struct nuvec_s *position);
+s32 NuSoundStopStream(s32 channel);
+
+/* The logos' TXT's tex_anim lines (the texture animations' signals, texanimbits); resuming, each the other way. */
+static void title_tex_anim(bool resuming)
+{
+    for (uint32_t i = 0; i < config->tex_anim_count; i++) {
+        bool on = config->tex_anim[i].on != resuming;
+        texanimbits = on ? texanimbits | config->tex_anim[i].bit : texanimbits & ~config->tex_anim[i].bit;
+    }
+}
+
+/* StartCutMovie for the titles, as their TXTs say. Back at the title with the logos seen (logos_played), they
+   resume resume_before_end seconds before their end with the title's music (the next shot's music line); else from
+   their start with their sound (sfx), holding for it with holdaudio (UpdateCutMovie's cutmovie_hold). The player
+   starts with them. False: not the PC titles, StartCutMovie's own. */
+bool nw_logos_start_movie(void)
+{
+    if (cutmovie != 0 || !title.definition.camdef || !title_movie || title_player || !CutInst[0] || !CutScene[0])
+        return false;
+    title_player = instNuGCutPCMovieCreate(title_movie, &title_host);
+    if (!title_player) return false;
+    struct instNUGCUTSCENE_s *logos = CutInst[0];
+    cutmovie_hold = 0;
+    instNuGCutSceneStart(logos);
+    logos->chain = NULL; /* the player chains the titles */
+    instNuGCutSceneSetEndCallback(logos, NULL);
+    instNuGCutPCMovieStart(title_player); /* its sounds are this function's (title_host has none) */
+    if (logos_played && !isnan(config->resume_before_end)) {
+        if (next_config->music != NUGCUTPC_NOT_GIVEN) GameMusic(next_config->music, 0);
+        logos->time = CutScene[0]->duration - config->resume_before_end * config->fpsec;
+        title_tex_anim(true);
+        instNuGCutPCMovieSeek(title_player, logos->time);
+        return true;
+    }
+    title_tex_anim(false);
+    for (uint32_t i = 0; !logos_played && i < config->sfx_count; i++) {
+        const NUGCUTPCSFX_s *sfx = &config->sfx[i];
+        if (!isnan(sfx->frame)) continue;
+        NuSoundStopStream(4);
+        gamesfx_channel = 4;
+        GameSfx(sfx->id + (sfx->per_language ? Game.language * 4 : 0), NULL);
+        if (config->holdaudio) cutmovie_hold = 1;
+    }
+    return true;
+}
+
+/* The game moved the logos to time (the skip): the player jumps there. */
+void nw_logos_seek(float time)
+{
+    if (title_player && cutworldix == 0) instNuGCutPCMovieSeek(title_player, time);
+}
+
+/* Before the shot drawn updates, at the speed the game gave it (SetCutMovieRate's, 0 while the logos wait for their
+   sound): one update of the player, which may end the logos and start the title here (title_shot_start); then the
+   instance follows the player's time. */
+static void title_before_update(struct instNUGCUTSCENE_s *scene, int paused)
+{
+    if (instNuGCutPCMovieShotIndex(title_player) != (uint32_t)cutworldix) return;
+    if (!paused) instNuGCutPCMovieUpdateShot(title_player, scene->speed);
+    struct instNUGCUTSCENE_s *shown = CutInst[cutworldix];
+    if (shown == scene) scene->time = instNuGCutPCMovieTime(title_player);
+    speed_held = scene;
+    held_speed = scene->speed;
+    scene->speed = 0;
+}
+
+/* Before the titles' instances update: the shot drawn (title_before_update); the station, on the player's clock at
+   its own rate (it plays on while the logos wait for their sound), started again at the player's time when it went
+   round. */
+void nw_logos_before_update(struct instNUGCUTSCENE_s *scene, int paused)
+{
+    if (!title_player || cutmovie != 0) return;
+    if (cutworldix >= 0 && cutworldix <= 1 && scene == CutInst[cutworldix]) {
+        title_before_update(scene, paused);
+        return;
+    }
+    if (nw_op.station < 0 || scene != CutInst[nw_op.station] || !instNuGCutPCMovieBesideCount(title_player)) return;
+    station_looped = false;
+    if (!paused) instNuGCutPCMovieUpdateBeside(title_player, NW_CUT_RATE);
+    if (station_looped) {
+        instNuGCutSceneStart(scene);
+        scene->flags |= NUGCUTSCENE_STARTED;
+    }
+    scene->time = instNuGCutPCMovieBesideTime(title_player, 0);
+    speed_held = scene;
+    held_speed = scene->speed;
+    scene->speed = 0;
+}
+
+void nw_logos_after_update(struct instNUGCUTSCENE_s *scene)
+{
+    if (scene != speed_held) return;
+    scene->speed = held_speed;
+    speed_held = NULL;
 }
 
 void nw_logos_title_loading(bool on)
@@ -712,6 +887,7 @@ s32 LoadCutComponents(struct cutscenedesc_s *shots, struct csc_s *characters)
         title_fallback = shots[0].cutname;
         if (read_title() && build_definition(&title)) {
             title.config = config;
+            nw_cut_rules_bind(&title.definition, config);
             title.frame = nw_csp_events(clip_path, config);
             awaiting_cast = true;
             struct cutscenedesc_s native[] = {
@@ -739,6 +915,46 @@ bool nw_logos_camera(struct NUGCUTSCENE_s *def, int index, float time, struct nu
     NuGCutPCCameraMatrix(shot->clip, index, time, &matrix);
     SDL_memcpy(out, &matrix, sizeof(*out));
     return true;
+}
+
+static NativeShot *find_track(const void *desc, bool character, unsigned *index);
+
+/* Widescreen: the shot's wide_lead lines (its TXT, port/cutrules.h). Before at, the object is already flying: its way
+   at at, back along its speed over the 10 frames after (held at from's place before from). offset: how far that
+   moves it from where the shot has it at time. False: no lead now. */
+#define NW_WIDE_LEAD_SPEED_FRAMES 10.0f
+static const NwCutLead *wide_lead(NativeShot *shot, float time, float offset[3], uint32_t *rigid)
+{
+    const NwCutRules *rules = nw_wide_on() ? nw_cut_rules(&shot->definition) : NULL;
+    for (uint32_t i = 0; rules && i < rules->lead_count; i++) {
+        const NwCutLead *lead = &rules->leads[i];
+        if (time >= lead->at) continue;
+        for (uint32_t r = 0; r < NuGCutPCRigidCount(shot->clip); r++) {
+            const char *name = NuGCutPCRigidName(shot->clip, r);
+            if (!name || SDL_strcmp(name, lead->rigid)) continue;
+            NUGCUTPCMTX_s at, later, now;
+            NuGCutPCRigidMatrix(shot->clip, r, lead->at, &at);
+            NuGCutPCRigidMatrix(shot->clip, r, lead->at + NW_WIDE_LEAD_SPEED_FRAMES, &later);
+            NuGCutPCRigidMatrix(shot->clip, r, time, &now);
+            float back = SDL_max(time, lead->from) - lead->at;
+            for (int k = 0; k < 3; k++) {
+                float speed = (later.m[12 + k] - at.m[12 + k]) / NW_WIDE_LEAD_SPEED_FRAMES;
+                offset[k] = at.m[12 + k] + speed * back - now.m[12 + k];
+            }
+            *rigid = r;
+            return lead;
+        }
+    }
+    return NULL;
+}
+
+/* The lead's object seen from from on, already flying. */
+static bool wide_lead_visible(NativeShot *shot, uint32_t rigid, float time, bool visible)
+{
+    float offset[3];
+    uint32_t r;
+    const NwCutLead *lead = wide_lead(shot, time, offset, &r);
+    return visible || (lead && r == rigid && time >= lead->from);
 }
 
 static NativeShot *find_track(const void *desc, bool character, unsigned *index)
@@ -773,6 +989,11 @@ bool nw_logos_rigid(struct NUGCUTRIGID_s *desc, float time, struct numtx_s *out)
     if (!shot) return false;
     NUGCUTPCMTX_s matrix;
     NuGCutPCRigidMatrix(shot->clip, index, time, &matrix);
+    float offset[3];
+    uint32_t rigid;
+    if (wide_lead(shot, time, offset, &rigid) && rigid == index) {
+        for (int k = 0; k < 3; k++) matrix.m[12 + k] += offset[k];
+    }
     SDL_memcpy(out, &matrix, sizeof(*out));
     return true;
 }
@@ -805,7 +1026,7 @@ bool nw_logos_update_camera(struct instNUGCUTSCENE_s *scene, float time)
     for (unsigned i = 0; i < shot->rigid_sys.count; i++) {
         struct nuspecial_s *special = shot->rigid_sys.rigids[i].special.special;
         if (!special || !special->instance) continue;
-        if (NuGCutPCRigidVisible(shot->clip, i, time)) special->instance->flagword |= 1;
+        if (wide_lead_visible(shot, i, time, NuGCutPCRigidVisible(shot->clip, i, time))) special->instance->flagword |= 1;
         else special->instance->flagword &= ~1;
     }
     int camera = NuGCutPCCameraShown(shot->clip, time);
@@ -841,6 +1062,16 @@ void instNuGCutDebrisLocatorUpdate(struct NUGCUTLOCATORSYS_s *sys, struct instNU
         sampled.direction = pose.direction;
         SDL_memcpy(&sampled.pivot, pose.pivot, sizeof(sampled.pivot));
         SDL_memcpy(&sampled.mtx, &pose.local, sizeof(sampled.mtx));
+        /* widescreen: a lead's exhaust goes with its object (wide_lead) */
+        float offset[3];
+        uint32_t rigid;
+        const NwCutLead *lead = wide_lead(shot, time, offset, &rigid);
+        for (uint32_t k = 0; lead && k < lead->locator_count; k++) {
+            if (lead->locators[k] != (uint32_t)(data - sys->locators)) continue;
+            sampled.mtx._30 += offset[0];
+            sampled.mtx._31 += offset[1];
+            sampled.mtx._32 += offset[2];
+        }
         data = &sampled;
     }
     instNuGCutDebrisLocatorUpdate__retail(sys, instance, data, time, world);
@@ -866,30 +1097,43 @@ void locatorfn_fadeout(struct instNUGCUTSCENE_s *scene, struct NUGCUTLOCATORSYS_
 
 bool nw_logos_owns(const struct NUGCUTSCENE_s *def) { return find_shot(def) != NULL; }
 
+/* A CSP character's face weights at time, a layer each (as nw_rndr_hgobj takes them; frame memory). False: not a
+   CSP's character. */
+bool nw_logos_faces(struct NUGCUTCHAR_s *c, float time, NwMorphWeights *faces)
+{
+    unsigned character;
+    NativeShot *shot = find_track(c, true, &character);
+    if (!shot) return false;
+    SDL_memset(faces, 0, 8 * sizeof(*faces));
+    for (unsigned layer = 0; layer < shot->skeletons[character].face_layers && layer < 8; layer++) {
+        uint32_t n = NuGCutPCFaceWeightCount(shot->clip, character, layer);
+        if (!n) continue;
+        float *values = nw_rndr_alloc((size_t)n * sizeof(*values));
+        for (uint32_t channel = 0; channel < n; channel++) {
+            NuGCutPCFaceLayerWeight(shot->clip, character, layer, channel, time, &values[channel]);
+        }
+        faces[layer] = (NwMorphWeights){values, n};
+    }
+    return true;
+}
+
 bool nw_logos_render(struct instNUGCUTSCENE_s *scene, struct NUGCUTCHAR_s *c, float time)
 {
     NativeShot *shot = find_shot(scene->def);
     if (!shot) return false;
     int visible;
     struct numtx_s world, palette[256];
-    NuGCutCharAnimProcess(c, time, &world, &visible, NULL, NULL, NULL);
+    /* as game/cut's AppCutSceneCharacterRender (70-widescreen): the root and visibility of the shot's wide_hold frame
+       in widescreen, the pose of now */
+    NuGCutCharAnimProcess(c, nw_wide_cut_frame(scene, c, time), &world, &visible, NULL, NULL, NULL);
     if (!visible) return true;
     if (scene->flags & NUGCUTSCENE_MATRIXSET) NuMtxMul(&world, &world, &scene->mtx);
     struct NUHGOBJ_s *model = c->character;
     if (nw_logos_palette(c, time, palette)) {
         nw_cutplay_overlay(model, time, palette);
         short layers[] = {0,1,2,3,4,5,6,7};
-        unsigned character = (unsigned)(c - shot->char_sys.chars);
-        NwMorphWeights faces[8] = {0};
-        for (unsigned layer = 0; layer < shot->skeletons[character].face_layers; layer++) {
-            uint32_t n = NuGCutPCFaceWeightCount(shot->clip, character, layer);
-            if (!n) continue;
-            float *values = nw_rndr_alloc((size_t)n * sizeof(*values));
-            for (uint32_t channel = 0; channel < n; channel++) {
-                NuGCutPCFaceLayerWeight(shot->clip, character, layer, channel, time, &values[channel]);
-            }
-            faces[layer] = (NwMorphWeights){values, n};
-        }
+        NwMorphWeights faces[8];
+        nw_logos_faces(c, time, faces);
         nw_rndr_hgobj(model, &world, model->num_layers, layers, palette, faces);
         for (unsigned i = c->first_locator; i < (unsigned)c->first_locator + c->nlocators; i++) {
             struct NUGCUTLOCATOR_s *loc = &shot->locator_sys.locators[i];

@@ -48,7 +48,7 @@ object {
 | `trigger` | Keyword, default `none` | Animation control mode. See the table below. |
 | `switch` | Integer, default `-1` | Level switch number. Use `0–127` for an actual switch. |
 | `distance` | Float, default 0 | Player proximity threshold in scene units. |
-| `delay` | Float, default 0 | Retail switch-delay value in seconds. Preserved by conversion. The current AMT update does not apply a delay from this field. |
+| `delay` | Float in seconds, default 0 | Time from an activation to playback. A positive value also applies to the automatic, switch and proximity playback triggers. Zero starts immediately. |
 | `particle` | Repeatable block | A particle effect attached to the special. |
 | `sound` | Repeatable block | A sound attached to the special. |
 | `bounce` | Three floats, default `0 0 0` | Player gravity, tension and damping for the terrain platform associated with the instance, when present. |
@@ -67,17 +67,21 @@ the importer and exporter.
 | 4 | `proximity` | Plays while the player is within `distance` of the special. |
 | 5 | `proximity_once` | Starts a non-repeating pass when in range and idle. |
 | 6 | `proximity_loop` | Starts repeating playback when in range. |
-| 7 | `terrain` | Accepted for ANM round-trip. No contact-start action in the current AMT animation updater. |
-| 8 | `terrain_once` | Accepted for ANM round-trip. No contact-start action in the current AMT animation updater. |
-| 9 | `terrain_loop` | Accepted for ANM round-trip. No contact-start action in the current AMT animation updater. |
+| 7 | `terrain` | Plays while the player is in contact with the associated terrain platform. Losing contact pauses playback and cancels any pending start. |
+| 8 | `terrain_once` | A new contact starts one pass from frame 1. A queued start and the pass can finish after contact ends. |
+| 9 | `terrain_loop` | Contact starts repeating playback from frame 1. Playback continues after contact ends. |
 | 10 | `no_anim` | Sets the scene animation to frame 1 and stops playback. |
 | 11 | `play` | Enables playback and leaves the scene's repeat setting in place. |
 | 12 | `play_loop` | Enables repeating playback. |
 
-For a platform that must start when the player steps onto it, use an
-authored OBT contact trigger with a collision binding. AMT retains the
-retail scene-restart behavior. A condition that stays true can start
-another non-repeating pass when the animation becomes idle.
+Contact triggers resolve the terrain platform associated with the scene
+special. A missing platform leaves the contact gate closed. Platform index
+zero is a valid contact. The delay uses simulation time and starts on the
+update that observes activation. A gated trigger cancels a pending delay if
+its gate closes. `none` and `no_anim` do not schedule delayed starts.
+Switch and proximity one-shots can start another pass if their condition
+stays true when the animation becomes idle. A terrain one-shot requires
+new contact. These controls apply to loaded AMT files.
 
 ### Particles
 
@@ -94,7 +98,7 @@ another non-repeating pass when the animation becomes idle.
 | Field | Argument and default | Meaning |
 |---|---|---|
 | `name` | Required string | Audio resource name. |
-| `every` | Positive interval in simulation frames | Repeat on the level's update clock, independently of the scene animation's frame. Use a whole number of at least one frame for cross-runtime behavior. |
+| `every` | At least 1 and below 2³¹ simulation frames | Repeat on the level's update clock, independently of the scene animation's frame. The reader rejects non-finite, sub-frame and out-of-range intervals. Use a whole number for identical timing in both AMT update paths. |
 | `at` | Scene animation frame, which can be fractional | Request the cue when playback crosses that frame. Scene animation time starts at frame 1. |
 | `pos` | Three floats, default `0 0 0` | XYZ in the reference scene, transformed with the special as for particles. |
 
@@ -190,12 +194,9 @@ time units and playback rules distinct.
   or retail editor can represent. Retail ANM name fields allow up to 19
   bytes for the object name and 15 for effects, excluding the terminator.
   The original runtime capacities remain relevant to ANM export.
-- The compatibility path retains a retail sound-position indexing issue.
-  The sound loop reads `sound_pos[k]` using the particle-loop index instead
-  of the sound index `j`. This can select the wrong sound position, and
-  eight particles can put that read outside the sound position array.
-  The dynamic AMT effect routine reads the current sound record's position.
-  Use an audible, spatial test for each path.
+- Both AMT update paths use the position of the sound record being emitted.
+  The compact AMT path explicitly selects the sound index. The original
+  ANM playback path retains its retail behavior.
 
 ## 6. Verification
 
@@ -219,3 +220,16 @@ AMT because the tested objects did not appear during that interval.
 Verify activation, emitted effect requests, audio positioning and platform
 bounce when the objects are in range. Identical images outside that range
 do not establish effect parity.
+
+The AMT integration fixture exercises contact with platform zero, cancellation
+of a gated delay, one-shot and looping contacts, a delayed switch, and two
+independently transformed sound positions in both table sizes. Run it on a
+local PAL installation:
+
+```powershell
+python tests/amt_controls_fixture.py build/amt-controls-test
+$env:NUWORLD_TEST_DATA = (Resolve-Path build/release/user/disc).Path
+$env:NUWORLD_AMT_TEST_OVERLAY = (Resolve-Path build/amt-controls-test).Path
+$env:NUWORLD_ANIMPC = 'on'
+build/release/nuworld_test_edunits.exe edanim
+```

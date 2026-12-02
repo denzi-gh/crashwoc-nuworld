@@ -24,6 +24,36 @@ void NuAnimPCJointSample(const NUANIMPCTRANSFORM_s *track, float time, NUANIMPCJ
     for (uint32_t c = 0; c < NUANIMPC_JOINT_CHANNELS; c++) {
         out->v[c] = NuAnimPCChannelValue(track, c, time, is_scale(c) ? 1.0f : 0.0f);
     }
+    time = fminf(time, track->length);
+    float vector[NUANIMPC_VECTOR_MAX];
+    if (track->translation) {
+        NuAnimPCVectorEval(track->translation, time, vector);
+        memcpy(&out->v[NUANIMPC_TX], vector, 3 * sizeof(float));
+    }
+    if (track->scale) {
+        NuAnimPCVectorEval(track->scale, time, vector);
+        memcpy(&out->v[NUANIMPC_SX], vector, 3 * sizeof(float));
+        out->flags |= NUANIMPC_SCALES;
+    }
+    out->turned = track->rotation != NULL;
+    if (out->turned) {
+        NuAnimPCVectorEval(track->rotation, time, out->q);
+        out->flags |= NUANIMPC_ROTATES;
+    }
+    out->placed = track->translation ? 1.0f : 0.0f;
+}
+
+/* A joint's rotation as a quaternion, whichever way it holds it. */
+static void joint_quat(const NUANIMPCJOINT_s *joint, float q[4])
+{
+    if (joint->turned) {
+        memcpy(q, joint->q, 4 * sizeof(float));
+    } else if (joint->flags & NUANIMPC_ROTATES) {
+        NuAnimPCEulerQuat(&joint->v[NUANIMPC_RX], q);
+    } else {
+        q[0] = q[1] = q[2] = 0;
+        q[3] = 1;
+    }
 }
 
 /* Two angles a turn apart are the same angle: the nearer of the two ways round is taken. */
@@ -43,6 +73,14 @@ void NuAnimPCJointBlend(const NUANIMPCJOINT_s *a, const NUANIMPCJOINT_s *b, floa
     for (uint32_t c = 0; c < NUANIMPC_JOINT_CHANNELS; c++) {
         out->v[c] = is_rotation(c) ? blend_angle(a->v[c], b->v[c], blend) : a->v[c] + (b->v[c] - a->v[c]) * blend;
     }
+    out->placed = a->placed + (b->placed - a->placed) * blend;
+    out->turned = a->turned || b->turned; /* one a quaternion: the two blended as quaternions */
+    if (out->turned) {
+        float qa[4], qb[4];
+        joint_quat(a, qa);
+        joint_quat(b, qb);
+        NuAnimPCQuatSlerp(qa, qb, blend, out->q);
+    }
 }
 
 /* The rows of the rotation for rx ry rz (radians), as docs/csp-spec.md writes them. */
@@ -58,7 +96,9 @@ static void rotation(const float *r, float m[3][3])
 static void joint_matrix(const NUANIMPCJOINT_s *joint, NUANIMPCMTX_s *out)
 {
     float r[3][3] = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } };
-    if (joint->flags & NUANIMPC_ROTATES) {
+    if (joint->turned) {
+        NuAnimPCQuatRows(joint->q, r);
+    } else if (joint->flags & NUANIMPC_ROTATES) {
         rotation(&joint->v[NUANIMPC_RX], r);
     }
     for (int i = 0; i < 3; i++) {
@@ -105,11 +145,12 @@ static void apply_scale(const NUANIMPCJOINT_s *joint, const NUANIMPCBONE_s *bone
     }
 }
 
-static void apply_pivot(const NUANIMPCBONE_s *bone, NUANIMPCMTX_s *local)
+/* The joint turns about its pivot: the position moves with the turn, as much as it is not already placed. */
+static void apply_pivot(const NUANIMPCBONE_s *bone, float weight, NUANIMPCMTX_s *local)
 {
     for (int col = 0; col < 3; col++) {
-        local->m[12 + col] += bone->pivot[0] * local->m[col] + bone->pivot[1] * local->m[4 + col] +
-                              bone->pivot[2] * local->m[8 + col] - bone->pivot[col];
+        local->m[12 + col] += weight * (bone->pivot[0] * local->m[col] + bone->pivot[1] * local->m[4 + col] +
+                                        bone->pivot[2] * local->m[8 + col] - bone->pivot[col]);
     }
 }
 
@@ -126,8 +167,8 @@ static NUANIMPCMTX_s bone_local(const NUANIMPCJOINT_s *joint, const NUANIMPCBONE
         orient_axes(&local, &bone->orientation);
     }
     apply_scale(joint, bone, inherited, &local, scale);
-    if (bone->has_pivot) {
-        apply_pivot(bone, &local);
+    if (bone->has_pivot && joint->placed < 1) {
+        apply_pivot(bone, 1 - joint->placed, &local);
     }
     return local;
 }

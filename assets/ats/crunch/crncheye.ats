@@ -5,6 +5,8 @@
 ;; player is an angel, blinks the angel's way.
 ;; The two eyes of a face have the same seeds, so they blink together.
 ;; A later track covers an earlier one: the blink is the plain state.
+;; The angel's way is the one level 23 shows, where the game holds signal 6 on from the start:
+;; the original's On 6 then runs before its Rate, and the eye stays shut a frame less.
 ;; In place of the original script CrnchEye (ats\crunch\crncheye.ats).
 ;;
 
@@ -23,9 +25,9 @@ sequence blink {
 }
 
 sequence angel {
-	image       4 4 to 10
+	image       4 3 to 9
 	rest        0
-	period      72
+	period      68
 	jitter      5/6 9
 	while       game.signal.6
 }

@@ -82,9 +82,9 @@ typedef struct NwOpeningParams {
 extern NwOpeningParams nw_opening;
 void nw_opening_read(void);                 /* config.c: opening.txt */
 extern const NwTexAnimIO nw_opening_io;     /* config.c: the opening's files, disc first, then built in */
+struct NUGCUTPCFILES_s;
+extern const struct NUGCUTPCFILES_s nw_opening_movie_files; /* config.c: the same files for the PC movie player */
 
-extern char nw_station_cut[128];
-extern bool nw_station_loop;
 extern bool nw_new_game_dissolve;
 extern bool nw_assets_only;
 

@@ -11,18 +11,30 @@ struct numtx_s;
 struct csc_s;
 struct NUGCUTSCENE_s *nw_intro_shot_definition(char **name);
 struct NUGCUTPCCONFIG_s;
-/* config: the shot's TXT, borrowed for as long as the shot lives; NULL to read the one beside the CSP. */
+/* config: the shot's TXT, borrowed for as long as the shot lives; NULL to read the one beside the CSP. scene: its
+   CSP as the PC player's movie read it, borrowed likewise; NULL to read the one at path. */
+struct NUGCUTPCSCENE_s;
 struct NUGCUTSCENE_s *nw_csp_load_intro_shot(const char *path, struct csc_s *models,
-                                             const struct NUGCUTPCCONFIG_s *config);
+                                             const struct NUGCUTPCCONFIG_s *config,
+                                             const struct NUGCUTPCSCENE_s *scene);
 void nw_csp_release_intro_shots(void);
 
 struct NUGCUTSCENE_s *nw_logos_definition(char **name);
+/* The titles' clock in the PC player: started with StartCutMovie, updated before their instances update
+   (gameplay/gcutscn.c). */
+bool nw_logos_start_movie(void);
+void nw_logos_seek(float time);
+struct instNUGCUTSCENE_s;
+void nw_logos_before_update(struct instNUGCUTSCENE_s *scene, int paused);
+void nw_logos_after_update(struct instNUGCUTSCENE_s *scene);
 void nw_logos_close(void);
 void nw_logos_release_clip(void);
 bool nw_logos_camera(struct NUGCUTSCENE_s *def, int index, float time, struct numtx_s *out);
 bool nw_logos_body(struct NUGCUTCHAR_s *desc, float time, NUGCUTPCCHARPOSE_s *pose);
 bool nw_logos_rigid(struct NUGCUTRIGID_s *desc, float time, struct numtx_s *out);
 bool nw_logos_palette(struct NUGCUTCHAR_s *character, float time, struct numtx_s *out);
+struct NwMorphWeights;
+bool nw_logos_faces(struct NUGCUTCHAR_s *character, float time, struct NwMorphWeights *faces); /* 8 */
 bool nw_logos_locator(struct NUGCUTSCENE_s *def, unsigned index, float time, NUGCUTPCLOCATORPOSE_s *pose);
 struct instNUGCUTSCENE_s;
 bool nw_logos_update_camera(struct instNUGCUTSCENE_s *scene, float time);

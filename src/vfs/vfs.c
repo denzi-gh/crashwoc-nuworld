@@ -297,13 +297,14 @@ static bool nw_vfs_level_object_data(const NwVfsMount *disc, const char *key)
     const char *extension = key + n - 4;
     bool amt = SDL_strcmp(extension, ".AMT") == 0;
     bool gsp = SDL_strcmp(extension, ".GSP") == 0;
-    if (!amt && !gsp && SDL_strcmp(extension, ".OBT") != 0 && SDL_strcmp(extension, ".OBP") != 0) {
+    bool grt = SDL_strcmp(extension, ".GRT") == 0;
+    if (!amt && !gsp && !grt && SDL_strcmp(extension, ".OBT") != 0 && SDL_strcmp(extension, ".OBP") != 0) {
         return false;
     }
 
     size_t stem = n - 4;
     SDL_memcpy(source, key, stem);
-    SDL_strlcpy(source + stem, amt ? ".ANM" : ".OBJ", sizeof(source) - stem);
+    SDL_strlcpy(source + stem, grt ? ".GRA" : amt ? ".ANM" : ".OBJ", sizeof(source) - stem);
     if (!gsp && nw_vfs_lookup(disc, source)) {
         return true;
     }

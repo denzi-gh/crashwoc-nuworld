@@ -16,7 +16,10 @@ transforms are described there.
 ## The binary: `NAME.CSP`
 
 Signature `CUTP`, major 1. Minor 0 and 1 are in use; minor 2 marks files that
-carry the experimental sample tables described at the end.
+carry the experimental sample tables described at the end; minor 3 marks files
+with vector curves (positions, scales and quaternion rotations, see
+[README.md](README.md#vector-curves-and-quaternions-csp-13-anp-11)). Cameras,
+rigid objects, characters' joints and locators may all use them.
 
 Sections, in writing order: `META`, `SCHM`, `STRS`, `CURV`, `XFRM`, `CAMS`,
 `RIGS`, `CHRS`, `LOCS`, `SIGS`, `TRGS`, `BNDS`, `CUT1`. A part that is not
@@ -336,7 +339,5 @@ that object's samples.
 
 ## Known gaps
 
-- Vector and quaternion keys are planned; today every channel is a scalar
-  curve and rotations are Euler angles.
 - `fade_time` of a subtitle is read and not applied.
 - No exporter for a 3D package is published.

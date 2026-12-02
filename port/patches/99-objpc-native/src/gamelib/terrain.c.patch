@@ -1,18 +1,20 @@
 --- a/src/gamelib/terrain.c
 +++ b/src/gamelib/terrain.c
-@@ -339,6 +339,7 @@
+@@ -339,6 +339,8 @@
  tertype *ScaleTerrain = 0;
  TerrShapeType *TerrShape = 0;
  s32 TerrShapeAdjCnt = 0;
 +extern void nw_objpc_native_contact(int platform);
++extern void nw_animpc_amt_contact(int platform);
  s32 PlatImpactId = 0;
  s32 PlatCrush = 0;
  s32 plathitid = 0;
-@@ -3564,6 +3565,7 @@
+@@ -3564,6 +3566,8 @@
                  hitnorm.z = hitnorm.z * scale;
              }
              PlatImpactId = CurTerr->terr[TerI->hitterrno].info;
 +            nw_objpc_native_contact(PlatImpactId);
++            nw_animpc_amt_contact(PlatImpactId);
              PlatImpactNorm = hitnorm;
              PlatImpactTer = *TerI->hitter;
              break;

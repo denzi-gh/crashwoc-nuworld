@@ -60,6 +60,7 @@ static struct {
     NwVifVertex *rect_verts;
     uint32_t rect_cap;
     bool wireframe;
+    bool grass_instancing, grass_trace;
     NwRenderOptions opts;
     uint64_t runs;
     const NwBeSurf *copy_of;
@@ -190,6 +191,9 @@ static bool nw_be_present_init(void)
 bool nw_backend_init(void)
 {
     nw_be.opts.scale = 1;
+    const char *grass = SDL_getenv("NUWORLD_GRASS_INSTANCING");
+    nw_be.grass_instancing = !grass || SDL_strcmp(grass, "off") != 0;
+    nw_be.grass_trace = grass && SDL_strcmp(grass, "trace") == 0;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &nw_be.max_tex);
     glGetIntegerv(GL_MAX_SAMPLES, &nw_be.max_samples);
     return nw_vu_init() && nw_be_present_init();
@@ -380,6 +384,17 @@ static void nw_be_job(const NwGpuJob *job)
     NwGpuSkin *sk = job->obj;
     switch (job->op) {
     case NW_GPU_UPLOAD_MESH:
+        if (m->mesh.nverts) {
+            memcpy(m->bounds[0], m->mesh.verts[0].pos, sizeof(m->bounds[0]));
+            memcpy(m->bounds[1], m->bounds[0], sizeof(m->bounds[1]));
+            for (uint32_t i = 1; i < m->mesh.nverts; i++) {
+                for (int axis = 0; axis < 3; axis++) {
+                    float x = m->mesh.verts[i].pos[axis];
+                    m->bounds[0][axis] = SDL_min(m->bounds[0][axis], x);
+                    m->bounds[1][axis] = SDL_max(m->bounds[1][axis], x);
+                }
+            }
+        }
         glGenVertexArrays(1, &m->vao);
         glBindVertexArray(m->vao);
         glGenBuffers(1, &m->vbo);
@@ -1358,6 +1373,164 @@ static void nw_be_gems_flush(const NwPacket *p, const NwCmd *c)
 }
 
 /* An OT batch draws its triangles in the packet's order through the packet's index buffer. */
+static void nw_be_sprite_object(const NwPacket *p, const NwCmd *c, NwVuObject *o)
+{
+    const NwGpuSprites *s = c->sprites;
+    const NwView *v = &p->views[c->view];
+    float screen[16];
+    nw_be_screen(v, nw_be.width, nw_be.height, screen);
+    nw_vu1init(o, c->local, screen);
+    if (s->sprites.facey) {
+        float len = 0.0f;
+        for (int r = 0; r < 3; r++) {
+            o->sprite[r] = c->local[r * 4] * v->faceon[0] + c->local[r * 4 + 2] * v->faceon[2];
+            len += o->sprite[r] * o->sprite[r];
+        }
+        for (int r = 0; r < 3; r++) {
+            o->sprite[r] /= sqrtf(len);
+        }
+    } else {
+        o->sprite[0] = v->faceon[1] / (8.0f * (float)nw_be.width);
+        o->sprite[1] = -v->faceon[3] / (8.0f * (float)nw_be.height);
+    }
+}
+
+typedef struct NwGrassRect {
+    float x0, y0, x1, y1;
+} NwGrassRect;
+
+typedef struct NwGrassStats {
+    uint32_t instances, draws, unbatched;
+} NwGrassStats;
+
+/* Bound the clip-space projection of the mesh's box. Positive W over the
+   whole box makes the projected corners conservative even after clipping. */
+static bool nw_be_grass_rect(const NwGpuMesh *mesh, const float lv[16], NwGrassRect *rect)
+{
+    *rect = (NwGrassRect){ INFINITY, INFINITY, -INFINITY, -INFINITY };
+    for (unsigned i = 0; i < 8; i++) {
+        float x = mesh->bounds[(i >> 0) & 1][0];
+        float y = mesh->bounds[(i >> 1) & 1][1];
+        float z = mesh->bounds[(i >> 2) & 1][2];
+        float w = lv[3] * x + lv[7] * y + lv[11] * z + lv[15];
+        if (!(w > 0.0001f)) {
+            return false;
+        }
+        float px = (lv[0] * x + lv[4] * y + lv[8] * z + lv[12]) / w;
+        float py = (lv[1] * x + lv[5] * y + lv[9] * z + lv[13]) / w;
+        if (!isfinite(px) || !isfinite(py)) {
+            return false;
+        }
+        rect->x0 = SDL_min(rect->x0, px);
+        rect->x1 = SDL_max(rect->x1, px);
+        rect->y0 = SDL_min(rect->y0, py);
+        rect->y1 = SDL_max(rect->y1, py);
+    }
+    return true;
+}
+
+/* Two alpha-test passes can change order only when the instances cover disjoint pixels. */
+static bool nw_be_grass_disjoint(const NwGrassRect *r, const NwGrassRect *earlier, uint32_t count)
+{
+    const float xmargin = 4.0f / (float)nw_be.width, ymargin = 4.0f / (float)nw_be.height;
+    for (uint32_t i = 0; i < count; i++) {
+        const NwGrassRect *a = &earlier[i];
+        if (r->x0 <= a->x1 + xmargin && a->x0 <= r->x1 + xmargin &&
+            r->y0 <= a->y1 + ymargin && a->y0 <= r->y1 + ymargin) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Batch consecutive vegetation draws with identical state and retain their instance order. */
+static uint32_t nw_be_grass(const NwPacket *p, uint32_t index, NwGrassStats *stats)
+{
+    const NwCmd *c = &p->cmds[index];
+    const bool sprite = c->op == NW_CMD_SPRITES;
+    if (!nw_be.grass_instancing || !c->grass || c->mtl == NW_MTL_NONE ||
+        c->heroes_black || nw_be_panel_view(&p->views[c->view])) {
+        return 0;
+    }
+    if (sprite ? !c->sprites || !c->sprites->vao :
+        !c->mesh || !c->mesh->vao || c->mesh->heroes_picture || c->mesh->cloud.kind) {
+        return 0;
+    }
+    const NwMtlSnap *snap = &p->mtls[c->mtl];
+    if (snap->gem.kind != NW_GEM_NONE || snap->fx[0] != 0.0f || snap->uv.binding || snap->surf.addr) {
+        return 0;
+    }
+    const NwVuProg *mpg = c->mpg;
+    NwVuProgram program = sprite ? (c->sprites->sprites.facey ? NW_VU_FACEY : NW_VU_FACEON) :
+                          nw_vu_program(mpg ? mpg->name : NULL);
+    if (!sprite && program != NW_VU_TRIC && program != NW_VU_TRICU &&
+        program != NW_VU_TRICA && program != NW_VU_TRICDV) {
+        return 0;
+    }
+    const bool sorted = c->op == NW_CMD_DRAW_OT;
+    if (sorted && (c->first > p->nidx || c->count > p->nidx - c->first)) {
+        return 0;
+    }
+    uint32_t count = 1;
+    while (count < NW_VU_GRASS_BATCH && count < p->ncmds - index) {
+        const NwCmd *next = c + count;
+        if (next->op != c->op || !next->grass || (sprite ? next->sprites != c->sprites : next->mesh != c->mesh) ||
+            next->mpg != mpg ||
+            next->mtl != c->mtl || next->light != c->light || next->view != c->view ||
+            next->heroes_black ||
+            (sorted && (next->count != c->count || next->first > p->nidx || next->count > p->nidx - next->first ||
+                        memcmp(p->idx + c->first, p->idx + next->first, c->count * sizeof(*p->idx))))) {
+            break;
+        }
+        count++;
+    }
+    if (count < 2) {
+        return 0;
+    }
+    NwVuMaterial m = nw_be_material(p, c, !sprite && c->mesh->mesh.uvrow);
+    NwVuObject objects[NW_VU_GRASS_BATCH];
+    NwMtlPass pass[2];
+    const bool multipass = nw_mtl_passes(&m.state, pass) > 1;
+    if (sprite && multipass) {
+        return 0;
+    }
+    NwGrassRect rects[NW_VU_GRASS_BATCH];
+    for (uint32_t j = 0; j < count; j++) {
+        if (sprite) {
+            nw_be_sprite_object(p, c + j, &objects[j]);
+        } else {
+            nw_be_object(p, c + j, program, &objects[j]);
+            if (multipass && (!nw_be_grass_rect(c->mesh, objects[j].lv, &rects[j]) ||
+                              !nw_be_grass_disjoint(&rects[j], rects, j))) {
+                count = j;
+                break;
+            }
+        }
+    }
+    uint32_t passes = count > 1 ? nw_vu_grass(program, objects, &m, count, pass) : 0;
+    if (!passes) {
+        return 0;
+    }
+    glBindVertexArray(sprite ? c->sprites->vao : c->mesh->vao);
+    if (sorted) {
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, nw_be.ot_ibo);
+    }
+    GLsizei elements = sprite ? (GLsizei)(c->sprites->sprites.count * 6) :
+                       sorted ? (GLsizei)c->count : (GLsizei)(c->mesh->mesh.ntris * 3);
+    const void *offset = sorted ? (const void *)(uintptr_t)(c->first * sizeof(*p->idx)) : NULL;
+    for (uint32_t k = 0; k < passes; k++) {
+        nw_vu_pass(program, &m, &pass[k]);
+        glDrawElementsInstanced(GL_TRIANGLES, elements, GL_UNSIGNED_INT, offset, (GLsizei)count);
+    }
+    if (sorted) {
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, c->mesh->ibo);
+    }
+    stats->instances += count;
+    stats->draws += passes;
+    stats->unbatched += count * passes;
+    return count;
+}
+
 static void nw_be_draw(const NwPacket *p, const NwCmd *c)
 {
     const NwGpuMesh *mesh = c->mesh;
@@ -1548,24 +1721,8 @@ static void nw_be_sprites(const NwPacket *p, const NwCmd *c)
     if (!s || !s->vao) {
         return;
     }
-    const NwView *v = &p->views[c->view];
-    float screen[16];
-    nw_be_screen(v, nw_be.width, nw_be.height, screen);
     NwVuObject o;
-    nw_vu1init(&o, c->local, screen);
-    if (s->sprites.facey) {
-        float len = 0.0f;
-        for (int r = 0; r < 3; r++) {
-            o.sprite[r] = c->local[r * 4] * v->faceon[0] + c->local[r * 4 + 2] * v->faceon[2];
-            len += o.sprite[r] * o.sprite[r];
-        }
-        for (int r = 0; r < 3; r++) {
-            o.sprite[r] /= sqrtf(len);
-        }
-    } else {
-        o.sprite[0] = v->faceon[1] / (8.0f * (float)nw_be.width);
-        o.sprite[1] = -v->faceon[3] / (8.0f * (float)nw_be.height);
-    }
+    nw_be_sprite_object(p, c, &o);
     NwVuMaterial m = nw_be_material(p, c, false);
     glBindVertexArray(s->vao);
     nw_be_passes(s->sprites.facey ? NW_VU_FACEY : NW_VU_FACEON, &o, &m, (GLsizei)(s->sprites.count * 6), NULL,
@@ -1610,6 +1767,7 @@ static void nw_be_run(const NwPacket *p, NwBeSurf *back)
         glPolygonMode(GL_FRONT_AND_BACK, nw_be.wireframe ? GL_LINE : GL_FILL);
     }
     uint32_t rects = 0;
+    NwGrassStats grass = {0};
     nw_be.nheld = 0;
     for (uint32_t i = 0; i < p->ncmds; i++) {
         const NwCmd *c = &p->cmds[i];
@@ -1618,16 +1776,22 @@ static void nw_be_run(const NwPacket *p, NwBeSurf *back)
         switch (c->op) {
         case NW_CMD_DRAW:
         case NW_CMD_DRAW_OT:
-            nw_be_draw(p, c);
+        case NW_CMD_SPRITES: {
+            uint32_t count = nw_be_grass(p, i, &grass);
+            if (count) {
+                i += count - 1;
+            } else if (c->op == NW_CMD_SPRITES) {
+                nw_be_sprites(p, c);
+            } else {
+                nw_be_draw(p, c);
+            }
             break;
+        }
         case NW_CMD_CLEAR:
             nw_be_clear(p, c);
             break;
         case NW_CMD_RECT:
             nw_be_rect(p, c, rects++);
-            break;
-        case NW_CMD_SPRITES:
-            nw_be_sprites(p, c);
             break;
         case NW_CMD_TARGET:
             nw_be_target(c);
@@ -1653,6 +1817,10 @@ static void nw_be_run(const NwPacket *p, NwBeSurf *back)
             }
             break;
         }
+    }
+    if (nw_be.grass_trace && grass.draws) {
+        nw_log_info(NW_LOG_GL, "grass instancing: %u instances, GPU draws %u -> %u", grass.instances,
+                    grass.unbatched, grass.draws);
     }
     nw_be_gems_flush(p, NULL);
     glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);

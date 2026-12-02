@@ -1,5 +1,6 @@
 /* An animation clip: a loaded .ANP (docs/anp-spec.md). The container, the curves and the transforms are read by
    the code the cutscenes use; a clip adds its two small tables, the joints and the shape layers. */
+#include <string.h>
 #include <math.h>
 
 #include "port/nuanimpc/nuanimpc.h"
@@ -221,6 +222,31 @@ bool NuAnimPCClipJointValues(const NUANIMPCCLIP_s *clip, uint32_t joint, float t
                         (is_scale && !(track->flags & NUANIMPC_SCALES));
         out[c] = left_out ? rest : NuAnimPCChannelValue(track, c, time, rest);
     }
+    /* Vector curves stand in for their channels; a quaternion as its angles (NuAnimPCClipJointQuat gives it). */
+    time = fminf(time, track->length);
+    float vector[NUANIMPC_VECTOR_MAX];
+    if (track->translation) {
+        NuAnimPCVectorEval(track->translation, time, vector);
+        memcpy(&out[NUANIMPC_TX], vector, 3 * sizeof(float));
+    }
+    if (track->scale) {
+        NuAnimPCVectorEval(track->scale, time, vector);
+        memcpy(&out[NUANIMPC_SX], vector, 3 * sizeof(float));
+    }
+    if (track->rotation) {
+        NuAnimPCVectorEval(track->rotation, time, vector);
+        NuAnimPCQuatEuler(vector, &out[NUANIMPC_RX]);
+    }
+    return true;
+}
+
+bool NuAnimPCClipJointQuat(const NUANIMPCCLIP_s *clip, uint32_t joint, float time, float q[4])
+{
+    const NUANIMPCTRANSFORM_s *track = NuAnimPCClipJointTrack(clip, joint);
+    if (!track || !track->rotation || !q) {
+        return false;
+    }
+    NuAnimPCVectorEval(track->rotation, fminf(NuAnimPCClipTime(clip, time), track->length), q);
     return true;
 }
 

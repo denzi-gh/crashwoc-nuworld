@@ -18,7 +18,9 @@ void StartCutMovie(void)
         GameMode = 0;
     }
     bool menu = nw_title_menu_starting();
-    nw_cut_start_movie();
+    if (!nw_logos_start_movie()) {
+        nw_cut_start_movie();
+    }
     if (menu) {
         nw_title_menu_started();
     }
@@ -45,9 +47,10 @@ void SetCutMovieRate(void)
 void AppCutSceneCharacterRender(struct instNUGCUTSCENE_s *icutscene, struct NUGCUTSCENE_s *cutscene,
                                 struct instNUGCUTCHAR_s *icutchar, struct NUGCUTCHAR_s *cutchar, f32 current_frame)
 {
-    if (!nw_logos_render(icutscene, cutchar, current_frame) &&
-        !nw_title_menu_render(icutscene, cutscene, icutchar, cutchar, current_frame) &&
-        !nw_silhouette_render(icutscene, cutscene, icutchar, cutchar, current_frame)) {
+    /* the silhouette first: its heroes are its own whether the shot is a CSP's or a CUT's */
+    if (!nw_silhouette_render(icutscene, cutscene, icutchar, cutchar, current_frame) &&
+        !nw_logos_render(icutscene, cutchar, current_frame) &&
+        !nw_title_menu_render(icutscene, cutscene, icutchar, cutchar, current_frame)) {
         AppCutSceneCharacterRender__retail(icutscene, cutscene, icutchar, cutchar, current_frame);
     }
 }

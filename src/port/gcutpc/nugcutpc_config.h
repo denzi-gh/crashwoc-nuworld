@@ -79,6 +79,26 @@ typedef struct NUGCUTPCSUBTITLE_s {
     int32_t align;                                /* an NuGCutPCAlign, NUGCUTPC_NOT_GIVEN: not given */
 } NUGCUTPCSUBTITLE_s;
 
+/* Widescreen: while the shot is between from and to, the character is drawn as at frame at (wider pictures show
+   what 4:3 left out). */
+typedef struct NUGCUTPCWIDEHOLD_s {
+    const char *character;
+    float from, to, at;
+} NUGCUTPCWIDEHOLD_s;
+
+/* Widescreen: an object parked out of a 4:3 picture until it flies off at frame at is already flying from frame from
+   (its way at at, back along its speed there), so wider pictures see it come in past their edge; the locators listed
+   (its exhaust) go with it, and before from stay where it is. */
+typedef struct NUGCUTPCWIDELEAD_s {
+    const char *rigid;
+    float from, at;
+    int32_t *locators;
+    uint32_t locator_count;
+} NUGCUTPCWIDELEAD_s;
+
+/* The intro's storm over the volcano's sky, the port's weather curves: gathering (SUNNY), closing (STORM). */
+typedef enum NuGCutPCStorm { NUGCUTPC_STORM_NONE, NUGCUTPC_STORM_GATHER, NUGCUTPC_STORM_CLOSE } NuGCutPCStorm;
+
 typedef struct NUGCUTPCEVENT_s {
     const char *name;
     float frame;
@@ -131,6 +151,13 @@ typedef struct NUGCUTPCCONFIG_s {
     uint32_t event_count;
     const char *next_cut_scene;
     NuGCutPCOnEnd on_end;
+    /* The port's own: what it does with this shot beyond the PS2's */
+    const NUGCUTPCWIDEHOLD_s *wide_holds;
+    uint32_t wide_hold_count;
+    const NUGCUTPCWIDELEAD_s *wide_leads;
+    uint32_t wide_lead_count;
+    NuGCutPCStorm storm;
+    bool silhouette; /* the heroes stand in the door as a picture until they come into sight (port/silhouette.c) */
 
     struct NUCOREPCARENA_s *arena; /* where all of the above lives */
 } NUGCUTPCCONFIG_s;

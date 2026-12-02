@@ -150,7 +150,8 @@ void NuRndrOTFlush(void)
 }
 
 /* Buckets by view z (XFormVuTriZ), far to near; retail drops a batch over 0x800 triangles or with no item left. */
-void nw_rndr_ot_batch(struct numtx_s *mtx, struct numtl_s *mtl, const NwGpuMesh *mesh, struct nutristream_s *batch)
+static void nw_rndr_ot_batch(struct numtx_s *mtx, struct numtl_s *mtl, const NwGpuMesh *mesh,
+                             struct nutristream_s *batch, bool grass)
 {
     static float depth[NW_OT_TRIS];
     static uint16_t bucket[NW_OT_TRIS];
@@ -185,6 +186,7 @@ void nw_rndr_ot_batch(struct numtx_s *mtx, struct numtl_s *mtl, const NwGpuMesh 
         }
     }
     item->cmd.mesh = mesh;
+    item->cmd.grass = grass;
     item->cmd.count = n;
     item->idx = idx;
     nw_rndr_ot_insert(item, batchz);
@@ -629,7 +631,7 @@ static float nw_rndr_radius(const struct nuvec_s *min, const struct nuvec_s *max
 }
 
 /* Returns retail's clip state: 0 out of view, 1 in view, 2 partly. */
-int NuRndrGScnObj(struct nugobj_s *gobj, struct numtx_s *wm)
+static int nw_rndr_scene_object(struct nugobj_s *gobj, struct numtx_s *wm, bool grass)
 {
     struct numtx_s mtx;
     struct numtx_s offset;
@@ -666,10 +668,11 @@ int NuRndrGScnObj(struct nugobj_s *gobj, struct numtx_s *wm)
                     nw_interp_at((uint32_t)n, g, pass);
                     rndrstream_3d = &mtl->rs;
                     if (geom->tristream) {
-                        nw_rndr_ot_batch(m, mtl, geom->dmastream, geom->tristream);
+                        nw_rndr_ot_batch(m, mtl, geom->dmastream, geom->tristream, grass);
                     } else if (geom->dmastream) {
                         NwCmd *c = nw_rndr_cmd(rndrstream_3d, NW_CMD_DRAW);
                         c->mesh = geom->dmastream;
+                        c->grass = grass;
                     }
                 }
             }
@@ -680,6 +683,7 @@ int NuRndrGScnObj(struct nugobj_s *gobj, struct numtx_s *wm)
                 if (fgeom->dmastream) {
                     NwCmd *c = nw_rndr_cmd(rndrstream_3d, NW_CMD_SPRITES);
                     c->sprites = fgeom->dmastream;
+                    c->grass = grass;
                 }
             }
         }
@@ -687,6 +691,16 @@ int NuRndrGScnObj(struct nugobj_s *gobj, struct numtx_s *wm)
     }
     nw_interp_end(scope);
     return clip;
+}
+
+int NuRndrGScnObj(struct nugobj_s *gobj, struct numtx_s *wm)
+{
+    return nw_rndr_scene_object(gobj, wm, false);
+}
+
+int nw_rndr_grass(struct nugobj_s *gobj, struct numtx_s *wm)
+{
+    return nw_rndr_scene_object(gobj, wm, true);
 }
 
 /* As NuRndrGScnObj but along next_gobj, never through the ordering table, no forced material table under one. */

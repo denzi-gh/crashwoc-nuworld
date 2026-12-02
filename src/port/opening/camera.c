@@ -15,8 +15,8 @@ void nw_opening_real(const struct numtx_s *cutcam)
     if (!nw_opening_sequence_camera(&nw_op.real)) nw_op.real = *cutcam;
 }
 
-/* Apply the presentation's material assignments, preserving its animated ring parameters. */
-static void nw_opening_object_fx(struct NUGCUTRIGID_s *rigid, const float *direct, const float *ring)
+/* Apply the presentation's material assignments: direct for every material, else each slot's recipe (spacer.looks). */
+static void nw_opening_object_fx(struct NUGCUTRIGID_s *rigid, const float *direct)
 {
     struct nuinstance_s *in = rigid->special.special ? rigid->special.special->instance : NULL;
     struct nugscn_s *sc = nw_op.logos_scene;
@@ -29,10 +29,7 @@ static void nw_opening_object_fx(struct NUGCUTRIGID_s *rigid, const float *direc
             for (int i = 0; i < sc->nummtl; i++) if (geom->mtl == sc->mtls[i]) { slot = i; break; }
             const float *recipe = nw_opening_scene_look(rigid->name, slot);
             if (!recipe) continue;
-            float fx[NW_MTL_FX_LEN];
-            SDL_memcpy(fx, recipe, sizeof(fx));
-            if (ring) SDL_memcpy(fx + 12, ring, sizeof(float) * 4);
-            nw_rndr_mtl_fx(geom->mtl, fx);
+            nw_rndr_mtl_fx(geom->mtl, recipe);
         }
     }
 }
@@ -113,7 +110,7 @@ void NuGCutRigidCalcMtx(struct NUGCUTRIGID_s *rigid, float time, struct numtx_s 
            vertical, out from behind its limb, the ring widening and the run straightening into the flat hold at the
            front; then on round behind it the same way. Never through the globe: the ring's inside stays off its
            surface. The ring is the text's material's (gloss mode ring in spacer.looks), its curves universal.ats's. */
-        nw_opening_object_fx(rigid, NULL, NULL); /* its ring from spacer.looks, driven by universal.ats */
+        nw_opening_object_fx(rigid, NULL); /* its ring from spacer.looks, driven by universal.ats */
         nw_op.uis_flat = *nw_op.signals.uis_flat;
         nw_op.uis_world = *mtx; /* the film earth's shader casts its shadow */
         nw_op.uis_seen = rigid->special.special && rigid->special.special->instance &&
@@ -125,7 +122,7 @@ void NuGCutRigidCalcMtx(struct NUGCUTRIGID_s *rigid, float time, struct numtx_s 
             /* the Traveller's Tales block's rock column, down into the logos' black, fades out (its local y): against
                the nebula it would end in a hard dark column */
             float fx[NW_MTL_FX_LEN] = { NW_MTL_FX_FADE, 0, 0, 0, nw_opening.island_fade[0], nw_opening.island_fade[1] };
-            nw_opening_object_fx(rigid, fx, NULL);
+            nw_opening_object_fx(rigid, fx);
         }
         return;
     default:

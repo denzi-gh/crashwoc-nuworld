@@ -434,6 +434,10 @@ static float limited_angle(float angle, short low, short high)
 static void apply_offset(const struct NUJOINTANIM_s *offset, NUANIMPCJOINT_s *joint)
 {
     if (offset->flags & OFFSET_ROTATION) {
+        if (joint->turned) { /* the game's offsets and limits are angles: the clip's quaternion as angles */
+            NuAnimPCQuatEuler(joint->q, &joint->v[NUANIMPC_RX]);
+            joint->turned = false;
+        }
         joint->flags |= NUANIMPC_ROTATES;
         joint->v[NUANIMPC_RX] += offset->rx;
         joint->v[NUANIMPC_RY] += offset->ry;

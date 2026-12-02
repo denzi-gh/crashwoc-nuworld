@@ -4,6 +4,7 @@
      nuworld_test_nuanimpc                          synthetic files, built by the spec's rules
      nuworld_test_nuanimpc --samples DIR NAME...    DIR/NAME.ANP against DIR/NAME.SAMPLES (crashWoCEditor's
                                                     anp_tool.py samples: the reference evaluator's values) */
+#define _USE_MATH_DEFINES
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -423,6 +424,25 @@ static void compare_line(const NUANIMPCCLIP_s *clip, Compare *c, const char *lin
             c->wrong++;
             return;
         }
+        float q[4];
+        if (NuAnimPCClipJointQuat(clip, index, t, q)) {
+            /* Turned by a quaternion: its angles are only a reading of it, ill-conditioned near a quarter turn
+               about y; the rotation is compared as the quaternion (the jointq line). */
+            for (int i = NUANIMPC_RX; i <= NUANIMPC_RZ; i++) have[i] = (float)want[i];
+        }
+        compare_values(c, have, want, count, line);
+    } else if (sscanf(line, "jointq %u %f %n", &index, &t, &used) == 2 && used) {
+        int count = read_numbers(line + used, want, 4);
+        if (count != 4 || !NuAnimPCClipJointQuat(clip, index, t, have)) {
+            c->samples++;
+            c->wrong++;
+            return;
+        }
+        double dot = 0;
+        for (int i = 0; i < 4; i++) dot += have[i] * want[i];
+        if (dot < 0) { /* q and -q: the same rotation */
+            for (int i = 0; i < 4; i++) have[i] = -have[i];
+        }
         compare_values(c, have, want, count, line);
     } else if (sscanf(line, "layer %u %f %n", &index, &t, &used) == 2 && used) {
         int count = read_numbers(line + used, want, MAX_WEIGHTS);
@@ -470,6 +490,202 @@ static int compare_samples(const char *dir, const char *name)
     return c.wrong != 0 || c.samples == 0;
 }
 
+/* Vector curves (format 1.3): a joint's rotation as a quaternion, its position as three values with tangents. */
+
+typedef struct VectorSpec {
+    int rotation_size;     /* 4; 3 to be refused */
+    int bad;               /* 0, or what is wrong: 1 a kind unknown, 2 keys out of order, 3 a rotation of length 0 */
+} VectorSpec;
+
+/* Joints: 0 turns about z from nothing to a quarter turn over frames 1..11 (linear: spherical) and moves along a
+   cubic; 1 the same quarter turn about y as a constant quaternion; 2 the same as rx ry rz channels. */
+static uint8_t *build_vectors(const VectorSpec *spec, size_t *size)
+{
+    PcfBuilder b = { .signature = "ANIP" };
+    PCF_TYPE(&b, "anim", { "name", PCF_STR, 1 }, { "duration", PCF_F32, 1 }, { "fps", PCF_F32, 1 });
+    PCF_TYPE(&b, "curve", { "kind", PCF_U8, 1 }, { "constant", PCF_F32, 1 }, { "first", PCF_U32, 1 },
+             { "count", PCF_U32, 1 });
+    PCF_TYPE(&b, "vector_curve", { "kind", PCF_U8, 1 }, { "size", PCF_U8, 1 }, { "constant", PCF_F32, 4 },
+             { "first", PCF_U32, 1 }, { "count", PCF_U32, 1 });
+    PCF_TYPE(&b, "key_vector", { "t", PCF_F32, 1 }, { "v", PCF_F32, 4 }, { "in", PCF_F32, 4 }, { "out", PCF_F32, 4 });
+    PCF_TYPE(&b, "transform", { "kind", PCF_U8, 1 }, { "flags", PCF_U8, 1 }, { "length", PCF_F32, 1 },
+             { "first", PCF_U32, 1 }, { "count", PCF_U32, 1 }, { "translation", PCF_REF, 1 },
+             { "rotation", PCF_REF, 1 }, { "scale", PCF_REF, 1 });
+    PCF_TYPE(&b, "channel", { "curve", PCF_REF, 1 });
+    PCF_TYPE(&b, "joint", { "name", PCF_STR, 1 }, { "transform", PCF_REF, 1 });
+    PcfTable *anim = pcf_table(&b, "META", "anim", 1);
+    pcf_set_str(&b, anim, 0, "name", "vectors");
+    pcf_set(&b, anim, 0, "duration", 0, 11);
+    pcf_set(&b, anim, 0, "fps", 0, 30);
+    PcfTable *curves = pcf_table(&b, "CURV", "curve", 2); /* 0: zero, 1: a quarter turn */
+    pcf_set(&b, curves, 1, "constant", 0, M_PI / 2);
+    PcfTable *vectors = pcf_table(&b, "CURV", "vector_curve", 3);
+    float s = sqrtf(0.5f);
+    /* 0: the turn about z, two keys */
+    pcf_set(&b, vectors, 0, "kind", 0, spec->bad == 1 ? 9 : NUANIMPC_VECTOR_LINEAR);
+    pcf_set(&b, vectors, 0, "size", 0, spec->rotation_size);
+    pcf_set(&b, vectors, 0, "first", 0, 0);
+    pcf_set(&b, vectors, 0, "count", 0, 2);
+    /* 1: the cubic position, two keys */
+    pcf_set(&b, vectors, 1, "kind", 0, NUANIMPC_VECTOR_CUBIC);
+    pcf_set(&b, vectors, 1, "size", 0, 3);
+    pcf_set(&b, vectors, 1, "first", 0, 2);
+    pcf_set(&b, vectors, 1, "count", 0, 2);
+    /* 2: the quarter turn about y, a constant */
+    pcf_set(&b, vectors, 2, "size", 0, 4);
+    pcf_set(&b, vectors, 2, "constant", 1, s);
+    pcf_set(&b, vectors, 2, "constant", 3, spec->bad == 3 ? 0 : s);
+    if (spec->bad == 3) {
+        pcf_set(&b, vectors, 2, "constant", 1, 0);
+    }
+    PcfTable *keys = pcf_table(&b, "CURV", "key_vector", 4);
+    pcf_set(&b, keys, 0, "t", 0, spec->bad == 2 ? 12 : 1);
+    pcf_set(&b, keys, 0, "v", 3, 1);                       /* no turn */
+    pcf_set(&b, keys, 1, "t", 0, 11);
+    pcf_set(&b, keys, 1, "v", 2, s);
+    pcf_set(&b, keys, 1, "v", 3, s);                       /* a quarter turn about z */
+    pcf_set(&b, keys, 2, "t", 0, 1);
+    pcf_set(&b, keys, 2, "out", 0, 1);                     /* x leaves at 1 a frame */
+    pcf_set(&b, keys, 3, "t", 0, 11);
+    pcf_set(&b, keys, 3, "v", 0, 4);
+    pcf_set(&b, keys, 3, "in", 0, 0);                      /* and arrives at 4 standing still */
+    PcfTable *transforms = pcf_table(&b, "XFRM", "transform", 3);
+    PcfTable *channels = pcf_table(&b, "XFRM", "channel", 6);
+    for (uint32_t t = 0; t < 3; t++) {
+        pcf_set(&b, transforms, t, "kind", 0, NUANIMPC_JOINT);
+        pcf_set(&b, transforms, t, "length", 0, 11);
+        pcf_set(&b, transforms, t, "translation", 0, t == 0 ? 1 : PCF_NONE);
+        pcf_set(&b, transforms, t, "rotation", 0, t == 0 ? 0 : t == 1 ? 2 : PCF_NONE);
+        pcf_set(&b, transforms, t, "scale", 0, PCF_NONE);
+    }
+    pcf_set(&b, transforms, 2, "flags", 0, NUANIMPC_ROTATES);
+    pcf_set(&b, transforms, 2, "first", 0, 0);
+    pcf_set(&b, transforms, 2, "count", 0, 6);
+    const uint32_t euler[6] = { 0, 0, 0, 0, 1, 0 }; /* ry a quarter turn */
+    for (uint32_t c = 0; c < 6; c++) pcf_set(&b, channels, c, "curve", 0, euler[c]);
+    PcfTable *joints = pcf_table(&b, "JNTS", "joint", 3);
+    const char *names[3] = { "spin", "quat", "euler" };
+    for (uint32_t j = 0; j < 3; j++) {
+        pcf_set_str(&b, joints, j, "name", names[j]);
+        pcf_set(&b, joints, j, "transform", 0, j);
+    }
+    uint8_t *data = pcf_finish(&b, size);
+    pcf_free(&b);
+    return data;
+}
+
+static NUANIMPCCLIP_s *load_vectors(const VectorSpec *spec, NUCOREPCERROR_s *error)
+{
+    size_t size;
+    uint8_t *data = build_vectors(spec, &size);
+    NUANIMPCCLIP_s *clip = NuAnimPCClipLoad(data, size, error);
+    free(data);
+    return clip;
+}
+
+static bool same_matrix(const NUANIMPCMTX_s *a, const NUANIMPCMTX_s *b)
+{
+    for (int i = 0; i < 16; i++) {
+        if (fabsf(a->m[i] - b->m[i]) > 1e-5f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void test_vector_curves(void)
+{
+    NUCOREPCERROR_s error;
+    NUANIMPCCLIP_s *clip = load_vectors(&(VectorSpec){ 4, 0 }, &error);
+    CHECK(clip != NULL);
+    if (!clip) {
+        fprintf(stderr, "%s\n", error.text);
+        return;
+    }
+    const NUANIMPCTRANSFORM_s *spin = NuAnimPCClipJointTrack(clip, 0), *quat = NuAnimPCClipJointTrack(clip, 1),
+                              *euler = NuAnimPCClipJointTrack(clip, 2);
+    CHECK(spin->rotation && spin->translation && quat->rotation && !euler->rotation);
+    /* A quarter turn about y: as a quaternion, the same matrix as the channels make. */
+    NUANIMPCMTX_s a, b;
+    NuAnimPCTransformMatrix(quat, 5, &a);
+    NuAnimPCTransformMatrix(euler, 5, &b);
+    CHECK(same_matrix(&a, &b));
+    /* About z, spherical: halfway is an eighth of a turn; the x axis is then (cos, sin, 0). */
+    NuAnimPCTransformMatrix(spin, 6, &a);
+    CHECK(near(a.m[0], cosf((float)M_PI / 4)) && near(a.m[1], sinf((float)M_PI / 4)) && near(a.m[2], 0));
+    CHECK(near(a.m[10], 1));
+    /* The cubic: 0 to 4 over ten frames, leaving at 1 a frame and arriving still: at u the hermite's value. */
+    for (int k = 0; k <= 10; k++) {
+        float u = k / 10.0f;
+        float want = (u * u * u - 2 * u * u + u) * 10 * 1 + (-2 * u * u * u + 3 * u * u) * 4;
+        NuAnimPCTransformMatrix(spin, 1 + 10 * u, &a);
+        CHECK(near(a.m[12], want) && near(a.m[13], 0) && near(a.m[14], 0));
+    }
+    NuAnimPCTransformMatrix(spin, 50, &a); /* past its length: held at the last key */
+    CHECK(near(a.m[12], 4) && near(a.m[1], 1));
+    /* A joint sampled: the quaternion carried; blended with the channels' joint, both ways the same rotation. */
+    NUANIMPCJOINT_s jq, je, mixed;
+    NuAnimPCJointSample(quat, 3, &jq);
+    NuAnimPCJointSample(euler, 3, &je);
+    CHECK(jq.turned && !je.turned && (jq.flags & NUANIMPC_ROTATES));
+    NuAnimPCJointBlend(&je, &jq, 0.5f, &mixed);
+    float q[4];
+    NuAnimPCEulerQuat(&je.v[NUANIMPC_RX], q);
+    CHECK(mixed.turned && near(fabsf(q[0] * mixed.q[0] + q[1] * mixed.q[1] + q[2] * mixed.q[2] + q[3] * mixed.q[3]), 1));
+    /* Angles to a quaternion and back. */
+    const float angles[3] = { 0.3f, -0.7f, 1.9f };
+    float back[3];
+    NuAnimPCEulerQuat(angles, q);
+    NuAnimPCQuatEuler(q, back);
+    CHECK(near(back[0], angles[0]) && near(back[1], angles[1]) && near(back[2], angles[2]));
+    NuAnimPCClipFree(clip);
+
+    const VectorSpec refused[] = { { 3, 0 }, { 4, 1 }, { 4, 2 }, { 4, 3 } };
+    for (size_t i = 0; i < sizeof(refused) / sizeof(*refused); i++) {
+        clip = load_vectors(&refused[i], &error);
+        CHECK(clip == NULL && error.text[0]);
+        if (clip) NuAnimPCClipFree(clip);
+    }
+    printf("nuanimpc vectors: quaternions spherical and as the channels, cubic positions, the refused\n");
+}
+
+/* A joint with a pivot: a translation vector curve is its final position, the turn about the pivot included. */
+
+static const NUANIMPCTRANSFORM_s *pivot_track(const void *owner, uint32_t joint)
+{
+    (void)joint;
+    return owner;
+}
+
+static void test_pivot_placed(void)
+{
+    static const NUANIMPCCURVE_s zero = { NUANIMPC_CONSTANT, 0, NULL, 0 },
+                                 quarter = { NUANIMPC_CONSTANT, (float)M_PI / 2, NULL, 0 };
+    static const NUANIMPCCURVE_s *const euler[6] = { &zero, &zero, &zero, &zero, &zero, &quarter };
+    const float s = sqrtf(0.5f);
+    const NUANIMPCVCURVE_s turn = { NUANIMPC_VECTOR_CONSTANT, 4, { 0, 0, s, s }, NULL, 0 };
+    /* Pivot (0 1 0) turned a quarter about z goes to (-1 0 0): the joint's position is (-1 0 0) - (0 1 0). */
+    const NUANIMPCVCURVE_s placed = { NUANIMPC_VECTOR_CONSTANT, 3, { -1, -1, 0, 0 }, NULL, 0 };
+    const NUANIMPCTRANSFORM_s channels = { NUANIMPC_JOINT, NUANIMPC_ROTATES, 10, euler, 6, NULL, NULL, NULL };
+    const NUANIMPCTRANSFORM_s vectors = { NUANIMPC_JOINT, 0, 10, NULL, 0, &placed, &turn, NULL };
+    NUANIMPCBONE_s bone = { .parent = NUANIMPC_NO_JOINT, .has_pivot = true, .pivot = { 0, 1, 0 } };
+    for (int i = 0; i < 4; i++) bone.orientation.m[5 * i] = bone.bind_local.m[5 * i] = 1;
+    NUANIMPCMTX_s a, b;
+    float scales[1][3];
+    CHECK(NuAnimPCPosePalette(pivot_track, &channels, 5, &bone, 1, &a, scales));
+    CHECK(NuAnimPCPosePalette(pivot_track, &vectors, 5, &bone, 1, &b, scales));
+    CHECK(same_matrix(&a, &b) && near(b.m[12], -1) && near(b.m[13], -1));
+    /* Blended half and half, each with its own way of keeping the position: the same place. */
+    NUANIMPCJOINT_s ja, jb, mixed;
+    NuAnimPCJointSample(&channels, 5, &ja);
+    NuAnimPCJointSample(&vectors, 5, &jb);
+    CHECK(ja.placed == 0 && jb.placed == 1);
+    NuAnimPCJointBlend(&ja, &jb, 0.5f, &mixed);
+    CHECK(near(mixed.placed, 0.5f));
+    CHECK(near(mixed.v[NUANIMPC_TX], -0.5f) && near(mixed.v[NUANIMPC_TY], -0.5f));
+    printf("nuanimpc pivot: a vector position is the final one, blends with channels\n");
+}
+
 int main(int argc, char **argv)
 {
     (void)pcf_spec_types; /* the builder's CSP helpers, not needed for an ANP */
@@ -488,6 +704,8 @@ int main(int argc, char **argv)
     test_bind_by_name();
     test_bind_by_position();
     test_unbound();
+    test_vector_curves();
+    test_pivot_placed();
     if (failures) {
         fprintf(stderr, "nuanimpc: %d checks failed\n", failures);
         return 1;

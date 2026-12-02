@@ -1,6 +1,7 @@
 /* Curves (docs/csp-spec.md, CURV): the table of curves, the keys of each kind, and a curve's value at a time. Outside
    its keys a curve holds the nearest one; two keys at one time are a jump. */
 #include <math.h>
+#include <string.h>
 
 #include "port/nuanimpc/nuanimpc.h"
 
@@ -28,6 +29,28 @@ static const NUCOREPCFIELD_s bezier_fields[] = {
 };
 
 static const NUCOREPCRECORD_s curve_record = NUCOREPC_RECORD("curve", CurveRecord, curve_fields);
+
+typedef struct VectorRecord {
+    uint8_t kind, size;
+    float constant[NUANIMPC_VECTOR_MAX];
+    uint32_t first, count;
+} VectorRecord;
+
+static const NUCOREPCFIELD_s vector_fields[] = {
+    NUCOREPC_FIELD(VectorRecord, kind, NUCOREPC_U8, 1, 0),
+    NUCOREPC_FIELD(VectorRecord, size, NUCOREPC_U8, 1, 0),
+    NUCOREPC_FIELD(VectorRecord, constant, NUCOREPC_F32, NUANIMPC_VECTOR_MAX, 0),
+    NUCOREPC_FIELD(VectorRecord, first, NUCOREPC_U32, 1, 0),
+    NUCOREPC_FIELD(VectorRecord, count, NUCOREPC_U32, 1, 0),
+};
+static const NUCOREPCFIELD_s vector_key_fields[] = {
+    NUCOREPC_FIELD(NUANIMPCVKEY_s, t, NUCOREPC_F32, 1, 0),
+    NUCOREPC_FIELD(NUANIMPCVKEY_s, v, NUCOREPC_F32, NUANIMPC_VECTOR_MAX, 0),
+    NUCOREPC_FIELD(NUANIMPCVKEY_s, in, NUCOREPC_F32, NUANIMPC_VECTOR_MAX, 0),
+    NUCOREPC_FIELD(NUANIMPCVKEY_s, out, NUCOREPC_F32, NUANIMPC_VECTOR_MAX, 0),
+};
+static const NUCOREPCRECORD_s vector_record = NUCOREPC_RECORD("vector_curve", VectorRecord, vector_fields);
+static const NUCOREPCRECORD_s vector_key_record = NUCOREPC_RECORD("key_vector", NUANIMPCVKEY_s, vector_key_fields);
 static const NUCOREPCRECORD_s key_records[NUANIMPC_CURVE_KINDS] = {
     [NUANIMPC_STEP] = NUCOREPC_RECORD("key_step", NUANIMPCKEY_s, step_fields),
     [NUANIMPC_LINEAR] = NUCOREPC_RECORD("key_linear", NUANIMPCKEY_s, step_fields),
@@ -85,6 +108,87 @@ static bool load_curve(NUCOREPCFILE_s *file, const KeyTables *tables, uint32_t i
     return check_keys(file, index, out->keys, out->key_count);
 }
 
+static bool finite_values(const float *v, uint32_t size)
+{
+    for (uint32_t i = 0; i < size; i++) {
+        if (!isfinite(v[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static float length_of(const float *v, uint32_t size)
+{
+    float sum = 0;
+    for (uint32_t i = 0; i < size; i++) {
+        sum += v[i] * v[i];
+    }
+    return sqrtf(sum);
+}
+
+static bool load_vector(NUCOREPCFILE_s *file, const NUANIMPCVKEY_s *keys, uint32_t available, uint32_t index,
+                        const VectorRecord *rec, NUANIMPCVCURVE_s *out)
+{
+    if (rec->kind >= NUANIMPC_VECTOR_KINDS) {
+        return NuCorePCFail(file->error, "vector curve %u: kind %u unknown", index, rec->kind);
+    }
+    if (rec->size != 3 && rec->size != 4) {
+        return NuCorePCFail(file->error, "vector curve %u: %u values, not 3 or 4", index, rec->size);
+    }
+    *out = (NUANIMPCVCURVE_s){ .kind = (NuAnimPCVectorKind)rec->kind, .size = rec->size };
+    memcpy(out->constant, rec->constant, sizeof(out->constant));
+    if (out->kind == NUANIMPC_VECTOR_CONSTANT) {
+        if (!finite_values(out->constant, out->size) || (out->size == 4 && !(length_of(out->constant, 4) > 0))) {
+            return NuCorePCFail(file->error, "vector curve %u: its value is not finite or not a rotation", index);
+        }
+        return true;
+    }
+    if (rec->count == 0 || rec->first > available || rec->count > available - rec->first) {
+        return NuCorePCFail(file->error, "vector curve %u: keys %u..%u not in their table of %u", index, rec->first,
+                            rec->first + rec->count, available);
+    }
+    out->keys = keys + rec->first;
+    out->key_count = rec->count;
+    for (uint32_t k = 0; k < out->key_count; k++) {
+        const NUANIMPCVKEY_s *key = &out->keys[k];
+        if (!isfinite(key->t) || !finite_values(key->v, out->size) || !finite_values(key->in, out->size) ||
+            !finite_values(key->out, out->size)) {
+            return NuCorePCFail(file->error, "vector curve %u: key %u is not finite", index, k);
+        }
+        if (k > 0 && key->t < out->keys[k - 1].t) {
+            return NuCorePCFail(file->error, "vector curve %u: key %u comes before the key ahead of it", index, k);
+        }
+        if (out->size == 4 && !(length_of(key->v, 4) > 0)) {
+            return NuCorePCFail(file->error, "vector curve %u: key %u is not a rotation", index, k);
+        }
+    }
+    return true;
+}
+
+/* The vector curves: tables a file without them does not have. */
+static bool load_vectors(NUCOREPCFILE_s *file, NUANIMPCSET_s *set)
+{
+    void *records, *keys;
+    uint32_t count, key_count;
+    if (!NuCorePCTableRead(file, "CURV", &vector_record, &records, &count) ||
+        !NuCorePCTableRead(file, "CURV", &vector_key_record, &keys, &key_count)) {
+        return false;
+    }
+    NUANIMPCVCURVE_s *curves = NuCorePCArenaAlloc(file->arena, count, sizeof(*curves));
+    if (!curves && count) {
+        return NuCorePCFail(file->error, "out of memory");
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        if (!load_vector(file, keys, key_count, i, (const VectorRecord *)records + i, &curves[i])) {
+            return false;
+        }
+    }
+    set->vector_curves = curves;
+    set->vector_curve_count = count;
+    return true;
+}
+
 bool NuAnimPCCurvesLoad(NUCOREPCFILE_s *file, NUANIMPCSET_s *set)
 {
     void *records;
@@ -104,7 +208,7 @@ bool NuAnimPCCurvesLoad(NUCOREPCFILE_s *file, NUANIMPCSET_s *set)
     }
     set->curves = curves;
     set->curve_count = count;
-    return true;
+    return load_vectors(file, set);
 }
 
 bool NuAnimPCCurveRef(NUCOREPCFILE_s *file, const NUANIMPCSET_s *set, uint32_t ref, bool optional,
@@ -199,5 +303,91 @@ float NuAnimPCCurveEval(const NUANIMPCCURVE_s *curve, float time)
         return segment_bezier(&keys[i], &keys[i + 1], time);
     default:
         return keys[i].v; /* step */
+    }
+}
+
+/* Vector curves. */
+
+static uint32_t vector_key_at(const NUANIMPCVCURVE_s *curve, float time)
+{
+    uint32_t lo = 0, hi = curve->key_count;
+    while (hi - lo > 1) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        if (curve->keys[mid].t <= time) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
+static void unit(float q[4])
+{
+    float length = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    if (length > 0) {
+        for (int i = 0; i < 4; i++) {
+            q[i] /= length;
+        }
+    } else {
+        q[0] = q[1] = q[2] = 0;
+        q[3] = 1;
+    }
+}
+
+void NuAnimPCQuatSlerp(const float a[4], const float b[4], float blend, float out[4])
+{
+    double dot = (double)a[0] * b[0] + (double)a[1] * b[1] + (double)a[2] * b[2] + (double)a[3] * b[3];
+    double sign = dot < 0 ? -1 : 1; /* the shorter way round */
+    dot *= sign;
+    double wa, wb;
+    if (dot > 0.9995) { /* nearly the same: a straight line, made unit below */
+        wa = 1 - blend;
+        wb = blend;
+    } else {
+        double angle = acos(dot), s = sin(angle);
+        wa = sin((1 - blend) * angle) / s;
+        wb = sin(blend * angle) / s;
+    }
+    for (int i = 0; i < 4; i++) {
+        out[i] = (float)(wa * a[i] + wb * sign * b[i]);
+    }
+    unit(out);
+}
+
+void NuAnimPCVectorEval(const NUANIMPCVCURVE_s *curve, float time, float out[NUANIMPC_VECTOR_MAX])
+{
+    uint32_t size = curve->size;
+    memset(out, 0, NUANIMPC_VECTOR_MAX * sizeof(float));
+    if (curve->kind == NUANIMPC_VECTOR_CONSTANT) {
+        memcpy(out, curve->constant, size * sizeof(float));
+    } else if (time <= curve->keys[0].t) {
+        memcpy(out, curve->keys[0].v, size * sizeof(float));
+    } else {
+        uint32_t i = vector_key_at(curve, time);
+        const NUANIMPCVKEY_s *k0 = &curve->keys[i];
+        if (i + 1 >= curve->key_count || curve->kind == NUANIMPC_VECTOR_STEP) {
+            memcpy(out, k0->v, size * sizeof(float));
+        } else {
+            const NUANIMPCVKEY_s *k1 = &curve->keys[i + 1];
+            float d = k1->t - k0->t;
+            float u = d > 0 ? (time - k0->t) / d : 1;
+            if (curve->kind == NUANIMPC_VECTOR_LINEAR && size == 4) {
+                NuAnimPCQuatSlerp(k0->v, k1->v, u, out);
+                return;
+            }
+            for (uint32_t c = 0; c < size; c++) {
+                if (curve->kind == NUANIMPC_VECTOR_LINEAR) {
+                    out[c] = k0->v[c] + (k1->v[c] - k0->v[c]) * u;
+                } else { /* glTF's cubic spline */
+                    float u2 = u * u, u3 = u2 * u;
+                    out[c] = (2 * u3 - 3 * u2 + 1) * k0->v[c] + (u3 - 2 * u2 + u) * d * k0->out[c] +
+                             (-2 * u3 + 3 * u2) * k1->v[c] + (u3 - u2) * d * k1->in[c];
+                }
+            }
+        }
+    }
+    if (size == 4) {
+        unit(out);
     }
 }

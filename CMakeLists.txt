@@ -197,7 +197,9 @@ add_library(nuworld_gcutpc STATIC
   src/port/gcutpc/character.c
   src/port/gcutpc/config.c
   src/port/gcutpc/locator.c
+  src/port/gcutpc/movie.c
   src/port/gcutpc/movies.c
+  src/port/gcutpc/player.c
   src/port/gcutpc/rigid.c
   src/port/gcutpc/scene.c)
 target_link_libraries(nuworld_gcutpc PUBLIC nuworld_nuanimpc)
@@ -403,6 +405,10 @@ if(NUWORLD_TESTS)
   target_link_libraries(nuworld_test_gcutpc_txt PRIVATE nuworld_gcutpc)
   target_compile_options(nuworld_test_gcutpc_txt PRIVATE -Wall -Wextra)
   add_test(NAME gcutpc-txt COMMAND nuworld_test_gcutpc_txt ${CMAKE_CURRENT_SOURCE_DIR}/assets/levels)
+  add_executable(nuworld_test_gcutpc_player tests/c/test_gcutpc_player.c)
+  target_link_libraries(nuworld_test_gcutpc_player PRIVATE nuworld_gcutpc)
+  target_compile_options(nuworld_test_gcutpc_player PRIVATE -Wall -Wextra)
+  add_test(NAME gcutpc-player COMMAND nuworld_test_gcutpc_player)
   add_executable(nuworld_test_vfs tests/c/test_vfs.c)
   target_compile_options(nuworld_test_vfs PRIVATE -Wall -Wextra)
   target_link_libraries(nuworld_test_vfs PRIVATE nuworld_frontend)

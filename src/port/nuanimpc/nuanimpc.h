@@ -39,6 +39,34 @@ typedef struct NUANIMPCCURVE_s {
     uint32_t key_count;
 } NUANIMPCCURVE_s;
 
+/* Vector curves: a few values that move together, with one set of key times. A position or a scale has three; a
+   rotation is a quaternion (x, y, z, w) and has four. The ways between keys are glTF's, so that what Blender, 3ds Max
+   and Maya export comes over key for key: step, linear (a rotation: spherical, the shorter way), cubic (glTF's
+   cubic spline: each key a value and an in and an out tangent, in value per frame; a rotation is made unit again). */
+typedef enum NuAnimPCVectorKind {
+    NUANIMPC_VECTOR_CONSTANT,
+    NUANIMPC_VECTOR_STEP,
+    NUANIMPC_VECTOR_LINEAR,
+    NUANIMPC_VECTOR_CUBIC,
+    NUANIMPC_VECTOR_KINDS,
+} NuAnimPCVectorKind;
+
+#define NUANIMPC_VECTOR_MAX 4
+
+typedef struct NUANIMPCVKEY_s {
+    float t;
+    float v[NUANIMPC_VECTOR_MAX];
+    float in[NUANIMPC_VECTOR_MAX], out[NUANIMPC_VECTOR_MAX]; /* cubic: the tangents, value per frame */
+} NUANIMPCVKEY_s;
+
+typedef struct NUANIMPCVCURVE_s {
+    NuAnimPCVectorKind kind;
+    uint8_t size; /* 3 or 4 */
+    float constant[NUANIMPC_VECTOR_MAX];
+    const NUANIMPCVKEY_s *keys;
+    uint32_t key_count;
+} NUANIMPCVCURVE_s;
+
 typedef enum NuAnimPCTransformKind {
     NUANIMPC_CAMERA,
     NUANIMPC_RIGID,
@@ -69,12 +97,17 @@ typedef struct NUANIMPCTRANSFORM_s {
     float length;
     const NUANIMPCCURVE_s *const *channels;
     uint32_t channel_count;
+    /* In place of the single channels when given: tx ty tz, rx ry rz (a quaternion: it rotates without the flag),
+       sx sy sz. NULL: the single channels, as before. */
+    const NUANIMPCVCURVE_s *translation, *rotation, *scale;
 } NUANIMPCTRANSFORM_s;
 
 /* The curves and transforms of one file, in its arena. */
 typedef struct NUANIMPCSET_s {
     const NUANIMPCCURVE_s *curves;
     uint32_t curve_count;
+    const NUANIMPCVCURVE_s *vector_curves;
+    uint32_t vector_curve_count;
     const NUANIMPCTRANSFORM_s *transforms;
     uint32_t transform_count;
 } NUANIMPCSET_s;
@@ -91,6 +124,16 @@ bool NuAnimPCTransformRef(NUCOREPCFILE_s *file, const NUANIMPCSET_s *set, uint32
 
 /* Evaluation. */
 float NuAnimPCCurveEval(const NUANIMPCCURVE_s *curve, float time);
+/* A vector curve at a time: its size's values into out (a rotation: a unit quaternion). */
+void NuAnimPCVectorEval(const NUANIMPCVCURVE_s *curve, float time, float out[NUANIMPC_VECTOR_MAX]);
+/* A unit quaternion (x, y, z, w) as the rows of its rotation, the game's way (rows: the local axes), and back. */
+void NuAnimPCQuatRows(const float q[4], float rows[3][3]);
+void NuAnimPCRowsQuat(const float rows[3][3], float q[4]);
+/* The quaternion of rx ry rz (radians), the rotation the single channels make; and the angles of a quaternion. */
+void NuAnimPCEulerQuat(const float r[3], float q[4]);
+void NuAnimPCQuatEuler(const float q[4], float r[3]);
+/* Between two unit quaternions, the shorter way: blend 0 is a, 1 is b. */
+void NuAnimPCQuatSlerp(const float a[4], const float b[4], float blend, float out[4]);
 float NuAnimPCChannelValue(const NUANIMPCTRANSFORM_s *t, uint32_t channel, float time, float fallback);
 void NuAnimPCTransformMatrix(const NUANIMPCTRANSFORM_s *transform, float time, NUANIMPCMTX_s *out);
 NUANIMPCMTX_s NuAnimPCCompose(const NUANIMPCMTX_s *local, const NUANIMPCMTX_s *parent);
@@ -113,6 +156,10 @@ typedef struct NUANIMPCBONE_s {
 typedef struct NUANIMPCJOINT_s {
     float v[NUANIMPC_JOINT_CHANNELS];
     uint8_t flags;
+    bool turned;  /* the rotation is the quaternion q, not rx ry rz */
+    float q[4];
+    float placed; /* how much of tx ty tz is already the joint's final position, the bone's pivot included: 1 for a
+                     translation vector curve (CSP 1.3), 0 for channels, in between while two are blended */
 } NUANIMPCJOINT_s;
 
 /* A track's channels at time (held at its length): the ones it lacks at rest, rotation 0 and scale 1. */
@@ -156,6 +203,7 @@ const NUANIMPCTRANSFORM_s *NuAnimPCClipJointTrack(const NUANIMPCCLIP_s *clip, ui
    joint the clip leaves at its bind pose. */
 bool NuAnimPCClipJointValues(const NUANIMPCCLIP_s *clip, uint32_t joint, float time,
                              float out[NUANIMPC_JOINT_CHANNELS]);
+bool NuAnimPCClipJointQuat(const NUANIMPCCLIP_s *clip, uint32_t joint, float time, float q[4]); /* false: not a quaternion */
 
 uint32_t NuAnimPCClipLayerCount(const NUANIMPCCLIP_s *clip);
 const char *NuAnimPCClipLayerName(const NUANIMPCCLIP_s *clip, uint32_t layer); /* NULL: bound by position */

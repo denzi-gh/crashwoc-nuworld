@@ -9,9 +9,6 @@ presentation enhanced
 
 ;; The remastered scenes and effects, in place of the original files.
 replace levels\b\logos\logos.gsc levels\b\intro\spacer.gsc
-replace levels\b\logos\logos1.cut levels\b\logos\logosr.cut
-replace levels\b\logos\logos2.cut levels\b\logos\logos2r.cut
-replace levels\b\intro2\station.cut levels\b\intro2\stationr.cut
 replace levels\b\intro\space.gsc levels\b\intro\spacer.gsc
 replace levels\b\intro\intro.ptl levels\b\intro\intror.ptl
 
@@ -89,6 +86,5 @@ on new_game intro.dissolve
 
 ;; Events on the logos cut's frames: the skip and the switch to the station in logos.ats; the first bolt and what
 ;; follows it in vortex.ats, meter.ats, subtitle.ats; the earths' blend and the clouds in earth.ats and clouds.ats.
-scene station levels\b\intro2\stationt.cut loop
 
 ;; Where the PTL effects draw in each scene: the cuts' PtlFrame locators (LOGOSR.CUT, LOGOS2R.CUT).

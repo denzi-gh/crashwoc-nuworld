@@ -2,6 +2,7 @@
    a word, in the order of the spec's table. The words, their values and their order are the same as
    crashWoCEditor/csp_txt.py's VOCABULARY. */
 #include <math.h>
+#include <string.h>
 
 #include "port/gcutpc/internal.h"
 #include "port/gcutpc/nugcutpc_config.h"
@@ -306,6 +307,62 @@ static bool word_on_end(NUCOREPCTXT_s *txt, void *t)
     return true;
 }
 
+/* The port's own */
+static bool word_wide_hold(NUCOREPCTXT_s *txt, void *t)
+{
+    NUGCUTPCCONFIG_s *config = CONFIG(t);
+    NUGCUTPCWIDEHOLD_s *hold = NUCOREPC_PUSH(txt, config->wide_holds, config->wide_hold_count);
+    return hold && NuCorePCTxtString(txt, &hold->character) && NuCorePCTxtFloat(txt, &hold->from) &&
+           NuCorePCTxtFloat(txt, &hold->to) && NuCorePCTxtFloat(txt, &hold->at);
+}
+
+static bool word_wide_lead(NUCOREPCTXT_s *txt, void *t)
+{
+    NUGCUTPCCONFIG_s *config = CONFIG(t);
+    NUGCUTPCWIDELEAD_s *lead = NUCOREPC_PUSH(txt, config->wide_leads, config->wide_lead_count);
+    if (!lead || !NuCorePCTxtString(txt, &lead->rigid) || !NuCorePCTxtFloat(txt, &lead->from) ||
+        !NuCorePCTxtFloat(txt, &lead->at)) {
+        return false;
+    }
+    if (!(lead->from < lead->at)) {
+        return NuCorePCTxtFail(txt, "wide_lead: from before at");
+    }
+    if (!NuCorePCTxtOption(txt, "locators")) {
+        return true;
+    }
+    /* not NUCOREPC_PUSH: its capacity is the word's list's, wide_leads here */
+    int32_t locators[16];
+    uint32_t count = 0;
+    do {
+        if (count == sizeof(locators) / sizeof(*locators)) {
+            return NuCorePCTxtFail(txt, "wide_lead: more than 16 locators");
+        }
+        if (!NuCorePCTxtInt(txt, &locators[count++])) {
+            return false;
+        }
+    } while (NuCorePCTxtMore(txt));
+    lead->locators = NuCorePCArenaAlloc(txt->arena, count, sizeof(*locators));
+    if (!lead->locators) {
+        return NuCorePCTxtFail(txt, "out of memory");
+    }
+    memcpy(lead->locators, locators, count * sizeof(*locators));
+    lead->locator_count = count;
+    return true;
+}
+
+static bool word_storm(NUCOREPCTXT_s *txt, void *t)
+{
+    static const char *const kinds[] = { "gather", "close" };
+    int32_t kind;
+    if (!NuCorePCTxtChoice(txt, kinds, 2, &kind)) {
+        return false;
+    }
+    CONFIG(t)->storm = (NuGCutPCStorm)(NUGCUTPC_STORM_GATHER + kind);
+    return true;
+}
+
+FLAG(silhouette, silhouette)
+
 /* The vocabulary, in the spec's order. */
 #define WORD(word) { .name = #word, .read = word_##word }
 #define REPEATED(word) { .name = #word, .read = word_##word, .repeat = true }
@@ -321,6 +378,7 @@ static const NUCOREPCWORD_s config_words[] = {
     WORD(ptl), REPEATED(ptl_merge), WORD(ats), REPEATED(tex_anim), WORD(render_group),
     BLOCK(subtitle, subtitle_vocabulary),
     REPEATED(event), WORD(next_cut_scene), WORD(on_end),
+    REPEATED(wide_hold), REPEATED(wide_lead), WORD(storm), WORD(silhouette),
 };
 static const NUCOREPCVOCABULARY_s config_vocabulary = VOCABULARY(config_words);
 

@@ -2,3 +2,8 @@ scene           main    levels\b\intro\chamber.gsc
 render_group    3
 next_cut_scene  levels\b\intro2\surf
 on_end          next
+
+;; Widescreen: Tiny and Dingo held still where 4:3 left them out of the picture (port/wide.c).
+wide_hold       CS_Tiny_group   784     872     783
+wide_hold       CS_Tiny_group   1934    2247    1933
+wide_hold       CS_Dingo_group  1934    1975    1933

@@ -6,6 +6,7 @@
 #include <SDL3/SDL.h>
 
 #include "gamelib/gcutscn.h"
+#include "port/cutrules.h"
 #include "gfx/packet.h"
 #include "nu3d/nugobj.h"
 #include "nu3d/nugscn.h"
@@ -33,8 +34,8 @@ static const struct {
     { "sky_stormy", 1.0f },
 };
 
-/* The storm's cutscenes as they load, the definitions their instances run. */
-static const char *const nw_cloudscn_cuts[2] = { "levels\\b\\intro2\\sunny.cut", "levels\\b\\intro2\\storm.cut" };
+/* The storm's cutscenes as they load (their TXTs' storm gather and storm close), the definitions their instances
+   run. */
 static const struct NUGCUTSCENE_s *nw_cloudscn_defs[2];
 
 static const struct nuspecial_s *nw_cloudscn_special(const struct nugscn_s *scene, const char *name)
@@ -127,10 +128,12 @@ void nw_cloudscn_mark(struct nugscn_s *scene, const char *path)
     }
 }
 
-void nw_cloudscn_cut(const char *path, const struct NUGCUTSCENE_s *def)
+void nw_cloudscn_cut(const struct NUGCUTSCENE_s *def)
 {
+    const NwCutRules *rules = nw_cut_rules(def);
+    NuGCutPCStorm storm = rules ? rules->storm : NUGCUTPC_STORM_NONE;
     for (int i = 0; i < 2; i++) {
-        if (path && SDL_strcasecmp(path, nw_cloudscn_cuts[i]) == 0) {
+        if (storm == (i == 0 ? NUGCUTPC_STORM_GATHER : NUGCUTPC_STORM_CLOSE)) {
             nw_cloudscn_defs[i] = def;
         } else if (nw_cloudscn_defs[i] == def) {
             nw_cloudscn_defs[i] = NULL; /* another cutscene where it was */
@@ -145,9 +148,9 @@ static float nw_cloudscn_ramp(float t, float t0, float t1, float v0, float v1)
     return v0 + (v1 - v0) * x * x * (3.0f - 2.0f * x);
 }
 
-/* sunny.cut: clear while Aku Aku talks; from Cloud1's shot (212-448) the storm gathers in it as it grows, slowly at
-   first, and the sky starts to fill around it; over the sun's shot (449-501), short, the front comes across, faster
-   and faster, and swallows the sun by its end. storm.cut closes the last gap. */
+/* storm gather (SUNNY): clear while Aku Aku talks; from Cloud1's shot (212-448) the storm gathers in it as it grows,
+   slowly at first, and the sky starts to fill around it; over the sun's shot (449-501), short, the front comes across,
+   faster and faster, and swallows the sun by its end. storm close (STORM) closes the last gap. */
 bool nw_cloudscn_storm(float *storm)
 {
     const struct instNUGCUTSCENE_s *cut =

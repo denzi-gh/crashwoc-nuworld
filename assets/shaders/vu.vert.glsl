@@ -1,6 +1,18 @@
 /* Helpers expand to the original expressions. */
 #define SKINNED (PROGRAM == SKIN || PROGRAM == SKINXUV || PROGRAM == SKNGLASS || PROGRAM == SKNGEM)
-#define LIGHT_LEVELS(n) max(vec3(dot(u_lightdir[0].xyz, n), dot(u_lightdir[1].xyz, n), dot(u_lightdir[2].xyz, n)), 0.0)
+#if GRASS_BATCH
+uniform mat4 u_grass_lv[GRASS_BATCH];
+uniform vec4 u_grass_light[3 * GRASS_BATCH];
+uniform vec4 u_grass_sprite[GRASS_BATCH];
+#define RIGID_LV u_grass_lv[gl_InstanceID]
+#define LIGHT_DIR(i) u_grass_light[3 * gl_InstanceID + i]
+#define SPRITE_DIR u_grass_sprite[gl_InstanceID]
+#else
+#define RIGID_LV u_lv
+#define LIGHT_DIR(i) u_lightdir[i]
+#define SPRITE_DIR u_sprite
+#endif
+#define LIGHT_LEVELS(n) max(vec3(dot(LIGHT_DIR(0).xyz, n), dot(LIGHT_DIR(1).xyz, n), dot(LIGHT_DIR(2).xyz, n)), 0.0)
 #define ENV_UV(n) vec2(dot(u_uv[0].xyz, n), dot(u_uv[1].xyz, n)) + u_uv[3].xy
 
 #if SKINNED
@@ -152,11 +164,11 @@ void main()
 #elif PROGRAM == FACEON || PROGRAM == FACEY
     vec2 corner = 1.0 - 2.0 * a_tex.xy;
 #if PROGRAM == FACEON
-    gl_Position = u_lv * vec4(a_pos.xyz, 1.0);
-    gl_Position.xy += corner * a_tex.zw * u_sprite.xy;
+    gl_Position = RIGID_LV * vec4(a_pos.xyz, 1.0);
+    gl_Position.xy += corner * a_tex.zw * SPRITE_DIR.xy;
 #else
-    vec3 p = a_pos.xyz - corner.x * a_tex.z * u_sprite.xyz + vec3(0.0, corner.y * a_tex.w, 0.0);
-    gl_Position = u_lv * vec4(p, 1.0);
+    vec3 p = a_pos.xyz - corner.x * a_tex.z * SPRITE_DIR.xyz + vec3(0.0, corner.y * a_tex.w, 0.0);
+    gl_Position = RIGID_LV * vec4(p, 1.0);
 #endif
     v_uv = a_tex.xy;
     v_col = a_col;
@@ -218,7 +230,7 @@ void main()
 #endif
 #else
     /* Rigid meshes share position and packed-normal decoding. */
-    gl_Position = u_lv * vec4(a_pos.xyz, 1.0);
+    gl_Position = RIGID_LV * vec4(a_pos.xyz, 1.0);
     vec3 n = vec3(a_pos.w, a_tex.zw / 4096.0);
 #if PROGRAM == GEM
     v_wpos = (u_world * vec4(a_pos.xyz, 1.0)).xyz;

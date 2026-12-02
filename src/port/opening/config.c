@@ -2,6 +2,7 @@
    OPENING/OPENING.TXT (or NUWORLD_OPENING_TXT) overrides it; NUWORLD_OPENING=key=value,... overrides both.
    NUWORLD_OPENING_LIVE names a folder shaped as the disc (opening/, levels/) whose files stand in for the disc's
    and reload when saved. */
+#include "port/gcutpc/nugcutpc_player.h"
 #include "port/opening/internal.h"
 #include <float.h>
 #include "port/nutexanm.h"
@@ -15,8 +16,6 @@ extern const size_t nw_opening_assets_count, nw_level_assets_count;
 
 NwOpeningParams nw_opening;
 NwOpeningLists nw_lists;
-char nw_station_cut[128];
-bool nw_station_loop;
 bool nw_new_game_dissolve;
 bool nw_assets_only;
 
@@ -87,6 +86,30 @@ static void file_release(void *context, NwTexAnimFile *file)
 }
 
 const NwTexAnimIO nw_opening_io = {.read = file_read, .release = file_release};
+
+/* The opening's files for the PC movie player (port/gcutpc/nugcutpc_player.h). */
+static bool movie_read(void *context, const char *path, const void **bytes, size_t *size, void **owner)
+{
+    (void)context;
+    NwTexAnimFile *file = SDL_malloc(sizeof(*file));
+    if (!file || !nw_opening_io.read(nw_opening_io.context, path, file)) {
+        SDL_free(file);
+        return false;
+    }
+    *bytes = file->bytes;
+    *size = file->size;
+    *owner = file;
+    return true;
+}
+
+static void movie_release(void *context, void *owner)
+{
+    (void)context;
+    nw_opening_io.release(nw_opening_io.context, owner);
+    SDL_free(owner);
+}
+
+const NUGCUTPCFILES_s nw_opening_movie_files = { NULL, movie_read, movie_release };
 
 /* ---- Parameters: the names of params.def ---- */
 
@@ -229,15 +252,32 @@ char *nw_opening_data(char *path)
     return path;
 }
 
+/* "scene station CUT loop": the title's station cut before the PC movies. The station is STATIONT now, beside the
+   titles in their TXTs; an old overlay's line is accepted and has no effect. */
 static bool scene(char **rest)
 {
-    char *name = token(rest), *path = token(rest), *mode = token(rest);
-    if (!name || SDL_strcmp(name, "station") || !path || SDL_strlen(path) >= sizeof(nw_station_cut) ||
-        !mode || (SDL_strcmp(mode, "loop") && SDL_strcmp(mode, "once")) || token(rest))
-        return SDL_SetError("expected scene station CUT loop|once (path up to 127 bytes)");
-    SDL_strlcpy(nw_station_cut, path, sizeof(nw_station_cut));
-    nw_station_loop = !SDL_strcmp(mode, "loop");
+    (void)rest;
     return true;
+}
+
+/* The PC movies the enhanced presentation plays: the titles (0) and the intro (1), whole (MOVIES.TXT, each shot's
+   CSP and TXT). Without them the opening is the game's own. */
+static bool movies_there(void)
+{
+    NwTexAnimFile file;
+    const char *index = "levels/b/movies.txt";
+    if (!nw_opening_io.read(nw_opening_io.context, index, &file)) return SDL_SetError("no %s", index);
+    NUGCUTPCERROR_s error = {0};
+    NUGCUTPCMOVIES_s *movies = NuGCutPCMoviesRead(file.bytes, file.size, index, &error);
+    nw_opening_io.release(nw_opening_io.context, &file);
+    bool there = movies != NULL;
+    for (int32_t number = 0; there && number <= 1; number++) {
+        NUGCUTPCMOVIEDEF_s *movie = NuGCutPCMovieOpen(movies, number, &nw_opening_movie_files, &error);
+        there = movie != NULL;
+        NuGCutPCMovieFree(movie);
+    }
+    NuGCutPCMoviesFree(movies);
+    return there || SDL_SetError("%s", error.text);
 }
 
 static bool on_event(char **rest)
@@ -447,6 +487,10 @@ void nw_opening_read(void)
     nw_texanim_scene_curves("opening/ats.txt", nw_opening_io, make_signal, NULL);
     if (!nw_opening_looks_load()) { SDL_Log("opening: %s", SDL_GetError()); return; }
     nw_texanim_scene_list("opening/ats.txt", nw_opening_io);
+    if (!nw_assets_only && !movies_there()) {
+        SDL_Log("opening: %s: the game's own opening", SDL_GetError());
+        return;
+    }
     nw_op.on = true;
     SDL_Log("opening: presentation %s", nw_assets_only ? "authored" : "enhanced");
     if (live_dir) SDL_Log("opening: live files from %s", live_dir);

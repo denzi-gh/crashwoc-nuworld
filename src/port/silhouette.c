@@ -1,5 +1,9 @@
-/* control.cut's heroes in its first shot, for game/cut's AppCutSceneCharacterRender (gameplay/cut.c's wrap). */
+/* The heroes in the door of the shot whose TXT says silhouette (CONTROL), for game/cut's AppCutSceneCharacterRender
+   (gameplay/cut.c's wrap). */
 #include "port/silhouette.h"
+#include "port/cutrules.h"
+#include "port/opening/logos.h"
+#include "gfx/rndr.h"
 
 #include <math.h>
 #include <string.h>
@@ -83,10 +87,10 @@ void nw_silhouette_mark(struct nugscn_s *scene, const char *path)
 }
 
 /* control.cut's idles go on the heap after it, so they last as long as it does. */
-void nw_silhouette_cut(const char *path, const struct NUGCUTSCENE_s *def, union variptr_u *heap,
-                       union variptr_u *heapend)
+void nw_silhouette_cut(const struct NUGCUTSCENE_s *def, union variptr_u *heap, union variptr_u *heapend)
 {
-    if (!path || SDL_strcasecmp(path, "levels\\b\\intro2\\control.cut") != 0) {
+    const NwCutRules *rules = nw_cut_rules(def);
+    if (!rules || !rules->silhouette) {
         if (nw_silhouette_def == def) {
             nw_silhouette_def = NULL; /* another cutscene where it was */
         }
@@ -103,6 +107,17 @@ void nw_silhouette_cut(const char *path, const struct NUGCUTSCENE_s *def, union 
     if (dat) {
         NuDatClose(dat);
     }
+}
+
+/* A hero's joints at a frame of its cutscene: a CUT's animation, or a CSP's palette (the same joint space). False:
+   neither. */
+static bool nw_silhouette_pose(struct NUHGOBJ_s *obj, struct NUGCUTCHAR_s *cutchar, float frame, struct numtx_s *out)
+{
+    if (cutchar->joint_anim) {
+        NuHGobjEvalAnim2(obj, cutchar->joint_anim, frame, 0, 0, out);
+        return true;
+    }
+    return nw_logos_palette(cutchar, frame, out);
 }
 
 static int nw_silhouette_hero(const struct NUGCUTCHAR_s *cutchar)
@@ -142,15 +157,14 @@ bool nw_silhouette_render(struct instNUGCUTSCENE_s *icutscene, struct NUGCUTSCEN
     if (icutscene->flags & NUGCUTSCENE_MATRIXSET) {
         NuMtxMul(&mtx, &mtx, &icutscene->mtx);
     }
-    if (cutchar->joint_anim) {
-        NuHGobjEvalAnim2(obj, cutchar->joint_anim, current_frame, 0, 0, tmtx);
-    } else {
+    bool posed = nw_silhouette_pose(obj, cutchar, current_frame, tmtx);
+    if (!posed) {
         NuHGobjEval(obj, 0, 0, tmtx);
     }
-    if (hero == 0 && cutchar->joint_anim) {
+    if (hero == 0 && posed) {
         /* Crash's roots for Pura, before his idle: drawn before her, as the cut lists him first. */
         nw_silhouette_crash.door = tmtx[0];
-        NuHGobjEvalAnim2(obj, cutchar->joint_anim, nw_silhouette_heroes[3].place, 0, 0, pose);
+        nw_silhouette_pose(obj, cutchar, nw_silhouette_heroes[3].place, pose);
         nw_silhouette_crash.room = pose[0];
         nw_silhouette_crash.frame = current_frame;
     }
@@ -170,12 +184,12 @@ bool nw_silhouette_render(struct instNUGCUTSCENE_s *icutscene, struct NUGCUTSCEN
         for (int j = 0; j < obj->num_joints; j++) {
             NuMtxMul(&tmtx[j], &pose[j], &base);
         }
-    } else if (to > from && cutchar->joint_anim) {
+    } else if (to > from && posed) {
         /* The cut's own frames, there and back, moved from where it has the root at the first of them onto the
            root it holds in the door (the hovering and the feathers kept, turned to face the way it faces there), or,
            for one only in the room, onto Crash's root in the door as it stands to him there, beside him. */
         struct numtx_s inv, base, at = tmtx[0];
-        NuHGobjEvalAnim2(obj, cutchar->joint_anim, from, 0, 0, pose);
+        nw_silhouette_pose(obj, cutchar, from, pose);
         NuMtxInv(&inv, &pose[0]);
         if (beside != 0.0f) {
             struct numtx_s crash, rel;
@@ -188,14 +202,19 @@ bool nw_silhouette_render(struct instNUGCUTSCENE_s *icutscene, struct NUGCUTSCEN
         NuMtxMul(&base, &inv, &at);
         float span = to - from, u = fmodf(current_frame - 1.0f + nw_silhouette_heroes[hero].phase, 2.0f * span);
         face = from + (u < span ? u : 2.0f * span - u);
-        NuHGobjEvalAnim2(obj, cutchar->joint_anim, face, 0, 0, pose);
+        nw_silhouette_pose(obj, cutchar, face, pose);
         for (int j = 0; j < obj->num_joints; j++) {
             NuMtxMul(&tmtx[j], &pose[j], &base);
         }
     }
-    float **dwa = cutchar->face_anim ? NuHGobjEvalDwa2(obj->num_layers, layertab, cutchar->face_anim, face) : NULL;
     nw_silhouette_drawing = true;
-    NuHGobjRndrMtxDwa(obj, &mtx, obj->num_layers, layertab, tmtx, dwa);
+    NwMorphWeights faces[8];
+    if (!cutchar->face_anim && nw_logos_faces(cutchar, face, faces)) { /* a CSP's: its face weights */
+        nw_rndr_hgobj(obj, &mtx, obj->num_layers, layertab, tmtx, faces);
+    } else {
+        float **dwa = cutchar->face_anim ? NuHGobjEvalDwa2(obj->num_layers, layertab, cutchar->face_anim, face) : NULL;
+        NuHGobjRndrMtxDwa(obj, &mtx, obj->num_layers, layertab, tmtx, dwa);
+    }
     nw_silhouette_drawing = false;
     return true;
 }

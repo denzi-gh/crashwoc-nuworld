@@ -76,3 +76,7 @@ reason = "Load native OBT controllers for the level and update them with the sam
 [[concern]]
 name = "99-amt-dynamic"
 reason = "Use dynamically allocated AMT object and effect lists when the retail animation tables are too small."
+
+[[concern]]
+name = "99-grasspc"
+reason = "Load GRT vegetation patches and allocate wind matrices for the level."

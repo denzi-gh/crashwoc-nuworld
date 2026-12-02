@@ -53,6 +53,12 @@ As in [README.md](README.md#curves-curv). A clip uses two transform kinds:
 
 A reader refuses a clip with any other transform kind.
 
+A joint may cite vector curves (`translation`, `rotation` as a quaternion,
+`scale`) instead of channels, as described in
+[README.md](README.md#vector-curves-and-quaternions-csp-13-anp-11). A clip that
+uses them is minor 1. Bones exported from a 3D package keep their quaternions
+this way. A face transform takes no vector curves.
+
 Each transform has its own `length`. A clip made from an `.ani` and a `.bsa`
 of different lengths keeps both, and `duration` is the longer.
 
@@ -100,7 +106,8 @@ Clamp the time to `1 .. duration`. For a transform, clamp again to its
 children), with `J` the joint's nine channel values:
 
 1. Local matrix from `J`, as in [README.md](README.md#transforms-xfrm):
-   rotation if `0x01`, each row scaled if `0x08`, position in row 3.
+   rotation if `0x01` (or from the `rotation` quaternion), each row scaled if
+   `0x08` (or by `scale`), position in row 3 (or `translation`).
 2. If `0x20`: multiply the three axis rows by the model joint's orientation
    matrix (`axis' = axis * orientation`, 3x3).
 3. Scale handed down the hierarchy. Start from the scale inherited from the
@@ -109,7 +116,10 @@ children), with `J` the joint's nine channel values:
    handed-down scale by it too. If `0x40` on a root, the handed-down scale
    becomes 1.
 4. If the model joint has a pivot `p`: add `p * M3 - p` to the position, with
-   `M3` the local 3x3 (the joint turns about its pivot).
+   `M3` the local 3x3 (the joint turns about its pivot). A position from a
+   `translation` vector curve is already the final one, pivot included: do not
+   add it. When a joint of each kind is blended, add the correction in
+   proportion (blend weight `w` towards the vector one: `(1 - w)` of it).
 5. Final matrix = local x final matrix of the parent.
 
 A joint with no track takes the model's bind-pose local matrix at step 1 and
@@ -121,7 +131,9 @@ lines. Cutscene characters use the same function.
 **Blending two clips** (the game does this during transitions): sample each
 joint's nine values from both clips, then interpolate value by value. For
 angles, first bring the two within half a turn of each other by subtracting a
-full turn from the larger. Flags are the union of both.
+full turn from the larger. Flags are the union of both. When either joint has
+a quaternion, blend the rotations by slerp instead (convert the other joint's
+angles to a quaternion first).
 
 **Shapes.** The weight of each shape is the value of its channel at the time.
 

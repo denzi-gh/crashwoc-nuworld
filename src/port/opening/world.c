@@ -21,9 +21,9 @@ static int nw_space_named(const struct nugscn_s *sc, const char *prefix, short *
     return n;
 }
 
-/* The title's station beside the logos' cuts, as LoadCutComponents loads one: STATIONT.CUT (station.cut's camera held
-   at its first frame, its rings turning in a loop: tools: station_cuts.py), played from the start, looping. Its scene
-   is the logos' own (SPACER.GSC holds both). */
+/* The title's station beside the logos' shots, as LoadCutComponents loads one: STATIONT (the TXTs' play_beside;
+   station.cut's camera held at its first frame, its rings turning in a loop: tools: station_cuts.py), played from the
+   start, looping, on the PC player's clock. Its scene is the logos' own (SPACER.GSC holds both). */
 void nw_opening_load_station(void)
 {
     int ix = 0;
@@ -34,14 +34,9 @@ void nw_opening_load_station(void)
     if (!scn) {
         return;
     }
-    bool loop = nw_station_loop;
+    bool loop = false;
     char *beside = nw_logos_beside(&loop);
     struct NUGCUTSCENE_s *def = beside ? nw_logos_beside_definition(beside) : NULL;
-    if (!def) {
-        char *cut = beside && NuFileSize(beside) > 0 ? beside : nw_station_cut;
-        if (NuFileSize(nw_opening_data(cut)) <= 0) return;
-        def = NuGCutSceneLoad(cut, &superbuffer_ptr, &superbuffer_end);
-    }
     if (!def) {
         return;
     }
@@ -53,7 +48,7 @@ void nw_opening_load_station(void)
     CutScene[ix] = def;
     CutInst[ix] = inst;
     CutAudio[ix] = -1;
-    /* A native station plays as its TXT says (STATIONT.TXT: fpsec, render_group); the old cut as it always did. */
+    /* The station plays as its TXT says (STATIONT.TXT: fpsec, render_group). */
     const NUGCUTPCCONFIG_s *txt = nw_logos_shot_config(def);
     cutdebgroups[ix] = txt && txt->render_group != NUGCUTPC_NOT_GIVEN ? txt->render_group : 173;
     instNuGCutSceneStart(inst);

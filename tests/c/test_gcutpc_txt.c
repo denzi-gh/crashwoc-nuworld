@@ -87,6 +87,19 @@ static void test_defaults(void)
     CHECK(c && c->skip_given && c->skip_on && c->skip_to == 800 && c->skip_hint == 4);
     CHECK(c && c->ats_count == 2 && strcmp(c->ats[1], "b.ats") == 0);
     CHECK(c && c->tex_anim_count == 2 && c->tex_anim[0].on && !c->tex_anim[1].on && c->tex_anim[1].bit == 4);
+    CHECK(c && c->wide_hold_count == 0 && c->storm == NUGCUTPC_STORM_NONE && !c->silhouette);
+    NuGCutPCConfigFree(c);
+    /* the port's own */
+    c = configure("wide_hold CS_Tiny_group 784 872 783\nwide_hold CS_Dingo_group 1934 1975 1933\nstorm close\n"
+                  "silhouette\n", NULL);
+    CHECK(c && c->wide_hold_count == 2 && strcmp(c->wide_holds[1].character, "CS_Dingo_group") == 0);
+    CHECK(c && c->wide_holds[0].from == 784 && c->wide_holds[0].to == 872 && c->wide_holds[0].at == 783);
+    CHECK(c && c->storm == NUGCUTPC_STORM_CLOSE && c->silhouette);
+    NuGCutPCConfigFree(c);
+    c = configure("wide_lead nitros 330 410 locators 2 3 4\nwide_lead other 1 2\n", NULL);
+    CHECK(c && c->wide_lead_count == 2 && strcmp(c->wide_leads[0].rigid, "nitros") == 0);
+    CHECK(c && c->wide_leads[0].from == 330 && c->wide_leads[0].at == 410 && c->wide_leads[0].locator_count == 3);
+    CHECK(c && c->wide_leads[0].locators[2] == 4 && c->wide_leads[1].locator_count == 0);
     NuGCutPCConfigFree(c);
 }
 
@@ -122,6 +135,9 @@ static void test_refused(void)
         { "top_backr 300", "not 0-255" },
         { "next_cut_scene \"open", "not closed" },
         { "settings", "opens a block" },
+        { "storm rain", "not one of its choices" },
+        { "wide_lead nitros 410 330", "from before at" },
+        { "wide_hold CS_Tiny_group 784 872", "wide_hold needs" },
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
         NUGCUTPCERROR_s error;
@@ -170,7 +186,8 @@ static char *read_text(const char *path, size_t *size)
 static void test_shipped(const char *levels)
 {
     static const char *const configs[] = { "b/logos/logosr.txt", "b/logos/logos2r.txt", "b/intro2/stationt.txt",
-                                           "b/intro2/stationr.txt" };
+                                           "b/intro2/stationr.txt", "b/intro/inchambr.txt", "b/intro2/sunny.txt",
+                                           "b/intro2/storm.txt", "b/intro2/control.txt" };
     char path[1024];
     size_t size;
     for (size_t i = 0; i < sizeof(configs) / sizeof(*configs); i++) {

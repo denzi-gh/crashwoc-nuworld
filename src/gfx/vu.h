@@ -141,6 +141,10 @@ typedef struct NwVuGem {
 void nw_vu_gem(NwVuProgram program, const NwVuGem *g);
 /* Returns the passes its alpha test draws the triangles in. */
 uint32_t nw_vu_use(NwVuProgram program, const NwVuObject *o, const NwVuMaterial *m, NwMtlPass pass[2]);
+
+#define NW_VU_GRASS_BATCH 24
+uint32_t nw_vu_grass(NwVuProgram program, const NwVuObject *objects, const NwVuMaterial *material,
+                     uint32_t count, NwMtlPass pass[2]);
 /* Whether the target keeps the alpha the passes write (a PSMCT24 frame does not). */
 void nw_vu_alpha_writes(bool on);
 void nw_vu_filter(NwTexFilter filter);

@@ -13,7 +13,7 @@ material universal-face gloss {
 	lit         1 .97 1
 	rim         .10
 	shade       .72 .70 .80
-	ring_front  10.94999980926513671875
+	ring_front  10.9500000477
 	drive       ring_distance   universal.distance
 	drive       ring_bend       universal.bend
 	drive       ring_run        universal.run
@@ -26,7 +26,7 @@ material universal-bevel gloss {
 	lit         1 .95 .92
 	rim         .12
 	shade       .78 .64 .56
-	ring_front  10.94999980926513671875
+	ring_front  10.9500000477
 	drive       ring_distance   universal.distance
 	drive       ring_bend       universal.bend
 	drive       ring_run        universal.run

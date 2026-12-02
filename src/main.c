@@ -1488,6 +1488,11 @@ static int nw_capture(const char *data_dir, const char *list, const char *dir, c
     SDL_HideWindow(platform.window);
     SDL_GL_SetSwapInterval(0);
     nw_stub_set_continue(true);
+    /* NUWORLD_SILHOUETTES=1: the heroes' silhouettes (port/silhouette.c) in a capture, which reads no settings. */
+    const char *silhouettes = SDL_getenv("NUWORLD_SILHOUETTES");
+    if (silhouettes && SDL_strcmp(silhouettes, "1") == 0) {
+        nw_backend_set_options(&(NwRenderOptions){ .silhouettes = true });
+    }
     if (audio && !nw_capture_audio_start(audio)) {
         fprintf(stderr, NW_APP_NAME ": capture audio: %s\n", SDL_GetError());
         nw_window_close(&platform);

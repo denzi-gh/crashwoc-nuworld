@@ -21,7 +21,7 @@ static void make_signals(void)
     CHECK(nw_signal_bind("sky.seconds", &seconds) && nw_signal_bind("bolt.first", &strike));
     CHECK(nw_signal_bind("elec", &elec) && nw_signal_bind("wobble", &wobble));
     static const char *const tracks[] = {"title.formed", "meter.flash", "meter.level", "subtitle.reveal", "subtitle.flash",
-                                         "button.glow"};
+                                         "button.glow", "universal.distance", "universal.bend", "universal.run"};
     for (size_t i = 0; i < SDL_arraysize(tracks); i++) CHECK(nw_signal(tracks[i]) != NULL);
 }
 
@@ -51,7 +51,8 @@ static void test_shipped(const char *dir)
     static const float water[16] = {1, 0, 0, 1, 0, -.317f, .955f, .675f, 1, 1, .8f, 1, 1, 0, 0, 0};
     static const float led_15[16] = {3, 0, .3f, 24, 1, .15000004f, .08f, .05f, .45f, .06750001f, .035999995f, .55f,
                                      .5f, .07500002f, .04f, .012f};
-    static const float bevel[16] = {3, 0, .45f, 22, 1, .95f, .92f, .12f, .78f, .64f, .56f, -3, 0, 0, 0, 0};
+    /* UNIVERSAL's bevel: its ring's front in the recipe, its distance, bend and run from universal.ats */
+    static const float bevel[16] = {3, 0, .45f, 22, 1, .95f, .92f, .12f, .78f, .64f, .56f, -3, 0, 0, 10.95f, 0};
     NwLookFile *title = read_file(dir, "b/logos/title.looks"), *spacer = read_file(dir, "b/intro/spacer.looks");
     CHECK(title && spacer);
     if (!title || !spacer) return;
@@ -63,6 +64,10 @@ static void test_shipped(const char *dir)
     CHECK(same(nw_lookfile_frame(title, nw_lookfile_slot(title, NULL, 5)), ring));
     CHECK(same(nw_lookfile_frame(title, nw_lookfile_find(title, "led-15")), led_15));
     CHECK(same(nw_lookfile_frame(spacer, nw_lookfile_slot(spacer, "UIS", 51)), bevel));
+    *nw_signal("universal.distance") = 7.5f, *nw_signal("universal.bend") = .125f, *nw_signal("universal.run") = .5f;
+    const float *bent = nw_lookfile_frame(spacer, nw_lookfile_slot(spacer, "UIS", 51));
+    CHECK(bent && bent[12] == 7.5f && bent[13] == .125f && bent[14] == 10.95f && bent[15] == .5f);
+    *nw_signal("universal.distance") = *nw_signal("universal.bend") = *nw_signal("universal.run") = 0;
     CHECK(nw_lookfile_slot(spacer, "UIS", 3) == nw_lookfile_find(spacer, "universal-face"));
     CHECK(nw_lookfile_slot(spacer, NULL, 3) < 0 && nw_lookfile_slot(title, NULL, 10) < 0);
     /* The meter: Dot_1..15 each their own copy of material 2; LED n lit while meter.level is above n - 0.5. */

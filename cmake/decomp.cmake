@@ -153,8 +153,8 @@ set(nw_game_sources ${nw_dataimage} src/gfx/dma.c src/gfx/fx2.c src/gfx/nulight.
   src/port/hz.c src/port/nudat.c src/port/nuerror.c src/port/nufpar.c src/port/nufparpc.c src/port/nugscn.c src/port/nutexanm.c src/port/rev.c
   src/port/nuhgobj.c src/port/level.c src/port/options.c src/port/padscript.c src/port/presence.c
   src/port/capture.c src/port/disc.c src/port/dump.c src/port/ps2video.c src/port/saves.c src/port/scene.c src/port/shadcom.c
-  src/port/silhouette.c src/port/signals.c
-  src/port/animpc.c src/port/animpc_objects.c src/port/animpc_tables.c src/port/atspc.c src/port/objpc.c src/port/objpc_native.c src/port/autosave.c src/port/cloudfx.c src/port/cloudscn.c src/port/crate.c src/port/cutstart.c src/port/cutplay.c src/port/lookfile.c
+  src/port/silhouette.c src/port/signals.c src/port/cutrules.c
+  src/port/animpc.c src/port/animpc_objects.c src/port/animpc_tables.c src/port/atspc.c src/port/objpc.c src/port/objpc_native.c src/port/grasspc.c src/port/autosave.c src/port/cloudfx.c src/port/cloudscn.c src/port/crate.c src/port/cutstart.c src/port/cutplay.c src/port/lookfile.c
   src/port/opening/opening.c src/port/opening/camera.c src/port/opening/world.c src/port/opening/flyers.c src/port/opening/intro.c src/port/opening/logos.c
   src/port/opening/particles.c src/port/opening/title.c src/port/opening/config.c src/port/opening/looks.c src/port/font3d.c src/port/menu.c src/port/nameentry.c src/port/names.c src/port/savemenu.c src/port/nubridge.c src/port/terrain.c
   src/port/text.c src/port/subtitles.c src/port/trace.c src/port/wide.c
@@ -483,10 +483,7 @@ if(NUWORLD_TESTS)
   target_compile_options(nuworld_csp_fidelity PRIVATE ${nw_decomp_flags} -Wall -Wextra)
   target_link_libraries(nuworld_csp_fidelity PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
   add_test(NAME cutplay-resident-intro COMMAND nuworld_test_cutplay --resident-intro)
-  add_test(NAME cutplay-progressive-intro COMMAND nuworld_test_cutplay --resident-intro)
-  set_tests_properties(cutplay-resident-intro PROPERTIES ENVIRONMENT "NUWORLD_INTRO_PROGRESSIVE=0")
-  set_tests_properties(cutplay-progressive-intro PROPERTIES ENVIRONMENT "NUWORLD_INTRO_PROGRESSIVE=1")
-  set_tests_properties(cutplay-assets cutplay-resident-intro cutplay-progressive-intro PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
+  set_tests_properties(cutplay-assets cutplay-resident-intro PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
   set_tests_properties(texanim-retail PROPERTIES SKIP_RETURN_CODE 77)
 
   add_executable(nuworld_test_font3d tests/c/test_font3d.c)
@@ -503,6 +500,11 @@ if(NUWORLD_TESTS)
   target_include_directories(nuworld_test_edunits PRIVATE ${nw_decomp_includes} ${nw_gen})
   target_compile_options(nuworld_test_edunits PRIVATE ${nw_decomp_flags} -Wall -Wextra)
   target_link_libraries(nuworld_test_edunits PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
+  if(NOT NW_MSVC_ABI AND NOT APPLE)
+    target_compile_definitions(nuworld_test_edunits PRIVATE NW_TEST_WRAP_AMT_SOUND)
+    target_link_options(nuworld_test_edunits PRIVATE
+      LINKER:--wrap=edbitsLookupSoundFX LINKER:--wrap=edbitsSoundPlay)
+  endif()
   foreach(unit edobj edanim edgra edptl)
     add_test(NAME ${unit}-retail COMMAND nuworld_test_edunits ${unit})
     set_tests_properties(${unit}-retail PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)

@@ -107,6 +107,9 @@ static void test_refused(void)
     refused("object {\n name a\n particle {\n  rate 1\n }\n}\n", "particle 1 has no name");
     refused("object {\n name a\n sound {\n  name s\n }\n}\n", "needs one of every and at");
     refused("object {\n name a\n sound {\n  name s\n  every 5\n  at 2\n }\n}\n", "needs one of every and at");
+    refused("object {\n name a\n sound {\n  name s\n  every .5\n }\n}\n", "at least one frame");
+    refused("object {\n name a\n sound {\n  name s\n  every 2147483648\n }\n}\n", "below 2^31 frames");
+    refused("object {\n name a\n sound {\n  name s\n  every nan\n }\n}\n", "at least one frame");
     refused("object {\n name a\n speed 2\n}\n", "unknown word 'speed'");
     refused("object {\n name a\n bounce 1 2\n}\n", "bounce");
     refused("object {\n name a\n", "not closed");
@@ -119,7 +122,8 @@ static void test_obt(void)
         " motion path path_1\n origin 1 2 3\n trigger terrain_once\n delay .1\n"
         " playback ping_pong once\n speed  .2\n start_offset -.02\n pause .4\n bounce -.1 .2 .3\n"
         " particle {\n  name dust\n  rate -2\n  only_moving\n }\n"
-        " sound {\n  name clank\n  at .125\n  direction both\n }\n}\n";
+        " sound {\n  name clank\n  at .125\n  direction both\n }\n"
+        " sound {\n  name pulse\n  every .5\n  clock level\n }\n}\n";
     NUCOREPCERROR_s error;
     NUANIMPCOBJECTS_s *objects = NuAnimPCObjectsReadOBT(text, sizeof(text) - 1, "LEVEL.OBT", &error);
     CHECK(objects && objects->source_hz == 50 && objects->count == 1);
@@ -129,7 +133,8 @@ static void test_obt(void)
         CHECK(o->trigger == NUANIMPC_TRIGGER_TERRAIN_ONCE && o->delay == .1f && o->pause == .4f);
         CHECK(o->oscillates && !o->repeats && o->start_offset == -.02f && o->bounce[1] == .2f);
         CHECK(o->particle_count == 1 && o->particles[0].rate == -2 && o->particles[0].only_moving);
-        CHECK(o->sound_count == 1 && o->sounds[0].timing == .125f && o->sounds[0].direction == 1);
+        CHECK(o->sound_count == 2 && o->sounds[0].timing == .125f && o->sounds[0].direction == 1);
+        CHECK(o->sounds[1].repeats && o->sounds[1].timing == .5f && o->sounds[1].clock == 1);
     }
     NuAnimPCObjectsFree(objects);
     char bad[sizeof(text)];

@@ -1467,7 +1467,7 @@ static NwTexture *listed_image(void *context, const char *id)
 static struct nutexanimprog_s *listed_compile(NwTexAnimIO io, struct nutexanimprog_s *old, const char *path)
 {
     NwTexAnimFile data = {0};
-    ListedImages images = {io, path};
+    ListedImages images = {.io = io, .path = path};
     struct nutexanimprog_s *p = !io.read(io.context, path, &data) ? NULL :
         old ? replace_resolved(old, path, data.bytes, data.size, listed_image, &images) :
               nw_texanim_from_memory_resolved(path, data.bytes, data.size, listed_image, &images);
