@@ -7,6 +7,7 @@
 #include "port/level.h"
 #include "port/opening.h"
 #include "port/opening/logos.h"
+#include "port/cutpc/cutpc.h"
 #include "port/silhouette.h"
 
 extern u16 new_lev_flags;
@@ -18,6 +19,7 @@ void StartCutMovie(void)
         GameMode = 0;
     }
     bool menu = nw_title_menu_starting();
+    nw_cutpc_movie_started();
     if (!nw_logos_start_movie()) {
         nw_cut_start_movie();
     }
@@ -40,6 +42,11 @@ void SetCutMovieRate(void)
 {
     nw_opening_commit_intro();
     SetCutMovieRate__retail();
+    extern struct NUGCUTSCENE_s *CutScene[];
+    extern struct instNUGCUTSCENE_s *CutInst[];
+    extern s32 cutworldix;
+    if (cutworldix >= 0 && cutworldix < 32 && CutInst[cutworldix]) /* the shot's TXT's fpsec */
+        CutInst[cutworldix]->speed = nw_cutpc_shot_speed(CutScene[cutworldix], CutInst[cutworldix]->speed);
     nw_intro_apply_rate();
     nw_title_menu_rate();
 }
@@ -49,7 +56,7 @@ void AppCutSceneCharacterRender(struct instNUGCUTSCENE_s *icutscene, struct NUGC
 {
     /* the silhouette first: its heroes are its own whether the shot is a CSP's or a CUT's */
     if (!nw_silhouette_render(icutscene, cutscene, icutchar, cutchar, current_frame) &&
-        !nw_logos_render(icutscene, cutchar, current_frame) &&
+        !nw_cutpc_render(icutscene, cutchar, current_frame) &&
         !nw_title_menu_render(icutscene, cutscene, icutchar, cutchar, current_frame)) {
         AppCutSceneCharacterRender__retail(icutscene, cutscene, icutchar, cutchar, current_frame);
     }

@@ -7,11 +7,15 @@
 
 #include "nw_convert.h"
 #include "port/cloudscn.h"
+#include "gameplay/gameplay.h"
+#include "port/cutpc/cutpc.h"
 #include "port/cutrules.h"
 #include "port/heap.h"
 #include "port/opening.h"
 #include "port/opening/logos.h"
 #include "port/silhouette.h"
+#include "shim/shim.h"
+#include "vfs/vfs.h"
 #include "port/xfile.h"
 
 #define gcutscn_srcfile "..\\nu2crash.ps2\\gamelib\\gcutscn.c"
@@ -239,6 +243,31 @@ static void nw_cut_triggers(NwCutLoad *ld, struct NUGCUTSCENE_s *def)
     }
 }
 
+extern struct csc_s *CutChar; /* game/cut.c: the cast LoadCutComponents has just loaded */
+extern int NuFileSize(char *name);
+
+/* A CSP beside the .cut (LEVELS\B\INTRO2\SURF.CSP for SURF.CUT), with its TXT if it has one: played in the CUT's
+   place by the game's cut runtime (port/cutpc), its characters bound to the cast just loaded. Not the titles' when
+   the title menu is the game's own (gameplay/titlemenu.c reads the CUT's animations), nor when the .cut comes from a
+   newer overlay than the CSP (a mod's cutscene, or the editor's "play from the game"). NULL: no CSP, or one that does
+   not fit the cast (logged): the CUT. */
+static struct NUGCUTSCENE_s *csp_beside(const char *cut)
+{
+    const char *dot = SDL_strrchr(cut, '.');
+    char csp[256];
+    if (!CutChar || !dot || SDL_strcasecmp(dot, ".cut") ||
+        SDL_snprintf(csp, sizeof(csp), "%.*s.csp", (int)(dot - cut), cut) >= (int)sizeof(csp)) return NULL;
+    if (nw_profile.title_menu && SDL_strcasestr(cut, "\\logos\\")) return NULL;
+    if (NuFileSize(csp) <= 0) return NULL;
+    const NwVfs *vfs = nw_shim_file_vfs();
+    int cut_slot = nw_vfs_slot(vfs, cut), csp_slot = nw_vfs_slot(vfs, csp);
+    if (cut_slot >= 0 && csp_slot >= 0 && cut_slot < csp_slot) {
+        SDL_Log("cutscene: %s from a newer overlay than its CSP: the CUT", cut);
+        return NULL;
+    }
+    return nw_cutpc_load(csp, CutChar, "movie", "movie", NULL, NULL);
+}
+
 /* base keeps the file's value: nothing reads it once loaded. */
 struct NUGCUTSCENE_s *NuGCutSceneLoad(char *name, union variptr_u *heap, union variptr_u *heapend)
 {
@@ -251,6 +280,11 @@ struct NUGCUTSCENE_s *NuGCutSceneLoad(char *name, union variptr_u *heap, union v
     }
     if (!name) return NULL;
     name = nw_opening_data(name);
+    if ((native = csp_beside(name))) {
+        nw_cloudscn_cut(native);
+        nw_silhouette_cut(native, heap, heapend);
+        return native;
+    }
     heap->charptr = (char *)(((uintptr_t)heap->charptr + 15) & ~(uintptr_t)15);
     int size = NuFileLoadBuffer(name, heap->voidptr, (int)(heapend->charptr - heap->charptr));
     if (size == 0) {

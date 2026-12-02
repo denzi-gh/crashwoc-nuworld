@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Compile persistent GSP bindings and optional OBP paths for an authored OBT."""
+"""Compile the OBP paths of an authored OBT ("obj 2"). The OBT names the scene's nodes and specials itself
+(docs/obj-spec.md, paragraph 3): there is nothing else to bind."""
 
 import argparse
 import json
@@ -8,41 +9,13 @@ from pathlib import Path
 import struct
 import sys
 
-from obj_convert import _tables, f32, pack_container, pack_schema, write_obp_tracks
+from obj_convert import f32, write_obp_tracks
 
 
 def identifier(value):
     if not isinstance(value, str) or not value or "\0" in value:
-        raise ValueError("expected a nonempty ID or special name")
+        raise ValueError("expected a nonempty ID")
     return value
-
-
-def write_gsp(bindings):
-    fields = (("scene", 6, 0), ("id", 6, 4), ("special", 6, 8), ("kind", 1, 12))
-    strings = bytearray()
-    offsets = {}
-    rows = []
-    checked = set()
-    for binding in bindings:
-        scene = identifier(binding.get("scene", "main"))
-        name = identifier(binding["id"])
-        special = identifier(binding["special"])
-        kind = {"instance": 0, "collision": 1}[binding["kind"]]
-        key = (scene, kind, name)
-        if key in checked:
-            raise ValueError(f"{scene}/{name}: duplicate GSP binding")
-        checked.add(key)
-        for value in (scene, name, special):
-            if value not in offsets:
-                offsets[value] = len(strings)
-                strings += value.encode("utf-8") + b"\0"
-        rows.append(struct.pack("<IIIB3x", offsets[scene], offsets[name], offsets[special], kind))
-    return pack_container(b"GSCP", 1, 0, (
-        (b"META", _tables()),
-        (b"SCHM", pack_schema((("binding", 16, fields),))),
-        (b"STRS", strings),
-        (b"BIND", _tables((0, rows))),
-    ))
 
 
 def numeric_vector(values, count):
@@ -78,21 +51,18 @@ def authored_tracks(paths, hz):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("source", type=Path, help="JSON with bindings and optional paths")
-    parser.add_argument("level", type=Path, help="output level stem beside the OBT")
+    parser.add_argument("source", type=Path, help="JSON with the paths")
+    parser.add_argument("level", type=Path, help="output level stem beside the OBT (writes STEM.OBP)")
     args = parser.parse_args()
     try:
         source = json.loads(args.source.read_text(encoding="utf-8"))
         hz = f32(source.get("sample_hz", 60))
         if not isfinite(hz) or hz <= 0:
             raise ValueError("expected a positive OBP sample rate")
-        bindings = write_gsp(source["bindings"])
         paths = source.get("paths", [])
-        binary = write_obp_tracks(authored_tracks(paths, hz), hz) if paths else None
-        gsp = args.level.with_suffix(".GSP")
-        gsp.write_bytes(bindings)
-        if binary is not None:
-            args.level.with_suffix(".OBP").write_bytes(binary)
+        if not paths:
+            raise ValueError("no paths: a level of static objects needs only its OBT")
+        args.level.with_suffix(".OBP").write_bytes(write_obp_tracks(authored_tracks(paths, hz), hz))
     except (OSError, KeyError, TypeError, ValueError, OverflowError, struct.error) as error:
         print(f"Native OBJ: {error}", file=sys.stderr)
         return 1

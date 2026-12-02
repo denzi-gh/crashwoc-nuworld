@@ -83,7 +83,7 @@ void NuAnimPCJointBlend(const NUANIMPCJOINT_s *a, const NUANIMPCJOINT_s *b, floa
     }
 }
 
-/* The rows of the rotation for rx ry rz (radians), as docs/csp-spec.md writes them. */
+/* The rows of the rotation for rx ry rz (radians), as docs/formats/csp.md writes them. */
 static void rotation(const float *r, float m[3][3])
 {
     float sx = sinf(r[0]), cx = cosf(r[0]), sy = sinf(r[1]), cy = cosf(r[1]), sz = sinf(r[2]), cz = cosf(r[2]);

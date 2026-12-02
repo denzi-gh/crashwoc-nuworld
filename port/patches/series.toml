@@ -80,3 +80,11 @@ reason = "Use dynamically allocated AMT object and effect lists when the retail 
 [[concern]]
 name = "99-grasspc"
 reason = "Load GRT vegetation patches and allocate wind matrices for the level."
+
+[[concern]]
+name = "99-lightpc"
+reason = "Level lights (docs/lgt-spec.md): LoadLights fills retail's table from NAME_PC.LGT; in mode pc GetLights, SetCreatureLights, SetNearestLights, SetLevelLights and the chasers hand the lights to NuWorld's PC render path instead of SetLights."
+
+[[concern]]
+name = "99-ptlpc"
+reason = "PTL 16 files (docs/ptl-spec.md): NAME_PC.PTL and NAME_PC.CPT fill retail's particle tables in edppLoadEffects and edppMergeEffects, and their curves feed the 64-step table."

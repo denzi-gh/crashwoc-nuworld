@@ -208,7 +208,7 @@ static bool nw_subtitles_current(NwSubtitleShown *out)
             break;
         }
     }
-    return cutmovie >= 0 && nw_csp_subtitle(Game.language, out);
+    return cutmovie >= 0 && nw_cutpc_subtitle(Game.language, out);
 }
 
 static void nw_subtitles_draw(void)

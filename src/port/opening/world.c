@@ -4,6 +4,7 @@
    are SPACER.GSC's own (tools: scenery_data.py). */
 #include "port/opening/internal.h"
 #include "port/opening/logos.h"
+#include "port/cutpc/cutpc.h"
 #include "port/gcutpc/nugcutpc_config.h"
 
 NwIntro nw_intro;
@@ -49,7 +50,7 @@ void nw_opening_load_station(void)
     CutInst[ix] = inst;
     CutAudio[ix] = -1;
     /* The station plays as its TXT says (STATIONT.TXT: fpsec, render_group). */
-    const NUGCUTPCCONFIG_s *txt = nw_logos_shot_config(def);
+    const NUGCUTPCCONFIG_s *txt = nw_cutpc_shot_config(def);
     cutdebgroups[ix] = txt && txt->render_group != NUGCUTPC_NOT_GIVEN ? txt->render_group : 173;
     instNuGCutSceneStart(inst);
     inst->speed = txt ? NW_CUT_RATE * (txt->fpsec / 30.0f) : NW_CUT_RATE;

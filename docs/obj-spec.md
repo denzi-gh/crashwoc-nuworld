@@ -16,20 +16,19 @@ See [AMT](anm-spec.md) for controls attached to existing scene animation.
 
 | Mode | Files | Binding and runtime |
 |---|---|---|
-| Authored content | `NAME.OBT` with `obj 2`, `NAME.GSP` and `NAME.OBP` when a path is used | Persistent IDs from GSP. The PC controller samples the paths and advances playback. |
+| Authored content | `NAME.OBT` with `obj 2`, and `NAME.OBP` when a path is used | Names of the level scene's nodes and specials. The PC controller samples the paths and advances playback. |
 | Imported retail content | `NAME.OBT` with `obj 1` and `NAME.OBP` when a path is used, alongside the source OBJ | One-based record numbers refer to the OBJ served by the selected VFS revision. The WoC controller is still responsible for timing, collision and effects. |
 
 Use a common level stem, for example `LEVELS/A/MYLEVEL/MYLEVEL`. In a NuWorld
 overlay, place the companion files under the matching game's `LEVELS/` path.
-The overlay accepts GSP beside an existing GSC and accepts OBT/OBP beside an
-existing GSC or OBJ. An authored OBT has priority when its files bind
+The overlay accepts OBT/OBP beside an existing GSC or OBJ. An authored OBT has priority when its files bind
 successfully. `NUWORLD_OBJPC=off` disables the PC object paths.
 `NUWORLD_OBJPC=on` also enables the imported retail bridge, which is opt-in.
 
-The current authored loader includes the GSP binding table. It still obtains
-models and scene instances from GSC and moving collision geometry from TER.
-A standalone GSP geometry and scene-curve loader is pending. An installation
-with only static authored objects needs no OBP.
+The authored loader binds to the level's scene as the game loaded it: the PC
+scene `NAME.GSP` ([GSP](gsp-spec.md)) when there is one, otherwise the disc's
+GSC. Moving collision geometry comes from TER. An installation with only
+static authored objects needs no OBP.
 
 ## 2. OBT text grammar
 
@@ -50,8 +49,8 @@ and uses it to convert between the revision's frames and seconds.
 | Field | Argument and meaning |
 |---|---|
 | `scene` | Required scene ID. Imported files use `main`. |
-| `instance` | Required for `obj 2`. Persistent ID in the named scene. |
-| `collision` | Optional `obj 2` collision ID in the same scene. Required for contact triggers. |
+| `instance` | Required for `obj 2`. The name of a node of the scene, or else of a special (paragraph 3). |
+| `collision` | Optional `obj 2` name, as `instance`, of the node whose TER platform collides. Required for contact triggers. |
 | `legacy_special`, `legacy_record` | Required for `obj 1`. The WoC special name and one-based record number in source order. |
 | `origin` | Imported mode only. XYZ starting translation. Defaults to zero, and the converter writes the actual origin. Authored paths take their origin from OBP. An authored static object keeps its scene transform. |
 | `motion` | Required. `static` or `path ID`. A path ID refers to the same-stem OBP. Direct GSP scene-curve selection is pending. |
@@ -128,9 +127,9 @@ object {
 }
 ```
 
-## 3. Binary formats and binding
+## 3. Binary format and binding
 
-OBP and the GSP binding table use the little-endian [NuCorePC container and
+OBP uses the little-endian [NuCorePC container and
 curve schema](formats/README.md). Reuse its header, section directory, schema,
 string offsets and typed tables. The offsets below describe the layouts written
 by the current tools. Readers use field names from `SCHM`.
@@ -140,13 +139,23 @@ by the current tools. Readers use field names from `SCHM`.
 | OBP, `OBJP` 1.1 | `META` / `meta` (8 bytes, one record) | `sample_hz:f32` at 0, `source_sha256:str` at 4 |
 | OBP, `OBJP` 1.1 | `PATH` / `path` (20 bytes) | `id:str` at 0, `transform:ref` at 4, `origin:f32[3]` at 8 |
 | OBP, `OBJP` 1.1 | `XFRM` and `CURV` | Standard NuCorePC transforms and channels/curves. Use a rigid transform with unit scale. |
-| GSP bindings, `GSCP` 1.0 | `BIND` / `binding` (16 bytes) | `scene:str` at 0, `id:str` at 4, `special:str` at 8, `kind:u8` at 12. Kind 0 is an instance and kind 1 is a collision. |
 
-Both files carry `META`, `SCHM` and `STRS`. The GSP bindings writer uses
-an empty `META` table. IDs must remain stable when arrays are reordered or
-assets are re-exported. In the current GSC/TER adapter, the GSP `special`
-field names a unique special in the loaded base scene. The collision binding
-resolves the corresponding TER platform. Object placement uses the same
+OBP carries `META`, `SCHM` and `STRS` too.
+
+An `obj 2` object names what it moves; it never uses an array index, so a
+re-exported scene keeps its objects. `scene` must be `main`, the level's
+scene. `instance` and `collision` resolve in this order:
+
+1. A node of the scene with exactly that name (case-sensitive). In a PC
+   scene these are the GSP `NODE` names. A GSC has no names of its own, but
+   the GSP converter names node N `node%04d` after GSC instance N, so
+   `node0012` resolves to instance 12 of a GSC as well and the same OBT works
+   whether the level loads its GSP or its GSC. A node with that name but no
+   object, or two nodes with it, invalidate the load.
+2. Otherwise a special with that name, compared case-insensitively as the
+   game compares specials. It must be unique and have an instance.
+
+The collision name resolves the TER platform of that instance. Object placement uses the same
 coordinate space as its bound geometry. Resolve every referenced ID before
 changing the scene. Missing and ambiguous references, duplicate controllers
 on one instance or collision, and an existing scene animation competing with
@@ -173,11 +182,11 @@ the preceding interpolation and uses the held pose at the endpoint.
 
 ## 4. Author and install a level
 
-1. Give each scene instance and optional collision a stable ID. Create a JSON
-   bindings document using the unique GSC special names.
-2. Write `NAME.OBT` with `obj 2` and refer to those IDs. Add any used path to
-   the same JSON document. Compile the binary companions with the command
-   below.
+1. Find the names of the nodes or specials to move: `gsp_tool.py dump` in
+   the editor lists a GSP's nodes and specials; in an authored scene, name
+   the nodes yourself.
+2. Write `NAME.OBT` with `obj 2` and refer to those names. Put any path in
+   a JSON document and compile it to OBP with the command below.
 3. Put the files beside the matching level in your overlay. Load the level
    and check for `objpc: loaded … native objects and … paths`. This confirms
    that the authored loader was selected. Verify contact and effects in a
@@ -187,8 +196,9 @@ the preceding interpolation and uses the held pose at the endpoint.
 python tools/obj_native.py author.json LEVEL_PATH
 ```
 
-`LEVEL_PATH` is the output path without an extension. The tool writes GSP and
-writes OBP when `paths` is present and nonempty. `sample_hz` defaults to 60
+`LEVEL_PATH` is the output path without an extension. The tool writes
+`LEVEL_PATH.OBP`; it refuses a document without paths, since static objects
+need only the OBT. `sample_hz` defaults to 60
 for OBP. `scene` defaults to `main` in JSON. Points must start at zero seconds
 and increase strictly at OBP precision. `position` is relative to `origin`.
 Optional `rotation` is XYZ in radians. Optional `slope` contains six
@@ -197,10 +207,6 @@ slopes are zero.
 
 ```json
 {
-  "bindings": [
-    {"kind": "instance", "id": "lift.platform", "special": "platform_visual"},
-    {"kind": "collision", "id": "lift.surface", "special": "platform_terrain"}
-  ],
   "paths": [
     {
       "id": "lift.travel",
@@ -262,7 +268,7 @@ original PAL 1.03 census covers 18 files, 373 records, 1,020 waypoints,
 records. The remaining six records in `SNOW.OBJ` are retained in converted
 text and left inactive. Several records may refer to a single WoC special.
 Preserve separate records, timing and collision clones during import. Review
-such bindings before assigning persistent IDs for authored content.
+such records before naming them in authored content.
 
 | Retail trigger values | Interpretation |
 |---|---|

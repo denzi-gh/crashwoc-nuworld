@@ -295,6 +295,7 @@ NwRecord *nw_rndr_record(NwCmdOp op, struct numtl_s *mtl, const void *mpg, int m
     memcpy(r->cmd.local, nw_local, sizeof(nw_local));
     r->view = nw_view_now();
     r->lights = nw_misc_now(misc);
+    r->pc = nw_pclit_snap(misc, r->cmd.local);
     r->misc = (uint8_t)misc;
     r->joints = op == NW_CMD_SKIN ? nw_joint_snap : NULL;
     r->blend = op == NW_CMD_SKIN ? nw_blend : (NwMorphWeights){0};
@@ -316,6 +317,7 @@ void nw_rndr_latch(NwRecord *r)
 {
     r->view = nw_view_now();
     r->lights = nw_misc_now(r->misc);
+    r->pc = nw_pclit_snap(r->misc, r->cmd.local);
 }
 
 static const void *nw_stream_mpg(const struct rndrstream_s *stream)
@@ -435,6 +437,14 @@ static void nw_rndr_emit(struct rndrstream_s *stream)
             }
         }
         NwLightSnap *l = (NwLightSnap *)r->lights;
+        NwPcSnap *pc = r->pc;
+        if (pc && pc->frame != nw_frame + 1) {
+            NwPcLights *copy = nw_packet_pclight(nw_packet_building(), &pc->index);
+            if (copy) {
+                *copy = pc->lights;
+                pc->frame = nw_frame + 1;
+            }
+        }
         if (l && l->frame != nw_frame + 1) {
             NwLights *copy = nw_packet_light(nw_packet_building(), &l->index);
             if (copy) {
@@ -446,6 +456,8 @@ static void nw_rndr_emit(struct rndrstream_s *stream)
             *c = r->cmd;
             c->view = v->index;
             c->light = l ? l->index : NW_LIGHT_NONE;
+            c->pclight = pc && pc->frame == nw_frame + 1 ? pc->index : NW_PCLIGHT_NONE;
+            c->pcptl = NW_PCPTL_NONE;
             uint32_t *idx = r->idx ? nw_packet_idx(nw_packet_building(), r->cmd.count, &c->first) : NULL;
             if (idx) {
                 memcpy(idx, r->idx, r->cmd.count * sizeof(*idx));
@@ -470,6 +482,29 @@ static void nw_rndr_emit(struct rndrstream_s *stream)
                 memcpy(ptls, r->ptls, r->cmd.count * sizeof(*ptls));
             } else if (r->ptllist) {
                 c->count = 0;
+            }
+            if (ptls && r->pcptl) {
+                /* one copy of an effect's look a packet, however many of its groups the frame draws */
+                static const NwPcPtl *seen[128];
+                static uint32_t seen_at[128], nseen;
+                NwPacket *b = nw_packet_building();
+                nseen = b->npcptls ? nseen : 0;
+                uint32_t k = 0;
+                while (k < nseen && seen[k] != r->pcptl) {
+                    k++;
+                }
+                NwPcPtl *look = k < nseen ? NULL : nw_packet_pcptl(b, &c->pcptl);
+                if (k < nseen) {
+                    c->pcptl = seen_at[k];
+                } else if (look) {
+                    *look = *r->pcptl;
+                    if (nseen < SDL_arraysize(seen)) {
+                        seen[nseen] = r->pcptl;
+                        seen_at[nseen++] = c->pcptl;
+                    }
+                } else {
+                    c->pcptl = NW_PCPTL_NONE;
+                }
             }
             NwWaves *waves = r->waves ? nw_packet_waves(nw_packet_building(), &c->first) : NULL;
             if (waves) {
@@ -524,6 +559,7 @@ void NuRndrInitStreams(void)
     }
     nw_view_snap = NULL;
     nw_light_snap = NULL;
+    nw_pclit_frame();
     nw_spec_snap = NULL;
     nw_fx_snap = NULL;
     nw_joint_snap = NULL;
@@ -763,6 +799,7 @@ int NuRndrSetDirectionalLights(struct nuvec_s *d0, struct nucolour3_s *c0, struc
         nw_lights.col[i][2] = c[i]->b;
     }
     nw_light_snap = NULL;
+    nw_pclit_clear(); /* the legacy lights again */
     return 1;
 }
 

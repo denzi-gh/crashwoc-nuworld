@@ -2,7 +2,7 @@
    (gameplay/cut.c's wrap). */
 #include "port/silhouette.h"
 #include "port/cutrules.h"
-#include "port/opening/logos.h"
+#include "port/cutpc/cutpc.h"
 #include "gfx/rndr.h"
 
 #include <math.h>
@@ -117,7 +117,7 @@ static bool nw_silhouette_pose(struct NUHGOBJ_s *obj, struct NUGCUTCHAR_s *cutch
         NuHGobjEvalAnim2(obj, cutchar->joint_anim, frame, 0, 0, out);
         return true;
     }
-    return nw_logos_palette(cutchar, frame, out);
+    return nw_cutpc_palette(cutchar, frame, out);
 }
 
 static int nw_silhouette_hero(const struct NUGCUTCHAR_s *cutchar)
@@ -209,7 +209,7 @@ bool nw_silhouette_render(struct instNUGCUTSCENE_s *icutscene, struct NUGCUTSCEN
     }
     nw_silhouette_drawing = true;
     NwMorphWeights faces[8];
-    if (!cutchar->face_anim && nw_logos_faces(cutchar, face, faces)) { /* a CSP's: its face weights */
+    if (!cutchar->face_anim && nw_cutpc_faces(cutchar, face, faces)) { /* a CSP's: its face weights */
         nw_rndr_hgobj(obj, &mtx, obj->num_layers, layertab, tmtx, faces);
     } else {
         float **dwa = cutchar->face_anim ? NuHGobjEvalDwa2(obj->num_layers, layertab, cutchar->face_anim, face) : NULL;

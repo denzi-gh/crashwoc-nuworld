@@ -121,6 +121,27 @@ int NuTexCreateNative(void *data)
     return slot + 1;
 }
 
+/* A slot for a texture another renderer holds (a PC scene's, gfx/scenepc.c): no pixels here, the number retail would
+   give it, and with it the material order that sorts by it (NuMtlAdd: sort_pri, then tid). */
+int nw_texture_reserve(int width, int height)
+{
+    int slot = NuTexFindFreeSlot();
+    if (slot < 0) {
+        return 0;
+    }
+    struct nutexslot_s *entry = &TexList[slot];
+    memset(entry, 0, sizeof(*entry));
+    entry->valid = entry->native = 1;
+    entry->type = 3;
+    entry->width = width;
+    entry->height = height;
+    entry->ps2tex.mipcount = entry->ps2tex.tcc = 1;
+    entry->ps2tex.tw = nw_log2(width);
+    entry->ps2tex.th = nw_log2(height);
+    nw_ps2tx_set(&entry->ps2tex, NULL);
+    return slot + 1;
+}
+
 struct NwTexture { unsigned refs; int tid; NwGpuTex *gpu; bool mips; };
 static uint32_t png_word(const uint8_t *p)
 {

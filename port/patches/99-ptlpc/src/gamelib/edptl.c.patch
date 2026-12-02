@@ -1,0 +1,126 @@
+--- a/src/gamelib/edptl.c
++++ b/src/gamelib/edptl.c
+@@ -260,6 +260,17 @@ static struct nuvec_s entry_position;
+ 
+ extern struct edppptl_s edpp_ptls[256];
+ extern struct debinfo_s effecttypes[128];
++#ifdef NW_HOST
++/* src/port/ptlpcbridge.c: NAME_PC.PTL and NAME_PC.CPT (docs/ptl-spec.md) in place of the disc's files. */
++int nw_ptlpc_open(const char *disc, int merge, int used);
++int nw_ptlpc_emitter_count(void);
++void nw_ptlpc_forget(int first, int last);
++void nw_ptlpc_type(int index, int slot, struct debinfo_s *dt, signed char list);
++void nw_ptlpc_max(int index, struct debinfo_s *dt);
++void nw_ptlpc_start_placed(void); /* a mode pc file's emitters, as the loop above starts the disc's */
++void nw_ptlpc_emitter(int index, struct nuvec_s *pos, short rot[4], int *offset, char name[16], int sw[2],
++                      float *switchvar, short ref[2], float bounce[2], short *group);
++#endif
+ 
+ extern int edpp_nextalloc;
+ extern int edpp_nearest;
+@@ -2705,6 +2716,61 @@ int edppLoadEffects(char *filename, signed char list) {
+     int i;
+ 
+     current_version = 15;
++#ifdef NW_HOST
++    /* The PC file fills the tables as the disc's file does below. */
++    count = nw_ptlpc_open(filename, 0, 1);
++    if (count >= 0) {
++        effect_types_used = count + 1;
++        for (i = 1; i < effect_types_used; i++) {
++            nw_ptlpc_type(i - 1, i, &effecttypes[i], list);
++        }
++        for (i = effect_types_used; i < 128; i++) {
++            effecttypes[i] = effecttypes[0];
++        }
++        for (i = 0; i < 128; i++) {
++            if (i < effect_types_used) {
++                debtab[i] = &effecttypes[i];
++                UpdateTotalPtls(&effecttypes[i]);
++                if (i > 0) {
++                    nw_ptlpc_max(i - 1, &effecttypes[i]);
++                }
++            } else {
++                debtab[i] = 0;
++            }
++        }
++        if (list == 1 || list == 2) {
++            ParticleReset();
++            numptls = nw_ptlpc_emitter_count();
++            for (i = 0; i < numptls; i++) {
++                short rot[4];
++                short ref[2];
++                int sw[2];
++                float bounce[2];
++                nw_ptlpc_emitter(i, &edpp_ptls[i].pos, rot, &edpp_ptls[i].offset, edpp_ptls[i].name, sw,
++                                 &edpp_ptls[i].switchvar, ref, bounce, &edpp_ptls[i].group);
++                edpp_ptls[i].rotz = rot[0];
++                edpp_ptls[i].roty = rot[1];
++                edpp_ptls[i].emitrotz = rot[2];
++                edpp_ptls[i].emitroty = rot[3];
++                edpp_ptls[i].debris = i;
++                edpp_ptls[i].type = LookupDebrisEffect(edpp_ptls[i].name);
++                edpp_ptls[i].switchtype = sw[0];
++                edpp_ptls[i].switchid = sw[1];
++                edpp_ptls[i].refrotz = ref[0];
++                edpp_ptls[i].refroty = ref[1];
++                edpp_ptls[i].bounceoffset = bounce[0];
++                edpp_ptls[i].bouncefactor = bounce[1];
++            }
++        }
++        for (i = 0; i < 128; i++) {
++            effecttypes[i].DmaDebTypePointer = 0;
++            effecttypes[i].variable_key = -1;
++        }
++        freeDmaDebType = 0;
++        edppDetermineNearest(1.0f);
++        return 1;
++    }
++#endif
+     EdFileSetMedia(1);
+     if (!EdFileOpen(filename, 0)) {
+         return 0;
+@@ -2862,6 +2928,9 @@ void edppRestartAllEffectsInLevel(void) {
+             }
+         }
+     }
++#ifdef NW_HOST
++    nw_ptlpc_start_placed();
++#endif
+ }
+ 
+ 
+@@ -2872,6 +2941,33 @@ int edppMergeEffects(char *filename, signed char list) {
+     int i;
+ 
+     TidyAllEffects();
++#ifdef NW_HOST
++    /* The PC file adds its effects as the disc's file does below. */
++    count = nw_ptlpc_open(filename, 1, effect_types_used);
++    if (count < 0) {
++        nw_ptlpc_forget(effect_types_used, 127);
++    } else {
++        for (i = effect_types_used; i < effect_types_used + count; i++) {
++            nw_ptlpc_type(i - effect_types_used, i, &effecttypes[i], list);
++        }
++        for (i = effect_types_used + count; i < 128; i++) {
++            effecttypes[i] = effecttypes[0];
++        }
++        nw_ptlpc_forget(effect_types_used + count, 127);
++        for (i = effect_types_used; i < effect_types_used + count; i++) {
++            debtab[i] = &effecttypes[i];
++            UpdateTotalPtls(&effecttypes[i]);
++            nw_ptlpc_max(i - effect_types_used, &effecttypes[i]);
++        }
++        effect_types_used += count;
++        for (i = 0; i < 128; i++) {
++            effecttypes[i].DmaDebTypePointer = 0;
++            effecttypes[i].variable_key = -1;
++        }
++        freeDmaDebType = 0;
++        return 1;
++    }
++#endif
+     EdFileSetMedia(1);
+     if (!EdFileOpen(filename, 0)) {
+         return 0;

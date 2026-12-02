@@ -188,6 +188,35 @@ class DenyPaths(unittest.TestCase):
                 self.assertFalse(deny_gamedata.check(deny_gamedata.files_under([tmp])))
             self.assertEqual(len(re.findall(r"SLES_503\.86: ", report.getvalue())), 2)  # name and ELF magic
 
+    def test_converted_pc_formats(self):
+        """A CSP or ANP converted from the disc is the game's data too: by its name, and by its signature."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "SURF.CSP").write_bytes(b"CUTP\x01\x00\x03\x00" + bytes(56))
+            (root / "renamed.bin").write_bytes(b"ANIP\x01\x00\x01\x00" + bytes(56))
+            (root / "notes.txt").write_text("CUTP is the cutscenes' signature")
+            report = io.StringIO()
+            with contextlib.redirect_stdout(report):
+                self.assertFalse(deny_gamedata.check(deny_gamedata.files_under([tmp])))
+            text = report.getvalue()
+            self.assertEqual(len(re.findall(r"SURF\.CSP: ", text)), 2)  # type and signature
+            self.assertIn("renamed.bin: PC container ANIP", text)
+            self.assertNotIn("notes.txt", text)
+
+    def test_ats_by_version(self):
+        """The port's own ATS scripts (V2) may be committed; the disc's (V1) may not, whatever their comments."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "mine.ats").write_text(";;\n;; Script ATS V2\n;;\n\nats 2 Mine\ntime        frames 60\n")
+            (root / "comments.ats").write_text(";; nothing yet\n")
+            self.assertTrue(quiet(deny_gamedata.check, deny_gamedata.files_under([tmp])))
+            (root / "crtxblnk.ats").write_text("scriptname CrtxBlnk\nStart:\n\trate 1 0\n\ttex 0\n")
+            report = io.StringIO()
+            with contextlib.redirect_stdout(report):
+                self.assertFalse(deny_gamedata.check(deny_gamedata.files_under([tmp])))
+            self.assertIn("crtxblnk.ats: game file type (ATS V1", report.getvalue())
+            self.assertNotIn("mine.ats", report.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

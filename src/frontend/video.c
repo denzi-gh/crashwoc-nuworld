@@ -7,7 +7,9 @@
 #include "gfx/fog.h"
 #include "gfx/gl.h"
 #include "gfx/interp.h"
+#include "gfx/scenepc_option.h"
 #include "platform/log.h"
+#include "port/lightpc_option.h"
 #include "port/wide.h"
 
 #define NW_VIDEO_SIZES 32
@@ -221,6 +223,35 @@ static void nw_video_panel(void *user)
     if (nw_debug_combo("Silhouettes", &silhouettes, silhouette_names, 2)) {
         s->silhouettes = silhouettes;
     }
+    static const char *const light_names[] = { "Retail", "PC" };
+    int pc_lights = s->pc_lights;
+    if (nw_debug_combo("Lights", &pc_lights, light_names, 2)) {
+        s->pc_lights = pc_lights;
+    }
+    nw_debug_tooltip("PC: characters, crates and objects lit per pixel by the level's lights");
+    static const char *const shadow_names[] = { "Off", "Low", "High" };
+    if (nw_debug_combo("Shadows", &s->pc_shadows, shadow_names, 3)) {
+        nw_lightpc_set_shadows(s->pc_shadows);
+    }
+    nw_debug_tooltip("With PC lights: real shadows of the sun and of the lamps that cast them");
+    static const char *const hdr_names[] = { "Off", "On" };
+    int pc_hdr = s->pc_hdr;
+    if (nw_debug_combo("HDR", &pc_hdr, hdr_names, 2)) {
+        s->pc_hdr = pc_hdr;
+        nw_lightpc_set_hdr(s->pc_hdr);
+    }
+    nw_debug_tooltip("With PC lights: linear light, exposure and a soft roll-off to white on the old levels too");
+    int pc_indirect = s->pc_indirect;
+    if (nw_debug_combo("Bounced light", &pc_indirect, hdr_names, 2)) {
+        s->pc_indirect = pc_indirect;
+        nw_lightpc_set_indirect(s->pc_indirect);
+    }
+    nw_debug_tooltip("With PC lights: a converted scene's baked bounce light, where it has one");
+    int water = s->water;
+    if (nw_debug_combo("Water", &water, looks, 2)) {
+        s->water = water;
+    }
+    nw_debug_tooltip("Enhanced: in the PC levels, clear shallows, deep water darker, soft foamy shores, glints of sun");
     nw_debug_slider_int("Draw distance %", &s->draw_distance, 100, NW_DRAW_DISTANCE_MAX);
     nw_debug_tooltip("How far objects are drawn; 100 is the PS2's");
     nw_debug_slider_int("Fog %", &s->fog, 0, 100);
@@ -316,6 +347,11 @@ float nw_video_start(NwPlatform *p, NwSettings *s)
     nw_video_render(s);
     nw_wide_draw_distance(s->draw_distance);
     nw_fog_options(s->fog, s->blur, s->haze);
+    nw_lightpc_set_option(s->pc_lights);
+    nw_lightpc_set_shadows(s->pc_shadows);
+    nw_lightpc_set_hdr(s->pc_hdr);
+    nw_lightpc_set_indirect(s->pc_indirect);
+    nw_scenepc_set_water(s->water);
     return aspect;
 }
 
@@ -351,6 +387,21 @@ void nw_video_apply(const NwSettings *s, const NwSettings *was)
     }
     if (s->draw_distance != was->draw_distance) {
         nw_wide_draw_distance(s->draw_distance);
+    }
+    if (s->pc_lights != was->pc_lights) {
+        nw_lightpc_set_option(s->pc_lights);
+    }
+    if (s->pc_shadows != was->pc_shadows) {
+        nw_lightpc_set_shadows(s->pc_shadows);
+    }
+    if (s->pc_hdr != was->pc_hdr) {
+        nw_lightpc_set_hdr(s->pc_hdr);
+    }
+    if (s->pc_indirect != was->pc_indirect) {
+        nw_lightpc_set_indirect(s->pc_indirect);
+    }
+    if (s->water != was->water) {
+        nw_scenepc_set_water(s->water);
     }
     if (s->fog != was->fog || s->blur != was->blur || s->haze != was->haze) {
         nw_fog_options(s->fog, s->blur, s->haze);

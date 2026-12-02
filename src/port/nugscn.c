@@ -7,8 +7,13 @@
 
 #include "gfx/packet.h"
 #include "gfx/rndr.h"
+#include "gfx/scenepc.h"
+#include "game/visidat.retail.h"
+#include "nu3d/nugscn.retail.h"
 #include "nw_convert.h"
 #include "port/cloudscn.h"
+#include "platform/log.h"
+#include "port/gscnpc_bridge.h"
 #include "port/heap.h"
 #include "port/nuanim.h"
 #include "port/nutexanm.h"
@@ -26,6 +31,7 @@ struct nugscnload_s {
     char **buffer;
     char *bufferend;
     char *filename;
+    NUGSCNPC_s *pc; /* a level's PC scene standing in for its .GSC (NUWORLD_GSP=on, src/port/gscnpc_bridge.c) */
 };
 
 /* Declared by no header. */
@@ -186,6 +192,14 @@ int NuGScnLoad(char **buffer, char *bufend, char *filename)
 {
     buffer_freeptr = buffer;
     buffer_tmpptr = bufend;
+    gsc_load_context.pc = NULL;
+    if (nw_gsp_mode() == NW_GSP_ON) {
+        NUGSCNPC_s *pc = nw_gsp_read(filename);
+        if (pc) {
+            gsc_load_context = (struct nugscnload_s){ 1, NULL, buffer, bufend, filename, pc };
+            return 1;
+        }
+    }
     char *filebuf = (char *)(((uintptr_t)*buffer_freeptr + 0x7F) & ~(uintptr_t)0x7F);
     if (filebuf < buffer_tmpptr) {
         *buffer_freeptr = filebuf;
@@ -269,6 +283,34 @@ void ReadMaterialSet(int fh)
 
 #define DIST2(dx, dy, dz) ((dx) * (dx) + (dy) * (dy) + (dz) * (dz))
 #define KEEP_MAX(dst, val) ((dst) = ((val) < (dst)) ? (dst) : (val))
+
+
+void nw_gscn_gobj_bounds(struct nugobj_s *gobj)
+{
+    gobj->cntr.x = (gobj->min.x + gobj->max.x) * 0.5f;
+    gobj->cntr.y = (gobj->min.y + gobj->max.y) * 0.5f;
+    gobj->cntr.z = (gobj->min.z + gobj->max.z) * 0.5f;
+    gobj->r2 = DIST2(gobj->min.x, gobj->min.y, gobj->min.z);
+    KEEP_MAX(gobj->r2, DIST2(gobj->max.x, gobj->min.y, gobj->min.z));
+    KEEP_MAX(gobj->r2, DIST2(gobj->min.x, gobj->max.y, gobj->min.z));
+    KEEP_MAX(gobj->r2, DIST2(gobj->max.x, gobj->max.y, gobj->min.z));
+    KEEP_MAX(gobj->r2, DIST2(gobj->min.x, gobj->min.y, gobj->max.z));
+    KEEP_MAX(gobj->r2, DIST2(gobj->max.x, gobj->min.y, gobj->max.z));
+    KEEP_MAX(gobj->r2, DIST2(gobj->min.x, gobj->max.y, gobj->max.z));
+    KEEP_MAX(gobj->r2, DIST2(gobj->max.x, gobj->max.y, gobj->max.z));
+    gobj->r = sqrt(gobj->r); /* retail: r stays 0 */
+    float lx = gobj->min.x - gobj->cntr.x, ly = gobj->min.y - gobj->cntr.y, lz = gobj->min.z - gobj->cntr.z;
+    float hx = gobj->max.x - gobj->cntr.x, hy = gobj->max.y - gobj->cntr.y, hz = gobj->max.z - gobj->cntr.z;
+    gobj->cntr_r2 = DIST2(lx, ly, lz);
+    KEEP_MAX(gobj->cntr_r2, DIST2(hx, ly, lz));
+    KEEP_MAX(gobj->cntr_r2, DIST2(lx, hy, lz));
+    KEEP_MAX(gobj->cntr_r2, DIST2(hx, hy, lz));
+    KEEP_MAX(gobj->cntr_r2, DIST2(lx, ly, hz));
+    KEEP_MAX(gobj->cntr_r2, DIST2(hx, ly, hz));
+    KEEP_MAX(gobj->cntr_r2, DIST2(lx, hy, hz));
+    KEEP_MAX(gobj->cntr_r2, DIST2(hx, hy, hz));
+    gobj->cntr_r = sqrt(gobj->cntr_r2);
+}
 
 void ReadObjSet(int fh)
 {
@@ -354,29 +396,7 @@ void ReadObjSet(int fh)
             NuFileRead(fh, &gobj->max, sizeof(struct nuvec_s));
             NuFileReadInt(fh);
             NuFileReadInt(fh);
-            gobj->cntr.x = (gobj->min.x + gobj->max.x) * 0.5f;
-            gobj->cntr.y = (gobj->min.y + gobj->max.y) * 0.5f;
-            gobj->cntr.z = (gobj->min.z + gobj->max.z) * 0.5f;
-            gobj->r2 = DIST2(gobj->min.x, gobj->min.y, gobj->min.z);
-            KEEP_MAX(gobj->r2, DIST2(gobj->max.x, gobj->min.y, gobj->min.z));
-            KEEP_MAX(gobj->r2, DIST2(gobj->min.x, gobj->max.y, gobj->min.z));
-            KEEP_MAX(gobj->r2, DIST2(gobj->max.x, gobj->max.y, gobj->min.z));
-            KEEP_MAX(gobj->r2, DIST2(gobj->min.x, gobj->min.y, gobj->max.z));
-            KEEP_MAX(gobj->r2, DIST2(gobj->max.x, gobj->min.y, gobj->max.z));
-            KEEP_MAX(gobj->r2, DIST2(gobj->min.x, gobj->max.y, gobj->max.z));
-            KEEP_MAX(gobj->r2, DIST2(gobj->max.x, gobj->max.y, gobj->max.z));
-            gobj->r = sqrt(gobj->r); /* retail: r stays 0 */
-            float lx = gobj->min.x - gobj->cntr.x, ly = gobj->min.y - gobj->cntr.y, lz = gobj->min.z - gobj->cntr.z;
-            float hx = gobj->max.x - gobj->cntr.x, hy = gobj->max.y - gobj->cntr.y, hz = gobj->max.z - gobj->cntr.z;
-            gobj->cntr_r2 = DIST2(lx, ly, lz);
-            KEEP_MAX(gobj->cntr_r2, DIST2(hx, ly, lz));
-            KEEP_MAX(gobj->cntr_r2, DIST2(lx, hy, lz));
-            KEEP_MAX(gobj->cntr_r2, DIST2(hx, hy, lz));
-            KEEP_MAX(gobj->cntr_r2, DIST2(lx, ly, hz));
-            KEEP_MAX(gobj->cntr_r2, DIST2(hx, ly, hz));
-            KEEP_MAX(gobj->cntr_r2, DIST2(lx, hy, hz));
-            KEEP_MAX(gobj->cntr_r2, DIST2(hx, hy, hz));
-            gobj->cntr_r = sqrt(gobj->cntr_r2);
+            nw_gscn_gobj_bounds(gobj);
             gobj++;
         }
         gscene->gobjs[i]->blend = 0;
@@ -471,10 +491,160 @@ void ReadSplineSet(int fh)
     }
 }
 
+/* The loader's records for the bridge: beside the scene's heap range, which advances by the PS2 sizes. */
+static void *nw_gsp_record(void *user, size_t ps2size, size_t size, size_t align)
+{
+    (void)user;
+    void *rec = nw_gscn_new(ps2size, size, align);
+    if (rec) {
+        memset(rec, 0, size);
+    }
+    return rec;
+}
+
+static void *nw_gsp_bytes(void *user, size_t size, size_t align)
+{
+    (void)user;
+    void *bytes = GScnBufferAlloc(size, align);
+    if (bytes) {
+        memset(bytes, 0, size);
+    }
+    return bytes;
+}
+
+/* A PC scene's materials join the game's material list as a .GSC's do (ReadMaterialSet): drawn in its order, given
+   to the game's effects (fxid), animated (NuMtlAnimate), removed with the scene. */
+static void nw_gscn_add_materials(struct nugscn_s *scene)
+{
+    if (!nugscn_mtlupdate_enabled) {
+        return;
+    }
+    for (int i = 0; i < scene->nummtl; i++) {
+        struct numtl_s *mtl = scene->mtls[i];
+        struct numtl_s *next = mtl->next;
+        NuDisableVBlank();
+        in_protected_bit = 1;
+        NuMtlAdd(mtl);
+        mtl->next = next;
+        if (!NuMtlReadEvent(mtl)) {
+            NuMtlUpdate(mtl);
+        }
+        in_protected_bit = 0;
+        NuEnableVBlank();
+    }
+}
+
+/* The scene's textures as retail numbers them (ReadTextureSet), slots without pixels (the PC renderer holds them), and
+   each material's tid from them: the game's material order sorts by tid (NuMtlAdd), and NuGScnRemove frees them. */
+static void nw_gscn_reserve_textures(struct nugscn_s *scene, const NUGSCNPC_s *pc)
+{
+    scene->tids = nw_gsp_bytes(NULL, (size_t)pc->texture_count * sizeof(int) + 4, 4);
+    scene->numtid = scene->tids ? (int)pc->texture_count : 0;
+    for (int i = 0; i < scene->numtid; i++) {
+        scene->tids[i] = nw_texture_reserve((int)pc->textures[i].width, (int)pc->textures[i].height);
+    }
+    for (int i = 0; i < scene->nummtl && i < (int)pc->material_count; i++) {
+        uint32_t base = pc->materials[i].tex[NUGSCNPC_TEX_BASE];
+        scene->mtls[i]->tid = base < (uint32_t)scene->numtid ? scene->tids[base] : 0;
+    }
+}
+
+/* A PC scene's texture animations (TXAN, TXAF) as ReadTexAnimSet makes a .GSC's: each on its material, its frames
+   the scene's textures by their game numbers, its program the ATS script of that name; listed for NuTexAnimAddList
+   and owned by the scene's heap range. */
+static void nw_gscn_texanims_pc(struct nugscn_s *scene, const NUGSCNPC_s *pc)
+{
+    uint32_t count = scene->tids ? pc->texanim_count : 0;
+    scene->numtexanims = 0;
+    /* Host records beside the scene buffer, owned by the scene's heap range, as ReadTexAnimSet's (NW_GSCN_COPY): the
+       buffer itself is overwritten by the next loads before a range the game never removes (STUFF's) is freed. */
+    scene->texanims = count ? NW_GSCN_NEW(nutexanim_s, count) : NULL;
+    if (!scene->texanims) {
+        return;
+    }
+    memset(scene->texanims, 0, count * sizeof(*scene->texanims));
+    for (uint32_t i = 0; i < count; i++) {
+        const NUGSCNPCTEXANIM_s *src = &pc->texanims[i];
+        struct nutexanim_s *tex = &scene->texanims[i];
+        tex->numtids = (short)src->frames;
+        tex->tids = nw_gscn_new(src->frames * sizeof(short) + 2, src->frames * sizeof(short) + 2, 4);
+        for (uint32_t j = 0; tex->tids && j < src->frames; j++) {
+            uint32_t k = pc->frame_textures[src->first + j];
+            tex->tids[j] = (short)(k < (uint32_t)scene->numtid ? scene->tids[k] : 0);
+        }
+        tex->mtl = src->material < (uint32_t)scene->nummtl ? scene->mtls[src->material] : NULL;
+        tex->ntaname = (char *)(src->name ? src->name : "");
+        tex->scriptname = (char *)src->script;
+        union variptr_u buff;
+        buff.voidptr = nw_gscn_new(sizeof(nw_ps2_nutexanimenv_s), sizeof(struct nutexanimenv_s), 16);
+        if (buff.voidptr) {
+            memset(buff.voidptr, 0, sizeof(struct nutexanimenv_s));
+        }
+        if (!tex->tids || !tex->mtl || !buff.voidptr) {
+            NuErrorProlog(nugscn_srcfile, 0xB95)("\"%s\": texture animation %u: no memory or no material",
+                                                 gsc_load_context.filename, i);
+            return;
+        }
+        /* a missing script leaves the animation still, as ReadTexAnimSet does for a .GSC (logos' "fade") */
+        tex->env = NuTexAnimEnvCreate(&buff, tex->mtl, tex->tids, NuTexAnimProgFind(tex->scriptname));
+        if (i) {
+            tex->prev = tex - 1;
+            tex[-1].succ = tex;
+        }
+    }
+    scene->numtexanims = (int)count;
+    nw_log_info(NW_LOG_LOAD, "gsp: %s: %u texture animations", gsc_load_context.filename, count);
+    if (!nw_texanim_own_list(gscene_side, &scene->texanims)) {
+        NuErrorProlog(nugscn_srcfile, 0xB95)("%s: %s", gsc_load_context.filename, nw_texanim_error()->message);
+    }
+    NuTexAnimAddList(scene->texanims);
+}
+
+/* A level's PC scene: the records the game reads made by the bridge; the PC scene lives as long as they do. */
+static struct nugscn_s *nw_gscn_load_pc(NUGSCNPC_s *pc)
+{
+    char **buffer = gsc_load_context.buffer;
+    char *lo = (char *)(((uintptr_t)*buffer + 0xF) & ~(uintptr_t)0xF);
+    gscene_side = nw_heap_side();
+    NwGspAlloc alloc = { nw_gsp_record, nw_gsp_bytes, NULL };
+    struct nugscn_s *scene = nw_gsp_build(pc, &alloc);
+    if (scene) {
+        nw_gscn_reserve_textures(scene, pc);
+        nw_gscn_texanims_pc(scene, pc);
+    }
+    *buffer = (char *)(((uintptr_t)*buffer + 0xF) & ~(uintptr_t)0xF);
+    if (!scene) {
+        NuGScnPCFree(pc);
+        NuErrorProlog(nugscn_srcfile, 0xF00)("\"%s\": its PC scene could not be made", gsc_load_context.filename);
+        return 0;
+    }
+    nw_heap_side_own(gscene_side, lo, *buffer);
+    NwGpuScenePC *gpu = nw_scenepc_create(pc, scene->tids);
+    if (gpu) {
+        nw_heap_side_gpu(gscene_side, NW_GPU_FREE_SCENEPC, gpu);
+        nw_gpu_queue(NW_GPU_UPLOAD_SCENEPC, gpu);
+    } else {
+        nw_log_warn(NW_LOG_LOAD, "gsp: %s: no memory for the renderer's copy: the scene is not drawn",
+                    gsc_load_context.filename);
+    }
+    nw_gsp_register(scene, pc, gpu);
+    nw_heap_side_cleanup(gscene_side, nw_gsp_unregister, pc);
+    nw_gscn_add_materials(scene);
+    NuRndrSplineSearch(scene);
+    nw_log_info(NW_LOG_LOAD, "gsp: %s: %d instances, %d objects, %d specials, %d splines from the PC scene",
+                gsc_load_context.filename, scene->numinstance, scene->numgobj, scene->numspecial, scene->numsplines);
+    return scene;
+}
+
 struct nugscn_s *NuGScnLoadFix(void)
 {
     gscene = 0;
     timeUserReset();
+    if (gsc_load_context.pc) {
+        NUGSCNPC_s *pc = gsc_load_context.pc;
+        gsc_load_context.pc = NULL;
+        return nw_gscn_load_pc(pc);
+    }
     int size = gsc_load_context.size;
     char **buffer = gsc_load_context.buffer;
     char *filename = gsc_load_context.filename;
@@ -599,7 +769,39 @@ struct nugscn_s *NuGScnLoadFix(void)
             NuRndrSplineSearch(gscene);
             nw_cloudscn_mark(gscene, filename);
             nw_silhouette_mark(gscene, filename);
+            if (nw_gsp_mode() == NW_GSP_CHECK) {
+                nw_gsp_check(gscene, filename, NuGScnUpdate__retail);
+            }
         }
     }
     return gscene;
+}
+
+/* nu3d/nugscn's NuGScnUpdate (port/units.toml wrap): a PC scene's objects move by the bridge. */
+void NuGScnUpdate(struct nugscn_s *scene, float dt)
+{
+    const NUGSCNPC_s *pc = nw_gsp_of(scene);
+    if (pc) {
+        nw_gsp_update(scene, pc, dt);
+        return;
+    }
+    NuGScnUpdate__retail(scene, dt);
+}
+
+/* game/visidat's visiLoadData (port/units.toml wrap): a PC scene's visibility is its own (the .VIS folded into the
+   .GSP), the same table; with NUWORLD_GSP=check the .VIS's table is compared with the one the .GSP gives. */
+struct visidata_s *visiLoadData(char *fname, struct nugscn_s *sc, union variptr_u *buff)
+{
+    if (nw_gsp_of(sc)) {
+        return nw_gsp_visibility(sc);
+    }
+    struct visidata_s *vd = visiLoadData__retail(fname, sc, buff);
+    size_t n = fname ? SDL_strlen(fname) : 0;
+    if (sc && nw_gsp_mode() == NW_GSP_CHECK && n > 4 && n < 256) {
+        char gsc[256];
+        SDL_memcpy(gsc, fname, n - 4);
+        SDL_strlcpy(gsc + n - 4, ".gsc", sizeof(gsc) - (n - 4));
+        nw_gsp_check_visibility(sc, vd, gsc);
+    }
+    return vd;
 }

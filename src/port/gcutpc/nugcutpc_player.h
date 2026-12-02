@@ -1,5 +1,5 @@
-/* NuGCutPC movies: the chain of shots MOVIES.TXT and the TXTs describe, and that chain played (docs/csp-spec.md,
-   docs/cutscene-pc-player.md).
+/* NuGCutPC movies: the chain of shots MOVIES.TXT and the TXTs describe, and that chain played (docs/formats/csp.md,
+   docs/formats/csp.md).
 
    Pure C, like the rest of src/port/gcutpc: no game, no SDL, no files of its own. The host gives the bytes of the
    files a movie names, and is told, frame by frame, what happens: a shot starts or ends, a sound or the music is due,
@@ -68,7 +68,7 @@ typedef struct instNUGCUTPCMOVIE_s instNUGCUTPCMOVIE_s;
 /* The definition and the host are borrowed for the instance's life. */
 instNUGCUTPCMOVIE_s *instNuGCutPCMovieCreate(const NUGCUTPCMOVIEDEF_s *movie, const NUGCUTPCPLAYHOST_s *host);
 void instNuGCutPCMovieDestroy(instNUGCUTPCMOVIE_s *inst);
-/* The first shot at frame 1: its sounds without a frame, its music, its events at frame 1. */
+/* The first shot at frame 1: its sounds, its music, its events at frame 1. */
 void instNuGCutPCMovieStart(instNUGCUTPCMOVIE_s *inst);
 /* One update of the host's clock: speed frames at 30 a second (the game plays its cuts at 0.6 a 50 Hz frame), the
    shots beside first, then the current shot. */
@@ -78,7 +78,7 @@ void instNuGCutPCMovieUpdate(instNUGCUTPCMOVIE_s *inst, float speed);
 void instNuGCutPCMovieUpdateShot(instNUGCUTPCMOVIE_s *inst, float speed);
 void instNuGCutPCMovieUpdateBeside(instNUGCUTPCMOVIE_s *inst, float speed);
 /* The current shot to frame time, as a jump: what lies on the way is not due, and nothing at or before time will be
-   (events, frame sounds). Whether it has started stays as it was. */
+   (events). Whether it has started stays as it was. */
 void instNuGCutPCMovieSeek(instNUGCUTPCMOVIE_s *inst, float time);
 /* The shot's skip line: on to its frame (to: else its last), the events and sounds on the way due. False: the shot
    has no skip, or it is off. */

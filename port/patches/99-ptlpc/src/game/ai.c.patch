@@ -1,0 +1,41 @@
+--- a/src/game/ai.c
++++ b/src/game/ai.c
+@@ -3161,6 +3161,10 @@ void FindGongBongerAnim(struct nuvec_s *pos, struct nuhspecial_s *out)
+     }
+ }
+ 
++#ifdef NW_HOST
++void nw_debris_delay(s32 key, s32 frames);
++#endif
++
+ s32 WaterCrunchFunction_Punch1(struct creature_s *c)
+ {
+     struct debkeydatatype_s *deb;
+@@ -3172,8 +3176,13 @@ s32 WaterCrunchFunction_Punch1(struct creature_s *c)
+         key = -1;
+         AddFiniteShotDebrisEffect(&key, GDeb[141].i, &punchpos1[i], 1);
+         DebrisEmitterOrientation(key, 0, (s16)c->obj.hdg);
++#ifdef NW_HOST
++        /* the key may be one of NuWorld's mode pc effects (src/gameplay/debris.c) */
++        nw_debris_delay(key, 30 - i * 10);
++#else
+         deb = &debkeydata[key];
+         deb->delay = 30 - i * 10;
++#endif
+     }
+     return 1;
+ }
+@@ -3190,8 +3199,13 @@ s32 WaterCrunchFunction_Punch2(struct creature_s *c)
+         key = -1;
+         AddFiniteShotDebrisEffect(&key, GDeb[141].i, &punchpos2[i], 1);
+         DebrisEmitterOrientation(key, 0, (s16)c->obj.hdg);
++#ifdef NW_HOST
++        /* the key may be one of NuWorld's mode pc effects (src/gameplay/debris.c) */
++        nw_debris_delay(key, 30 - i * 10);
++#else
+         deb = &debkeydata[key];
+         deb->delay = 30 - i * 10;
++#endif
+     }
+     return 1;
+ }

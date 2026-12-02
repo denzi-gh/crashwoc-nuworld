@@ -1,4 +1,4 @@
-/* Transforms (docs/csp-spec.md, XFRM): channels of curves, and the matrix they make. Everything is in the game's
+/* Transforms (docs/formats/csp.md, XFRM): channels of curves, and the matrix they make. Everything is in the game's
    space already: no mirroring, and angles are plain floats. */
 #include <math.h>
 #include <string.h>
@@ -149,7 +149,7 @@ float NuAnimPCChannelValue(const NUANIMPCTRANSFORM_s *t, uint32_t index, float t
     return NuAnimPCCurveEval(t->channels[index], fminf(time, t->length));
 }
 
-/* The rows of the rotation for rx ry rz (radians), as docs/csp-spec.md writes them. */
+/* The rows of the rotation for rx ry rz (radians), as docs/formats/csp.md writes them. */
 static void rotation(float rx, float ry, float rz, float r[3][3]);
 static void rotation(float rx, float ry, float rz, float r[3][3])
 {

@@ -1,4 +1,4 @@
-/* The .TXT beside a .CSP (docs/csp-spec.md, paragraph 5), read into NUGCUTPCCONFIG_s: the vocabulary, a small function
+/* The .TXT beside a .CSP (docs/formats/csp.md, "The text"), read into NUGCUTPCCONFIG_s: the vocabulary, a small function
    a word, in the order of the spec's table. The words, their values and their order are the same as
    crashWoCEditor/csp_txt.py's VOCABULARY. */
 #include <math.h>
@@ -96,13 +96,6 @@ static bool word_sfx(NUCOREPCTXT_s *txt, void *t)
     if (!sfx || !NuCorePCTxtInt(txt, &sfx->id)) {
         return false;
     }
-    sfx->frame = sfx->pos[0] = sfx->pos[1] = sfx->pos[2] = NAN;
-    if (NuCorePCTxtOption(txt, "frame") && !NuCorePCTxtFloat(txt, &sfx->frame)) {
-        return false;
-    }
-    if (NuCorePCTxtOption(txt, "pos") && !read_floats(txt, sfx->pos, 3)) {
-        return false;
-    }
     sfx->per_language = NuCorePCTxtOption(txt, "per_language");
     return true;
 }
@@ -113,39 +106,16 @@ FLAG(holdaudio, holdaudio)
 /* Look */
 VALUE(farclip, NuCorePCTxtFloat, CONFIG, farclip)
 VALUE(nearclip, NuCorePCTxtFloat, CONFIG, nearclip)
-VALUE(top_backr, NuCorePCTxtByte, CONFIG, top_back[0])
-VALUE(top_backg, NuCorePCTxtByte, CONFIG, top_back[1])
-VALUE(top_backb, NuCorePCTxtByte, CONFIG, top_back[2])
-VALUE(bottom_backr, NuCorePCTxtByte, CONFIG, bottom_back[0])
-VALUE(bottom_backg, NuCorePCTxtByte, CONFIG, bottom_back[1])
-VALUE(bottom_backb, NuCorePCTxtByte, CONFIG, bottom_back[2])
 
 /* The settings block: what changes from its frame on. */
 VALUE(set_frame, NuCorePCTxtFloat, SETTINGS, frame)
 VALUE(set_farclip, NuCorePCTxtFloat, SETTINGS, farclip)
 VALUE(set_nearclip, NuCorePCTxtFloat, SETTINGS, nearclip)
-VALUE(set_fognear, NuCorePCTxtFloat, SETTINGS, fognear)
-VALUE(set_fogfar, NuCorePCTxtFloat, SETTINGS, fogfar)
-VALUE(set_fogr, NuCorePCTxtByte, SETTINGS, fog[0])
-VALUE(set_fogg, NuCorePCTxtByte, SETTINGS, fog[1])
-VALUE(set_fogb, NuCorePCTxtByte, SETTINGS, fog[2])
-VALUE(set_foga, NuCorePCTxtByte, SETTINGS, fog[3])
-VALUE(set_top_backr, NuCorePCTxtByte, SETTINGS, top_back[0])
-VALUE(set_top_backg, NuCorePCTxtByte, SETTINGS, top_back[1])
-VALUE(set_top_backb, NuCorePCTxtByte, SETTINGS, top_back[2])
-VALUE(set_bottom_backr, NuCorePCTxtByte, SETTINGS, bottom_back[0])
-VALUE(set_bottom_backg, NuCorePCTxtByte, SETTINGS, bottom_back[1])
-VALUE(set_bottom_backb, NuCorePCTxtByte, SETTINGS, bottom_back[2])
 
 #define BLOCK_WORD(word, handler) { .name = #word, .read = word_##handler }
 #define VOCABULARY(words) { words, sizeof(words) / sizeof(*(words)) }
 static const NUCOREPCWORD_s settings_words[] = {
     BLOCK_WORD(frame, set_frame), BLOCK_WORD(farclip, set_farclip), BLOCK_WORD(nearclip, set_nearclip),
-    BLOCK_WORD(fognear, set_fognear), BLOCK_WORD(fogfar, set_fogfar), BLOCK_WORD(fogr, set_fogr),
-    BLOCK_WORD(fogg, set_fogg), BLOCK_WORD(fogb, set_fogb), BLOCK_WORD(foga, set_foga),
-    BLOCK_WORD(top_backr, set_top_backr), BLOCK_WORD(top_backg, set_top_backg), BLOCK_WORD(top_backb, set_top_backb),
-    BLOCK_WORD(bottom_backr, set_bottom_backr), BLOCK_WORD(bottom_backg, set_bottom_backg),
-    BLOCK_WORD(bottom_backb, set_bottom_backb),
 };
 static const NUCOREPCVOCABULARY_s settings_vocabulary = VOCABULARY(settings_words);
 
@@ -156,13 +126,7 @@ static void *open_settings(NUCOREPCTXT_s *txt, void *t)
     if (!s) {
         return NULL;
     }
-    s->frame = s->farclip = s->nearclip = s->fognear = s->fogfar = NAN;
-    for (int i = 0; i < 4; i++) {
-        s->fog[i] = NUGCUTPC_NOT_GIVEN;
-    }
-    for (int i = 0; i < 3; i++) {
-        s->top_back[i] = s->bottom_back[i] = NUGCUTPC_NOT_GIVEN;
-    }
+    s->frame = s->farclip = s->nearclip = NAN;
     return s;
 }
 
@@ -187,17 +151,7 @@ static bool word_light(NUCOREPCTXT_s *txt, void *t)
     return !NuCorePCTxtOption(txt, "colour") || read_floats(txt, light->colour, 3);
 }
 
-FLAG(super_widescreen, super_widescreen)
-
 /* Effects */
-VALUE(ptl, NuCorePCTxtString, CONFIG, ptl)
-
-static bool word_ptl_merge(NUCOREPCTXT_s *txt, void *t)
-{
-    NUGCUTPCCONFIG_s *config = CONFIG(t);
-    const char **path = NUCOREPC_PUSH(txt, config->ptl_merge, config->ptl_merge_count);
-    return path && NuCorePCTxtString(txt, path);
-}
 
 static bool word_ats(NUCOREPCTXT_s *txt, void *t)
 {
@@ -239,7 +193,6 @@ VALUE(sub_text, NuCorePCTxtString, SUBTITLE, text)
 VALUE(sub_start_time, NuCorePCTxtFloat, SUBTITLE, start_time)
 VALUE(sub_end_time, NuCorePCTxtFloat, SUBTITLE, end_time)
 VALUE(sub_scale, NuCorePCTxtFloat, SUBTITLE, scale)
-VALUE(sub_fade_time, NuCorePCTxtFloat, SUBTITLE, fade_time)
 
 static const char *const text_colours[] = { "orange", "red", "gold", "blue", "green" };
 
@@ -268,7 +221,7 @@ static bool word_sub_align(NUCOREPCTXT_s *txt, void *t)
 static const NUCOREPCWORD_s subtitle_words[] = {
     BLOCK_WORD(text_id, sub_text_id), BLOCK_WORD(text, sub_text), BLOCK_WORD(start_time, sub_start_time),
     BLOCK_WORD(end_time, sub_end_time), BLOCK_WORD(colour, sub_colour), BLOCK_WORD(align, sub_align),
-    BLOCK_WORD(pos, sub_pos), BLOCK_WORD(scale, sub_scale), BLOCK_WORD(fade_time, sub_fade_time),
+    BLOCK_WORD(pos, sub_pos), BLOCK_WORD(scale, sub_scale),
     BLOCK_WORD(speaker_colour, sub_speaker_colour),
 };
 static const NUCOREPCVOCABULARY_s subtitle_vocabulary = VOCABULARY(subtitle_words);
@@ -281,7 +234,7 @@ static void *open_subtitle(NUCOREPCTXT_s *txt, void *t)
         return NULL;
     }
     s->text_id = s->align = s->colour = s->speaker = NUGCUTPC_NOT_GIVEN;
-    s->start_time = s->end_time = s->scale = s->fade_time = NAN;
+    s->start_time = s->end_time = s->scale = NAN;
     s->pos[0] = s->pos[1] = NAN;
     return s;
 }
@@ -363,6 +316,26 @@ static bool word_storm(NUCOREPCTXT_s *txt, void *t)
 
 FLAG(silhouette, silhouette)
 
+static bool word_widen(NUCOREPCTXT_s *txt, void *t)
+{
+    NUGCUTPCCONFIG_s *config = CONFIG(t);
+    NUGCUTPCWIDEN_s *widen = NUCOREPC_PUSH(txt, config->widens, config->widen_count);
+    if (!widen || !NuCorePCTxtString(txt, &widen->rigid) || !NuCorePCTxtFloat(txt, &widen->factor)) {
+        return false;
+    }
+    if (!(widen->factor > 0)) {
+        return NuCorePCTxtFail(txt, "widen: the factor must be above 0");
+    }
+    return true;
+}
+
+static bool word_root_scale(NUCOREPCTXT_s *txt, void *t)
+{
+    NUGCUTPCCONFIG_s *config = CONFIG(t);
+    const char **name = NUCOREPC_PUSH(txt, config->root_scales, config->root_scale_count);
+    return name && NuCorePCTxtString(txt, name);
+}
+
 /* The vocabulary, in the spec's order. */
 #define WORD(word) { .name = #word, .read = word_##word }
 #define REPEATED(word) { .name = #word, .read = word_##word, .repeat = true }
@@ -372,13 +345,12 @@ static const NUCOREPCWORD_s config_words[] = {
     WORD(fpsec), WORD(looping), WORD(resume_before_end), WORD(skip), WORD(fade_in), WORD(snap_out), WORD(wipe_out),
     REPEATED(scene), REPEATED(play_beside), REPEATED(character),
     REPEATED(sfx), WORD(music), WORD(holdaudio),
-    WORD(farclip), WORD(nearclip), WORD(top_backr), WORD(top_backg), WORD(top_backb), WORD(bottom_backr),
-    WORD(bottom_backg), WORD(bottom_backb), BLOCK(settings, settings_vocabulary), WORD(ambient),
-    REPEATED(light), WORD(super_widescreen),
-    WORD(ptl), REPEATED(ptl_merge), WORD(ats), REPEATED(tex_anim), WORD(render_group),
+    WORD(farclip), WORD(nearclip), BLOCK(settings, settings_vocabulary), WORD(ambient),
+    REPEATED(light),
+    WORD(ats), REPEATED(tex_anim), WORD(render_group),
     BLOCK(subtitle, subtitle_vocabulary),
     REPEATED(event), WORD(next_cut_scene), WORD(on_end),
-    REPEATED(wide_hold), REPEATED(wide_lead), WORD(storm), WORD(silhouette),
+    REPEATED(wide_hold), REPEATED(wide_lead), WORD(storm), WORD(silhouette), REPEATED(widen), REPEATED(root_scale),
 };
 static const NUCOREPCVOCABULARY_s config_vocabulary = VOCABULARY(config_words);
 
@@ -389,7 +361,6 @@ static void set_not_given(NUGCUTPCCONFIG_s *config)
     config->music = config->render_group = NUGCUTPC_NOT_GIVEN;
     config->farclip = config->nearclip = NAN;
     for (int i = 0; i < 3; i++) {
-        config->top_back[i] = config->bottom_back[i] = NUGCUTPC_NOT_GIVEN;
         config->ambient[i] = NAN;
     }
 }

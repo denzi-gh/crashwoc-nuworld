@@ -1,6 +1,6 @@
 /* Native CUT/ANI-E sampling services: a CUT camera or skeletal clip replayed on the host's clock. */
 #include "cutplay.h"
-#include "port/opening/logos.h"
+#include "port/cutpc/cutpc.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,7 +84,7 @@ bool nw_cutplay_camera_sample(struct instNUGCUTSCENE_s *scene, int index, float 
     if (!scene || !scene->def || !out || !isfinite(frame) || frame < 1 || frame > scene->def->duration)
         return SDL_SetError("invalid CUT camera sample");
     struct NUGCUTCAMSYS_s *def = scene->def->camdef;
-    if (scene->camsys && !scene->camsys->count && nw_logos_camera(scene->def, index, frame, out)) {
+    if (scene->camsys && !scene->camsys->count && nw_cutpc_camera(scene->def, index, frame, out)) {
         if (scene->flags & NUGCUTSCENE_MATRIXSET) NuMtxMul(out,out,&scene->mtx);
         return true;
     }
@@ -140,7 +140,7 @@ bool nw_cutplay_apply(NwCutPlayback *p, struct NUHGOBJ_s *model, float source_fr
         for (unsigned j = 0; j < chars->count; j++) if (chars->chars[j].name && !strcmp(chars->chars[j].name,m->character)) { character = &chars->chars[j]; break; }
         if (!character) return fail(p,"missing CUT character for clip");
         if (character->character != model) continue;
-        bool native = nw_logos_owns(scene->def);
+        bool native = nw_cutpc_owns(scene->def);
         if (!native && !character->joint_anim) return fail(p,"missing skeletal clip animation");
         if (native ? m->last > scene->def->duration :
             character->joint_anim->nnodes < model->num_joints || m->last > character->joint_anim->time)
@@ -158,7 +158,7 @@ bool nw_cutplay_apply(NwCutPlayback *p, struct NUHGOBJ_s *model, float source_fr
             p->pose = more; p->pose_capacity = count;
         }
         if (native) {
-            if (!nw_logos_palette(character,frame,p->pose)) return fail(p,"invalid CSP skeletal clip");
+            if (!nw_cutpc_palette(character,frame,p->pose)) return fail(p,"invalid CSP skeletal clip");
         } else
             NuHGobjEvalAnim2__retail(model,character->joint_anim,frame,0,NULL,p->pose);
         struct numtx_s carry, inv;

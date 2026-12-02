@@ -11,6 +11,7 @@
 #include "platform/log.h"
 #include "port/animpc_internal.h"
 #include "port/game.h"
+#include "port/gscnpc_bridge.h"
 #include "port/nuanimpc/nuanimpc_objects.h"
 #include "port/nuanimpc/paths.h"
 #include "vfs/vfs.h"
@@ -24,13 +25,6 @@ extern int edbitsLookupSoundFX(char *name);
 extern void edbitsSoundPlay(struct nuvec_s *pos, int id);
 extern void AddVariableShotDebrisEffectMtx2(int effect, struct nuvec_s *pos, int count,
                                           struct numtx_s *orientation, struct numtx_s *unused);
-
-enum { GSP_INSTANCE, GSP_COLLISION };
-
-typedef struct GspBinding {
-    const char *scene, *id, *special;
-    uint8_t kind;
-} GspBinding;
 
 typedef struct NativeObject {
     struct nuinstance_s *instance;
@@ -62,43 +56,21 @@ bool nw_objpc_native_configured(int record)
     return native.controls && record >= 0 && (uint32_t)record < native.controls->count;
 }
 
-static bool read_bindings(void *bytes, size_t size, NUCOREPCARENA_s *arena, void **rows,
-                          uint32_t *count, NUCOREPCERROR_s *error)
+/* An OBT "obj 2" names what it moves in the level's scene ("main", the only one): a node of the scene, or a special
+   (docs/obj-spec.md, paragraph 3). Names, not array indices, so a re-exported scene keeps its objects. */
+static struct nuinstance_s *resolve(const struct nugscn_s *scene, const char *scope, const char *id)
 {
-    static const NUCOREPCFORMAT_s format = { "GSCP", "GSP", 1 };
-    static const NUCOREPCFIELD_s fields[] = {
-        NUCOREPC_FIELD(GspBinding, scene, NUCOREPC_STR, 1, 0),
-        NUCOREPC_FIELD(GspBinding, id, NUCOREPC_STR, 1, 0),
-        NUCOREPC_FIELD(GspBinding, special, NUCOREPC_STR, 1, 0),
-        NUCOREPC_FIELD(GspBinding, kind, NUCOREPC_U8, 1, GSP_INSTANCE),
-    };
-    static const NUCOREPCRECORD_s record = NUCOREPC_RECORD("binding", GspBinding, fields);
-    NUCOREPCFILE_s file;
-    return bytes && NuCorePCFileOpen(&file, &format, bytes, size, arena, error) &&
-           NuCorePCSchemaRead(&file, NuCorePCFileSection(&file, "SCHM")) &&
-           NuCorePCTableRead(&file, "BIND", &record, rows, count);
-}
-
-/* The current level scene comes from GSC. Resolve the names after it is loaded;
-   the persistent keys used by OBT never depend on the GSC array indices. */
-static struct nuinstance_s *resolve(const struct nugscn_s *scene, const GspBinding *bindings,
-                                    uint32_t count, const char *scope, const char *id, uint8_t kind)
-{
-    const char *name = NULL;
-    for (uint32_t i = 0; i < count; i++) {
-        const GspBinding *binding = &bindings[i];
-        if (binding->kind == kind && binding->id && binding->scene &&
-            !strcmp(binding->scene, scope) && !strcmp(binding->id, id)) {
-            if (name || !binding->special || !binding->special[0]) {
-                return NULL;
-            }
-            name = binding->special;
-        }
+    if (!scope || strcmp(scope, "main") != 0 || !id) {
+        return NULL;
     }
-    struct nuinstance_s *instance = NULL;
-    for (int i = 0; name && i < scene->numspecial; i++) {
+    bool named;
+    struct nuinstance_s *instance = nw_gsp_node_instance(scene, id, &named);
+    if (named) {
+        return instance;
+    }
+    for (int i = 0; i < scene->numspecial; i++) {
         const struct nuspecial_s *special = &scene->specials[i];
-        if (special->name && !SDL_strcasecmp(special->name, name)) {
+        if (special->name && !SDL_strcasecmp(special->name, id)) {
             if (instance || !special->instance) {
                 return NULL;
             }
@@ -122,21 +94,19 @@ static const NuAnimPCPath *resolve_path(const char *id)
     return path;
 }
 
-static bool bind_objects(const struct nugscn_s *scene, const GspBinding *bindings, uint32_t count,
-                         NUCOREPCERROR_s *error)
+static bool bind_objects(const struct nugscn_s *scene, NUCOREPCERROR_s *error)
 {
     for (uint32_t i = 0; i < native.controls->count; i++) {
         const NUANIMPCOBJECT_s *def = &native.controls->objects[i];
         NativeObject *object = &native.objects[i];
-        object->instance = resolve(scene, bindings, count, def->scene, def->instance, GSP_INSTANCE);
+        object->instance = resolve(scene, def->scene, def->instance);
         if (!object->instance || (def->path && object->instance->anim) || def->switch_number >= 128) {
             return NuCorePCFail(error, "%s/%s: unresolved instance, existing scene animation or invalid switch",
                                 def->scene, def->instance);
         }
         object->platform = -1;
         if (def->collision) {
-            struct nuinstance_s *collision = resolve(scene, bindings, count, def->scene,
-                                                      def->collision, GSP_COLLISION);
+            struct nuinstance_s *collision = resolve(scene, def->scene, def->collision);
             if (!collision || !CurTerr || !CurTerr->terr ||
                 (object->platform = FindPlatInst((int)(collision - scene->instances))) < 0) {
                 return NuCorePCFail(error, "%s/%s: unresolved terrain collision", def->scene, def->collision);
@@ -224,16 +194,9 @@ bool nw_objpc_load_native(const char *obj, struct nugscn_s *scene)
         SDL_free(bytes);
     }
     if (ok && controls->count) {
-        void *bindings = NULL;
-        uint32_t count = 0;
-        NUCOREPCARENA_s *arena = NuCorePCArenaCreate();
+        SDL_memcpy(file + stem, ".obt", 5);
         native.objects = SDL_calloc(controls->count, sizeof(*native.objects));
-        SDL_memcpy(file + stem, ".gsp", 5);
-        bytes = nw_animpc_read(file, &size);
-        ok = native.objects && arena && read_bindings(bytes, size, arena, &bindings, &count, &error) &&
-             bind_objects(scene, bindings, count, &error);
-        SDL_free(bytes);
-        NuCorePCArenaDestroy(arena);
+        ok = native.objects && bind_objects(scene, &error);
     }
     if (!ok) {
         nw_log_warn(NW_LOG_LOAD, "objpc: %s: %s", file, error.text[0] ? error.text : "missing data or allocation failed");

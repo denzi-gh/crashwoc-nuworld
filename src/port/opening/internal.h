@@ -170,7 +170,7 @@ typedef struct {
 extern NwOpeningLists nw_lists;
 
 /* What a cut's object is to the opening, by its name. */
-typedef enum { NW_OP_OTHER, NW_OP_EARTH, NW_OP_UIS, NW_OP_ISLAND, NW_OP_LOGO } NwOpeningPart;
+typedef enum { NW_OP_OTHER, NW_OP_EARTH, NW_OP_UIS, NW_OP_LOGO } NwOpeningPart;
 
 /* opening.c */
 bool nw_opening_on(void);
@@ -198,6 +198,10 @@ void nw_rot_only(struct numtx_s *d, const struct numtx_s *m);
 /* camera.c */
 void nw_opening_real(const struct numtx_s *cutcam);
 bool nw_opening_logo_shown(void);
+/* The opening's rules by name in port/cutpc's table (opening.c: nw_cutpc_rules). */
+void nw_opening_rigid_rule(struct NUGCUTRIGID_s *rigid, float time, struct numtx_s *mtx);
+void nw_opening_character_rule(struct NUGCUTCHAR_s *desc, float time, struct numtx_s *mtx, int *is_visible,
+                               bool native);
 
 /* world.c */
 void nw_opening_load_station(void);

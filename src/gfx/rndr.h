@@ -43,6 +43,8 @@ void nw_rndr_mtl_fx_of(const struct numtl_s *mtl, float fx[NW_MTL_FX_LEN]);
 typedef struct NwTexture NwTexture;
 /* PNG <=8 bits/channel, <=64 MiB compressed and RGBA pixels; requires a published GPU limit. */
 NwTexture *nw_texture_png(const void *bytes, size_t size);
+/* A texture slot without pixels, for a texture the PC scene renderer holds: its number (0 none free). */
+int nw_texture_reserve(int width, int height);
 /* Success with *output=NULL: valid images incompatible with arrays. Other failures report SDL_GetError.
    Copies native colours/alpha, <=64 MiB; reuse is borrowed, output owns one reference. */
 bool nw_texture_array(const short *tids, int count, NwTexture *reuse, NwTexture **output);
@@ -82,12 +84,14 @@ typedef struct NwRecord {
     NwCmd cmd;
     const NwViewSnap *view;
     const NwLightSnap *lights; /* the stream's block at VU 0x0C (lights, specular or fx), NULL for none */
+    NwPcSnap *pc;              /* the PC path's lights (gfx/pclit.h), NULL for none */
     const uint32_t *idx;       /* DRAW_OT: cmd.count vertex indices */
     const NwJointSnap *joints;
     NwMorphWeights blend;
     const NwVuSpriteVertex *verts; /* VERTS: cmd.count vertices */
     const NwPtlList *ptllist;
     const NwPtl *ptls;             /* PARTICLES: cmd.count particles */
+    const NwPcPtl *pcptl;          /* PARTICLES: the effect's look for the PC path (gfx/pcptl.h), NULL: legacy */
     const NwZClut *zclut;
     const NwWaves *waves;
     uint8_t misc;              /* the stream's attr & 0x43 */

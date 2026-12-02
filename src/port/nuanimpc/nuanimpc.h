@@ -1,6 +1,6 @@
 /* NuAnimPC: the PC animation data, shared by the cutscenes (CSP) and the animation clips (ANP).
 
-   Curves (docs/csp-spec.md, CURV) and the transforms made of them (XFRM): loaded from an opened file into a set,
+   Curves (docs/formats/csp.md, CURV) and the transforms made of them (XFRM): loaded from an opened file into a set,
    and sampled at any fractional frame. Everything is in the game's space: no mirroring, angles plain floats.
 
    It stands apart from the PS2 animation code (nu3d/nuanim, src/port/nuanim.c): nothing here includes or calls the
@@ -84,7 +84,7 @@ typedef enum NuAnimPCTransformKind {
 #define NUANIMPC_JOINT_ORIENT 0x20
 #define NUANIMPC_RESET_ROOT_SCALE 0x40        /* a root joint: hands down a scale of 1 */
 
-/* The channels of the camera, rigid, character, locator and joint kinds, in their order (docs/csp-spec.md). */
+/* The channels of the camera, rigid, character, locator and joint kinds, in their order (docs/formats/csp.md). */
 typedef enum NuAnimPCChannel {
     NUANIMPC_TX, NUANIMPC_TY, NUANIMPC_TZ,
     NUANIMPC_RX, NUANIMPC_RY, NUANIMPC_RZ,

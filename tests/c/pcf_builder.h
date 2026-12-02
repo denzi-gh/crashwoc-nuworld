@@ -1,4 +1,4 @@
-/* Files of the PC container for tests (docs/csp-spec.md, paragraph 2: CSP, ANP), written field by field by name with
+/* Files of the PC container for tests (docs/formats/csp.md, "The container": CSP, ANP), written field by field by name with
    the spec's layout rules, so that a reader is checked against the spec rather than against another reader. A test
    may add record types, fields and sections of its own, as a newer writer would. */
 #ifndef PCF_BUILDER_H

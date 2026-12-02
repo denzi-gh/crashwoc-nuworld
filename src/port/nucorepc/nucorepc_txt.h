@@ -1,4 +1,4 @@
-/* NuCorePC's line reader of the .TXT files that go with the binaries (docs/csp-spec.md, paragraph 5): a word and
+/* NuCorePC's line reader of the .TXT files that go with the binaries (docs/formats/csp.md, "The text"): a word and
    its values on each line, blocks between braces. A format gives its vocabulary; the reader does the rest. */
 #ifndef NUCOREPC_TXT_H
 #define NUCOREPC_TXT_H
@@ -44,6 +44,7 @@ bool NuCorePCTxtFail(NUCOREPCTXT_s *txt, const char *format, ...);
 
 /* The next value of the line; each fails with the line's number when there is none or it is not one. */
 bool NuCorePCTxtFloat(NUCOREPCTXT_s *txt, float *out);
+bool NuCorePCTxtDouble(NUCOREPCTXT_s *txt, double *out); /* for values a format scales before rounding to float */
 bool NuCorePCTxtInt(NUCOREPCTXT_s *txt, int32_t *out);
 bool NuCorePCTxtByte(NUCOREPCTXT_s *txt, int16_t *out); /* 0-255 */
 bool NuCorePCTxtString(NUCOREPCTXT_s *txt, const char **out);

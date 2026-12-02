@@ -68,7 +68,7 @@ schema = 1
 "nu3d/nugscn" = { treatment = "compile", override = ["NuGScnLoad", "NuGScnLoadFix", "ReadObjSet", "ReadAnimationLibrary",
     "CvtNuIFF*", "CvtNodes", "MakeFaceOnDma", "NuGScnConvertScene", "NuGScnSetTmpWkspc", "NuGScnDuplicate", "NuNodeRead",
     "ReadNuIFFTexAnimSet", "ReadTextureSet", "ReadMaterialSet", "ReadTexAnimSet", "ReadSplineSet", "NuSceneReAssignTexAnims"],
-    wrap = ["NuGScnRndr3", "NuGScnRead"] }
+    wrap = ["NuGScnRndr3", "NuGScnRead", "NuGScnUpdate"] }
 "nu3d/asmstrm" = { treatment = "hle" }
 # NuGHGFixupGobj (an int base): done by NuGHGRead; NuHGobjDestroy frees the port's records; the rest is dead
 "nu3d/nuhgobj" = { treatment = "compile", override = ["NuGHGRead", "NuGHGFixupGobj", "NuHGobjDestroy", "NuGHGWrite*",
@@ -85,8 +85,8 @@ schema = 1
     "NuTexAnimProcess", "NuTexAnimSetSignals"] }
 "nu3d/nufpatch" = { treatment = "dead" }
 "nu3d/nutexcmp" = { treatment = "dead" }
-"nu3d/nuwater" = { treatment = "compile", override = ["animateWater", "animateWaterTables"], expose = [
-    "nwater_mtl", "nwater_tables", "water_mtls", "water_mtl_tables", "water_table"] }
+"nu3d/nuwater" = { treatment = "compile", override = ["animateWater", "animateWaterTables", "initWater"], expose = [
+    "nwater_mtl", "nwater_tables", "water_mtls", "water_mtl_tables", "water_table", "nwinst", "winst"] }
 "nu3d/bitconv" = { treatment = "compile" }
 
 "nups2/ps2txtr" = { treatment = "replace" }
@@ -100,8 +100,13 @@ schema = 1
 "nups2/clipping" = { treatment = "compile" }
 
 "gamelib/terrain" = { treatment = "compile", override = ["ReadTerrain"], wrap = ["NewTerrainScaleY", "TerrainImpact",
-    "HitWallSpline"] }
-"gamelib/debris" = { treatment = "compile", wrap = ["DebrisCollisionCheck"] }
+    "HitWallSpline", "terraininit", "ScanTerrain", "ScanTerrainHandel", "ScanTerrainPlatform", "NewScan", "NewScanRot",
+    "NewCast", "NewScanHandelFull", "NewScanHandelSubset"] }
+"gamelib/debris" = { treatment = "compile", expose = ["render_debris_enabled"], wrap = ["DebrisCollisionCheck",
+    "DebrisSetup", "Debris", "DebrisDraw", "AddDebrisEffect", "AddFiniteShotDebrisEffect",
+    "AddVariableShotDebrisEffectMtx2", "DebFree", "DebFreeInstantly", "DebrisStartOffset", "DebrisOrientation",
+    "DebrisOrientationMtx", "DebrisPosOrientationMtx", "DebrisEmitterOrientation", "DebrisEmitterOrientationMtx",
+    "DebrisEmiterPos", "DebrisReflectionOrientation", "DebrisSetTrigger", "DebrisSetGroupID", "DebrisFindAllOfType"] }
 "gamelib/edptl" = { treatment = "editor", wrap = ["edppLoadEffects"], runtime = ["ParticleReset", "edppDestroyAll*",
     "edppRegisterPointerToGameCharLocation", "edppLoadEffects", "edppMergeEffects", "edppRestartAllEffectsInLevel",
     "FileLoadSingleEffectType", "UpdateTotalPtls", "TidyAllEffects", "edppDetermineNearest"], drop = ["*MemCard*"] }
@@ -178,7 +183,7 @@ schema = 1
 "game/lights" = { treatment = "compile" }
 "game/deb3" = { treatment = "compile" }
 "game/shadcom" = { treatment = "compile", override = ["ShadRndr", "ShadDataLoad"], expose = ["palids"] }
-"game/visidat" = { treatment = "compile" }
+"game/visidat" = { treatment = "compile", wrap = ["visiLoadData"] }
 "game/cloudfx" = { treatment = "compile", override = ["cloudRender"] }
 "game/sfx" = { treatment = "compile" }
 "game/move" = { treatment = "compile", wrap = ["AnimateCOCO", "AnimateCRASH", "MoveCOCO", "MoveCRASH", "MoveMECH",
@@ -190,7 +195,7 @@ schema = 1
 "game/cut" = { treatment = "compile", expose = ["cutworldix", "CutInst", "CutScene", "CutAudio", "cutdebgroups",
                "ghg_insts", "ghg_inst_count", "scene_insts", "scene_inst_count"],
                wrap = ["StartCutMovie", "CloseCutMovie", "SetCutMovieRate", "AppCutSceneCharacterRender",
-               "GetSpaceCut", "LoadCutComponents", "LoadCutMovie", "locatorfn_fadeout"] }
+               "GetSpaceCut", "LoadCutComponents", "LoadCutMovie", "locatorfn_fadeout", "SetCutSceneLights"] }
 "game/bug" = { treatment = "compile" }
 "game/game_deb" = { treatment = "compile" }
 "game/credits" = { treatment = "compile", wrap = ["InitCredits"] }

@@ -1,7 +1,7 @@
 /* [prototype] The opening's flyers (src/port/opening/internal.h): Oxide and the space levels' ships crossing the
    title's sky one after another, clear of the earth, Oxide with his exhaust. */
 #include "port/opening/internal.h"
-#include "port/opening/logos.h"
+#include "port/cutpc/cutpc.h"
 
 struct nudathdr_s;
 void *NuDatOpen(char *name, char **mem, s32 *used);
@@ -112,7 +112,7 @@ static void nw_flyer_frame(const float d[3], float f[3][3])
 
 static void flyer_source_matrix(struct NUGCUTRIGID_s *rigid, float time, struct numtx_s *out)
 {
-    if (!nw_logos_rigid(rigid, time, out)) NuGCutRigidCalcMtx__retail(rigid, time, out);
+    if (!nw_cutpc_rigid(rigid, time, out)) NuGCutRigidCalcMtx__retail(rigid, time, out);
 }
 
 /* Oxide's turn about its way at u of its pass: the logos rigid's rows over the frame of its own heading. false when

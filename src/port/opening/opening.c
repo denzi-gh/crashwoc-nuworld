@@ -2,6 +2,7 @@
    or the enhanced choreography that runs from the logos through the station title into New Game. */
 #include "port/opening/internal.h"
 #include "port/opening/logos.h"
+#include "port/cutpc/cutpc.h"
 #include "port/cutplay.h"
 #include "port/nutexanm.h"
 #include "port/signals.h"
@@ -137,9 +138,6 @@ NwOpeningPart nw_opening_part(const char *name)
     if (SDL_strcmp(name, "title") == 0) {
         return NW_OP_LOGO;
     }
-    if (SDL_strcmp(name, "island") == 0) {
-        return NW_OP_ISLAND;
-    }
     return NW_OP_OTHER;
 }
 
@@ -183,7 +181,8 @@ s32 LoadCutMovie(s32 movie)
     nw_opening_keep_station();
     nw_logos_close();
     nw_logos_title_loading(movie == 0);
-    s32 rv = LoadCutMovie__retail(movie);
+    /* movies 0 and 1 are the opening's (port/opening); the others as their TXTs say, else game/cut.c's tables */
+    s32 rv = movie >= 2 && nw_cutpc_movie_load(movie) >= 0 ? CutInst[0] != NULL : LoadCutMovie__retail(movie);
     nw_logos_title_loading(false);
     nw_intro.on = false;
     nw_op.station = -1;
@@ -222,21 +221,11 @@ s32 LoadCutMovie(s32 movie)
     return rv;
 }
 
-/* Once a game frame, each cut's camera: the opening's clock. The camera shown replaces the cut's (cutscenecammtx) and
-   the rest follows it: the sky, the particles, the skip, the switch to the station, the title's ways out. */
-static void follow_camera(struct instNUGCUTSCENE_s *scene, float time);
-
-void instNuGCutCamSysUpdate(struct instNUGCUTSCENE_s *scene, float time)
-{
-    nw_csp_lens_restore(); /* the opening's own far plane works on the game's lens; the shot's goes over it */
-    if (!nw_logos_update_camera(scene, time)) instNuGCutCamSysUpdate__retail(scene, time);
-    follow_camera(scene, time);
-    nw_csp_lens_apply(cutmovie >= 0 && cutworldix >= 0 ? CutInst[cutworldix] : NULL);
-}
-
+/* Once a game frame, each cut's camera (port/cutpc's instNuGCutCamSysUpdate, after the camera and the scene
+   effects): the opening's clock. The camera shown replaces the cut's (cutscenecammtx) and the rest follows it: the sky,
+   the particles, the skip, the switch to the station, the title's ways out. */
 static void follow_camera(struct instNUGCUTSCENE_s *scene, float time)
 {
-    nw_texanim_scene_cut(scene); /* the scene effects on its time (universal.ats), before its objects are placed */
     if (nw_go.phase >= NW_GO_HOLDING && cutmovie == 1 && scene == CutInst[cutworldix]) {
         nw_opening_reveal();
     }
@@ -262,7 +251,7 @@ static void follow_camera(struct instNUGCUTSCENE_s *scene, float time)
     nw_op.time = time;
     if (cutworldix == 0) {
         nw_opening_skip(scene);
-        if (scene->time != time && nw_logos_update_camera(scene, scene->time)) {
+        if (scene->time != time && nw_cutpc_update_camera(scene, scene->time)) {
             nw_op.time = scene->time;
             nw_texanim_scene_cut(scene);
         }
@@ -288,6 +277,13 @@ static void follow_camera(struct instNUGCUTSCENE_s *scene, float time)
 }
 
 /* Row-vector matrices, as the game's. */
+/* The opening's rules by name for every cut, the one table port/cutpc calls. */
+const NwCutpcRules nw_cutpc_rules = {
+    .rigid = nw_opening_rigid_rule,
+    .character = nw_opening_character_rule,
+    .camera = follow_camera,
+};
+
 float nw_smooth(float t, float t0, float t1)
 {
     float u = t1 > t0 ? (t - t0) / (t1 - t0) : (t >= t1);

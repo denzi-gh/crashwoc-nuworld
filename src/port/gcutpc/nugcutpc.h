@@ -1,4 +1,4 @@
-/* NuGCutPC: the PC cutscene system, reading CSP files (docs/csp-spec.md).
+/* NuGCutPC: the PC cutscene system, reading CSP files (docs/formats/csp.md).
 
    It stands apart from the PS2 cutscenes (gamelib/gcutscn, src/port/gcutscn.c): nothing here includes or calls the
    legacy code, and nothing of the PS2 engine's behaviour is carried over. Pure C: no files, no SDL, no game state.
@@ -97,13 +97,10 @@ bool NuGCutPCFaceLayerWeight(const NUGCUTPCSCENE_s *scene, uint32_t character, u
 
 /* Model data in game space; parents precede children. Only the orientation's 3x3 is used. */
 typedef NUANIMPCBONE_s NUGCUTPCBONE_s; /* parent: NUGCUTPC_NO_JOINT for a root */
-/* Hash the name and model data in exactly the order passed to the palette evaluator. */
-uint64_t NuGCutPCRigSignature(const NUGCUTPCBONE_s *bones, const char *const *names, uint32_t count);
-/* A zero or mismatched rig signature selects the curve evaluation.
-   Caller-owned arrays of count entries. palette is model space and can be passed to NuGCutPCLocatorMatrix.
+/* Caller-owned arrays of count entries. palette is model space and can be passed to NuGCutPCLocatorMatrix.
    scale_scratch holds inherited scale during this evaluation. */
 bool NuGCutPCCharacterPalette(const NUGCUTPCSCENE_s *scene, uint32_t character, float time,
-                              const NUGCUTPCBONE_s *bones, uint32_t count, uint64_t rig, NUGCUTPCMTX_s *palette,
+                              const NUGCUTPCBONE_s *bones, uint32_t count, NUGCUTPCMTX_s *palette,
                               float (*scale_scratch)[3]);
 uint32_t NuGCutPCLocatorCount(const NUGCUTPCSCENE_s *scene);
 bool NuGCutPCLocatorSample(const NUGCUTPCSCENE_s *scene, uint32_t locator, float time, NUGCUTPCLOCATORPOSE_s *out);

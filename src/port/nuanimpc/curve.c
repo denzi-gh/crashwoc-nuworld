@@ -1,4 +1,4 @@
-/* Curves (docs/csp-spec.md, CURV): the table of curves, the keys of each kind, and a curve's value at a time. Outside
+/* Curves (docs/formats/csp.md, CURV): the table of curves, the keys of each kind, and a curve's value at a time. Outside
    its keys a curve holds the nearest one; two keys at one time are a jump. */
 #include <math.h>
 #include <string.h>

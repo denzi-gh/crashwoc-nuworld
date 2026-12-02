@@ -177,6 +177,8 @@ static bool set_param(const char *key, char *values)
     /* Gone too: UNIVERSAL's ring is its material's (spacer.looks), its curves universal.ats's. */
     if (!SDL_strcmp(key, "uis_r0") || !SDL_strcmp(key, "uis_back") || !SDL_strcmp(key, "uis_squeeze") ||
         !SDL_strcmp(key, "uis_scale")) return true;
+    /* Gone too: the TT block's rock column fades by its material (spacer.looks, shader fade). */
+    if (!SDL_strcmp(key, "island_fade")) return true;
     return SDL_SetError("unknown setting '%s'", key);
 }
 

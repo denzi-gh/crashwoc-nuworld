@@ -1,4 +1,4 @@
-/* The .TXT and MOVIES.TXT readers (src/port/gcutpc/config.c, movies.c) against docs/csp-spec.md: the same text and
+/* The .TXT and MOVIES.TXT readers (src/port/gcutpc/config.c, movies.c) against docs/formats/csp.md: the same text and
    values as crashWoCEditor/tests/test_csp_txt.py, the same refusals, and the files the port ships.
 
      nuworld_test_gcutpc_txt <assets/levels> */
@@ -25,12 +25,12 @@ static const char STATION[] =
     "scene           main    levels\\b\\intro\\spacer.gsc\n"
     "play_beside     levels\\b\\intro2\\stationt    looping\n"
     "sfx             173     per_language\n"
-    "sfx             12      frame 40    pos 1 2 -3\n"
+    "sfx             12\n"
     "holdaudio\n"
     "light           0   dir -.5 -1 -.5   colour .4 .8 .4\n"
     "settings {\r\n"
     "    frame   690\n"
-    "    fogr    49\n"
+    "    nearclip    2\n"
     "}\n"
     "subtitle {\n"
     "    text        \"Hello; world\"\n"
@@ -61,12 +61,12 @@ static void test_read(void)
           strcmp(c->scenes[0].path, "levels\\b\\intro\\spacer.gsc") == 0);
     CHECK(c->beside_count == 1 && c->beside[0].looping);
     CHECK(c->sfx_count == 2);
-    CHECK(c->sfx[0].id == 173 && c->sfx[0].per_language && isnan(c->sfx[0].frame) && isnan(c->sfx[0].pos[0]));
-    CHECK(c->sfx[1].id == 12 && c->sfx[1].frame == 40 && c->sfx[1].pos[2] == -3 && !c->sfx[1].per_language);
+    CHECK(c->sfx[0].id == 173 && c->sfx[0].per_language);
+    CHECK(c->sfx[1].id == 12 && !c->sfx[1].per_language);
     CHECK(c->holdaudio && !c->looping);
     CHECK(c->light_count == 1 && c->lights[0].dir[0] == -0.5f && c->lights[0].colour[1] == 0.8f);
-    CHECK(c->settings_count == 1 && c->settings[0].frame == 690 && c->settings[0].fog[0] == 49);
-    CHECK(c->settings[0].fog[1] == NUGCUTPC_NOT_GIVEN && isnan(c->settings[0].farclip));
+    CHECK(c->settings_count == 1 && c->settings[0].frame == 690 && c->settings[0].nearclip == 2);
+    CHECK(isnan(c->settings[0].farclip));
     CHECK(c->subtitle_count == 1 && strcmp(c->subtitles[0].text, "Hello; world") == 0);
     CHECK(c->subtitles[0].end_time == 40.5f && c->subtitles[0].align == NUGCUTPC_ALIGN_BOTTOM);
     CHECK(c->subtitles[0].text_id == NUGCUTPC_NOT_GIVEN && c->subtitles[0].colour == NUGCUTPC_NOT_GIVEN);
@@ -74,7 +74,7 @@ static void test_read(void)
     CHECK(strcmp(c->next_cut_scene, "levels\\b\\intro2\\corridor") == 0 && c->on_end == NUGCUTPC_END_NEXT);
     /* not given */
     CHECK(c->music == NUGCUTPC_NOT_GIVEN && c->render_group == NUGCUTPC_NOT_GIVEN && isnan(c->farclip));
-    CHECK(!c->skip_given && isnan(c->ambient[0]) && c->top_back[0] == NUGCUTPC_NOT_GIVEN && c->ptl == NULL);
+    CHECK(!c->skip_given && isnan(c->ambient[0]));
     NuGCutPCConfigFree(c);
 }
 
@@ -101,6 +101,12 @@ static void test_defaults(void)
     CHECK(c && c->wide_leads[0].from == 330 && c->wide_leads[0].at == 410 && c->wide_leads[0].locator_count == 3);
     CHECK(c && c->wide_leads[0].locators[2] == 4 && c->wide_leads[1].locator_count == 0);
     NuGCutPCConfigFree(c);
+    c = configure("widen fadePlane* 1.1\nwiden card 2\nroot_scale TTChar\n", NULL);
+    CHECK(c && c->widen_count == 2 && strcmp(c->widens[0].rigid, "fadePlane*") == 0 && c->widens[1].factor == 2);
+    CHECK(c && c->root_scale_count == 1 && strcmp(c->root_scales[0], "TTChar") == 0);
+    NuGCutPCConfigFree(c);
+    c = configure("widen card 0\n", NULL);
+    CHECK(!c);
 }
 
 static void test_many(void)
@@ -132,7 +138,13 @@ static void test_refused(void)
         { "settings {\nframe 1", "not closed" },
         { "}", "without a block" },
         { "subtitle {\nalign middle\n}", "not one of its choices" },
-        { "top_backr 300", "not 0-255" },
+        /* gone from the format: words the game had nothing to do with */
+        { "top_backr 30", "unknown word 'top_backr'" },
+        { "ptl a.ptl", "unknown word 'ptl'" },
+        { "super_widescreen", "unknown word 'super_widescreen'" },
+        { "sfx 1 frame 4", "unexpected 'frame'" },
+        { "settings {\nfogr 49\n}", "unknown word 'fogr'" },
+        { "subtitle {\nfade_time 1\n}", "unknown word 'fade_time'" },
         { "next_cut_scene \"open", "not closed" },
         { "settings", "opens a block" },
         { "storm rain", "not one of its choices" },

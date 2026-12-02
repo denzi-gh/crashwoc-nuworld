@@ -1,4 +1,4 @@
-/* The line reader of the .TXT files (docs/csp-spec.md, paragraph 5): one entry a line, a word and its values; ';'
+/* The line reader of the .TXT files (docs/formats/csp.md, "The text"): one entry a line, a word and its values; ';'
    starts a comment; a value with spaces in double quotes; a block opens with '{' at the end of its line and closes
    with '}' on a line of its own. One dispatcher for every vocabulary: unknown words, words given twice, values left
    over and unclosed blocks are refused here, with the file and line, and nowhere else. */
@@ -217,6 +217,20 @@ bool NuCorePCTxtFloat(NUCOREPCTXT_s *txt, float *out)
     int rounding = fegetround();
     fesetround(FE_TONEAREST);
     *out = strtof(word, &end);
+    fesetround(rounding);
+    return (*word && *end == '\0') || NuCorePCTxtFail(txt, "%s: '%s' is not a number", txt->words[0], word);
+}
+
+bool NuCorePCTxtDouble(NUCOREPCTXT_s *txt, double *out)
+{
+    const char *word;
+    char *end;
+    if (!next_word(txt, &word)) {
+        return false;
+    }
+    int rounding = fegetround();
+    fesetround(FE_TONEAREST);
+    *out = strtod(word, &end);
     fesetround(rounding);
     return (*word && *end == '\0') || NuCorePCTxtFail(txt, "%s: '%s' is not a number", txt->words[0], word);
 }

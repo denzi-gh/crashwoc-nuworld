@@ -50,6 +50,8 @@ NwCmd *nw_packet_cmd(NwPacket *p)
     }
     NwCmd *c = &p->cmds[p->ncmds++];
     memset(c, 0, sizeof(*c));
+    c->pclight = NW_PCLIGHT_NONE;
+    c->pcptl = NW_PCPTL_NONE;
     return c;
 }
 
@@ -78,6 +80,24 @@ NwLights *nw_packet_light(NwPacket *p, uint32_t *index)
     }
     *index = p->nlights;
     return &p->lights[p->nlights++];
+}
+
+NwPcLights *nw_packet_pclight(NwPacket *p, uint32_t *index)
+{
+    if (!nw_packet_grow((void **)&p->pclights, &p->pclightcap, p->npclights, sizeof(*p->pclights))) {
+        return NULL;
+    }
+    *index = p->npclights;
+    return &p->pclights[p->npclights++];
+}
+
+NwPcPtl *nw_packet_pcptl(NwPacket *p, uint32_t *index)
+{
+    if (!nw_packet_grow((void **)&p->pcptls, &p->pcptlcap, p->npcptls, sizeof(*p->pcptls))) {
+        return NULL;
+    }
+    *index = p->npcptls;
+    return &p->pcptls[p->npcptls++];
 }
 
 uint32_t *nw_packet_idx(NwPacket *p, uint32_t n, uint32_t *first)
@@ -203,6 +223,12 @@ void nw_packet_reset(NwPacket *p)
     p->nviews = 0;
     p->nmtls = 0;
     p->nlights = 0;
+    p->npclights = 0;
+    p->pcshadow.on = false;
+    p->pcshadow.spots = 0;
+    p->pcworld.on = false;
+    p->pcvolume.serial = 0;
+    p->npcptls = 0;
     p->nidx = 0;
     p->njoints = 0;
     p->nweights = 0;

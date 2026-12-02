@@ -2,6 +2,7 @@
    shots while loading the title, then change ownership between updates of the scene list. */
 #include "port/opening/internal.h"
 #include "port/opening/logos.h"
+#include "port/cutpc/cutpc.h"
 #include "port/gcutpc/nugcutpc_player.h"
 #include "game/cut.h"
 
@@ -80,7 +81,7 @@ static void discard_parked(void)
 static void release_intro(void)
 {
     discard_parked();
-    nw_csp_release_intro_shots();
+    nw_cutpc_release_group("intro");
     instNuGCutPCMovieDestroy(player);
     player = NULL;
     NuGCutPCMovieFree(movie);
@@ -97,9 +98,10 @@ static void release_intro(void)
 void CloseCutMovie(s32 all)
 {
     if (cutmovie == 0 && nw_go.phase == NW_GO_HOLDING) nw_opening_keep_station();
-    nw_csp_signals_restore();
-    nw_csp_lens_restore();
+    nw_cutpc_signals_restore();
+    nw_cutpc_lens_restore();
     CloseCutMovie__retail(all);
+    nw_cutpc_release_group("movie"); /* the CSPs played beside their .cut (port/gcutscn.c) */
     nw_logos_close();
     release_intro();
     nw_op.station = -1;
@@ -129,7 +131,8 @@ static bool load_files(void)
     config = station->config;
     for (uint32_t i = 1; i < SLOTS && i < NuGCutPCMovieShotCount(movie); i++)
         following[i] = NuGCutPCMovieShot(movie, i)->config;
-    station_frame = nw_csp_events(clip_path, config);
+    station_frame = nw_cutpc_events(clip_path, config);
+    nw_cutpc_set_unlisted(nw_csp_intro_station); /* the station plays on the resident scene, not as a CSP shot */
     return NuGCutPCCameraShown(clip, 1) >= 0;
 }
 
@@ -145,7 +148,8 @@ struct NUGCUTSCENE_s *nw_intro_shot_definition(char **name)
         if (*name != following_cuts[i]) continue;
         char path[sizeof following_cuts[i]];
         shot_csp_path(*name, path, sizeof(path));
-        struct NUGCUTSCENE_s *def = nw_csp_load_intro_shot(path, cast, following[i], NuGCutPCMovieShot(movie, i)->scene);
+        struct NUGCUTSCENE_s *def = nw_cutpc_load(path, cast, "intro", "intro", following[i],
+                                                 NuGCutPCMovieShot(movie, i)->scene);
         if (!def) {
             SDL_Log("opening: no playable definition for %s", path);
             *name = NULL;
@@ -167,8 +171,8 @@ static bool read_following(struct cutscenedesc_s *shots)
         SDL_snprintf(following_cuts[i], sizeof(following_cuts[i]), "%s.cut", base);
         const NUGCUTPCCONFIG_s *shot = following[i]; /* the movie followed the same next_cut_scene */
         if (!shot || shot->scene_count != 1 || shot->sfx_count > 1 || !isfinite(shot->fpsec) || shot->fpsec <= 0) return false;
-        if (shot->sfx_count && (!shot->sfx->per_language || !isnan(shot->sfx->frame) ||
-            !isnan(shot->sfx->pos[0]) || shot->sfx->id < 0 || shot->sfx->id > INT32_MAX - 1024)) return false;
+        if (shot->sfx_count && (!shot->sfx->per_language || shot->sfx->id < 0 || shot->sfx->id > INT32_MAX - 1024))
+            return false;
         shots[i] = (struct cutscenedesc_s){ (char *)shot->scenes[0].path, following_cuts[i],
             shot->sfx_count ? shot->sfx->id : -1, shot->render_group };
         if (NuFileSize(shots[i].gscname) <= 0) return false;
@@ -184,8 +188,7 @@ static bool prepare_resources(struct cutscenedesc_s *shots)
 {
     if (config->scene_count != 1 || config->on_end != NUGCUTPC_END_NEXT ||
         !config->character_count || config->character_count > SLOTS ||
-        config->sfx_count > 1 || !isfinite(config->fpsec) || config->fpsec <= 0 ||
-        (config->sfx_count && (!isnan(config->sfx[0].frame) || !isnan(config->sfx[0].pos[0])))) return false;
+        config->sfx_count > 1 || !isfinite(config->fpsec) || config->fpsec <= 0) return false;
     char *shared = NULL;
     for (int i = 0; i < scene_inst_count; i++) {
         if (scene_insts[i].scene == nw_op.station_scene &&
@@ -301,9 +304,7 @@ static void intro_shot_end(void *context, uint32_t shot, NuGCutPCOnEnd how)
     const NUGCUTPCSHOT_s *next = NuGCutPCMovieShot(movie, shot + 1);
     if (!playing || !next || shot + 1 >= SLOTS || !CutInst[shot + 1]) return;
     cutworldix = (s32)(shot + 1);
-    bool voice = false;
-    for (uint32_t i = 0; i < next->config->sfx_count; i++) voice |= isnan(next->config->sfx[i].frame);
-    if (!voice) return;
+    if (!next->config->sfx_count) return; /* no voice of its own */
     NuSoundStopStream(4);
     do {
         NuSoundUpdate();

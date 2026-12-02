@@ -1,6 +1,6 @@
 /* NuCorePC: what every PC file format of the port shares (CSP cutscenes, ANP animations, and the ones to come).
 
-   The container (docs/csp-spec.md, paragraph 2): a header with the format's signature, a table of sections, the
+   The container (docs/formats/csp.md, "The container"): a header with the format's signature, a table of sections, the
    schema that binds a record's fields by name, the strings. The arena a loaded file lives in, and the reason a file
    could not be read. The line reader of the .TXT files that go with the binaries is in nucorepc_txt.h.
 

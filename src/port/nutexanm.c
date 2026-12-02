@@ -1,5 +1,5 @@
 /* Host TexAnim V2; V1 interpreter and public record layouts remain unchanged. */
-#include "port/opening/logos.h"
+#include "port/cutpc/cutpc.h"
 #include "port/nutexanm.h"
 #include "script/bursts.h"
 #include "port/nufparpc.h"
@@ -2474,7 +2474,7 @@ static void scene_clear(void)
    it follow at once, and so do the events they reach. Each plays in the cutscene current when it is first updated. */
 void nw_texanim_scene_cut(const struct instNUGCUTSCENE_s *scene)
 {
-    nw_csp_signals_restore();
+    nw_cutpc_signals_restore();
     const struct instNUGCUTSCENE_s *current = cutmovie >= 0 && cutworldix >= 0 ? CutInst[cutworldix] : NULL;
     for (size_t i = 0; i < scene_effect_count; i++) {
         SceneEffect *e = &scene_effects[i];
@@ -2484,7 +2484,7 @@ void nw_texanim_scene_cut(const struct instNUGCUTSCENE_s *scene)
         *e->frame = scene->time;
         if (e->program->curve_count) nw_curve_player_write(&e->player, cut_curve_time(e->program, scene));
     }
-    nw_csp_signals_apply(current);
+    nw_cutpc_signals_apply(current);
     nw_signal_events_update(scene_seconds()); /* the events they reach happen now, not a frame later */
 }
 
@@ -2508,7 +2508,7 @@ static void scene_play(void)
 
 void NuTexAnimProcess(void)
 {
-    nw_csp_signals_restore();
+    nw_cutpc_signals_restore();
     size_t count = 0;
     for (NuTexAnimList *list = ntal_first; list; list = list->next)
         for (struct nutexanim_s *anim = list->anims; anim; anim = anim->succ) {
@@ -2530,11 +2530,11 @@ void NuTexAnimProcess(void)
     /* The events the models' curves have reached (title.formed: bolt.first), then what starts from them; then the
        events the scene effects' own curves have reached. */
     const struct instNUGCUTSCENE_s *current = cutmovie >= 0 && cutworldix >= 0 ? CutInst[cutworldix] : NULL;
-    nw_csp_signals_apply(current);
+    nw_cutpc_signals_apply(current);
     nw_signal_events_update(scene_seconds());
-    nw_csp_signals_restore();
+    nw_cutpc_signals_restore();
     scene_play();
-    nw_csp_signals_apply(current);
+    nw_cutpc_signals_apply(current);
     nw_signal_events_update(scene_seconds());
 }
 

@@ -224,6 +224,7 @@ static const char *nw_settings_gpu_format(const void *field, char *buf, int size
 static const char *const nw_settings_windows[NW_WINDOW_MODES] = { "windowed", "borderless", "fullscreen" };
 static const char *const nw_settings_vsyncs[NW_VSYNC_MODES] = { "off", "on", "adaptive" };
 static const char *const nw_settings_filters[NW_FILTERS] = { "retail", "nearest", "bilinear" };
+static const char *const nw_settings_shadows[3] = { "off", "low", "high" };
 _Static_assert(sizeof(NwWindowMode) == sizeof(int) && sizeof(NwVsync) == sizeof(int) &&
                    sizeof(NwTexFilter) == sizeof(int) && sizeof(NwPromptStyle) == sizeof(int),
                "NW_SETTING_ENUM fields are int-sized");
@@ -313,6 +314,22 @@ static const NwSettingKey nw_settings_keys[] = {
     { .table = "video", .name = "silhouettes", .kind = NW_SETTING_BOOL, NW_FIELD(silhouettes),
       .help = "true: the heroes in the door at the intro's end as their own models, black against the light; "
               "false: PS2 (a picture of them)" },
+    { .table = "video", .name = "pc_lights", .kind = NW_SETTING_BOOL, NW_FIELD(pc_lights),
+      .help = "true: characters, crates and objects lit per pixel by the level's lights, smoothly, with up to eight "
+              "lamps each; false: PS2 (the three nearest lights at the centre of each)" },
+    { .table = "video", .name = "pc_shadows", .kind = NW_SETTING_ENUM, NW_FIELD(pc_shadows), .hi = 3,
+      .names = nw_settings_shadows,
+      .help = "with pc_lights: the sun's and the lamps' real shadows; off, low (maps of 1024 at most: cheaper, "
+               "softer) or high" },
+    { .table = "video", .name = "pc_hdr", .kind = NW_SETTING_BOOL, NW_FIELD(pc_hdr),
+      .help = "with pc_lights: light in linear space, with an exposure and a soft roll-off to white, on the old "
+              "levels too (the new ones choose it themselves); false: as the game lights" },
+    { .table = "video", .name = "pc_indirect", .kind = NW_SETTING_BOOL, NW_FIELD(pc_indirect),
+      .help = "with pc_lights: the light bounced around a scene, where the scene was given it, on the old levels "
+              "too (the new ones always have it); false: only the level's flat ambient on the old ones" },
+    { .table = "video", .name = "water", .kind = NW_SETTING_BOOL, NW_FIELD(water),
+      .help = "true: the PC levels' water with depth: clear in the shallows, darker deep down, soft and foamy at the "
+              "shores, more reflective at a glancing angle, the sun glinting on it; false: PS2" },
     { .table = "video", .name = "draw_distance", .kind = NW_SETTING_INT, NW_FIELD(draw_distance), .lo = 100,
       .hi = NW_DRAW_DISTANCE_MAX, .help = "100-400, object draw distance, % of PS2" },
     { .table = "video", .name = "fog", .kind = NW_SETTING_INT, NW_FIELD(fog), .lo = 0, .hi = 100,
@@ -452,6 +469,11 @@ void nw_settings_defaults(NwSettings *s)
     s->gems = true;
     s->clouds = true;
     s->silhouettes = true;
+    s->pc_lights = false;
+    s->pc_shadows = 2;
+    s->pc_hdr = false;
+    s->pc_indirect = false;
+    s->water = false;
     s->draw_distance = 400;
     s->fog = 40;
     s->blur = false;

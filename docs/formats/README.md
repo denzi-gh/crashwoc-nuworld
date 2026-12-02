@@ -389,8 +389,9 @@ guides give the mapping; these points apply to all of them.
 
 ## Status
 
-- **CSP**: read and played by the game for the movies listed in `MOVIES.TXT`;
-  every `.cut` of the disc converts and evaluates the same within 1e-5.
+- **CSP**: played by the game's own cutscene runtime wherever a `.CSP` sits
+  beside a `.cut`, and for the movies `MOVIES.TXT` lists; every `.cut` converts
+  without loss and evaluates the same within 1e-5 ([csp.md](csp.md#in-the-game)).
 - **ANP** and the text files beside it: read by the game behind a switch
   (`NUWORLD_ANIMPC=on`); every animation of the disc converts.
 - **ATS V2**: in use for the remade opening; V1 scripts keep working.

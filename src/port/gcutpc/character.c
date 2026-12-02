@@ -21,26 +21,6 @@ static const NUCOREPCFIELD_s face_fields[] = {
 };
 static const NUCOREPCRECORD_s face_record = NUCOREPC_RECORD("face_layer", FaceLayer, face_fields);
 
-typedef struct PaletteSample {
-    uint32_t character, first_matrix, rig_lo, rig_hi;
-    float time;
-} PaletteSample;
-
-static const NUCOREPCFIELD_s palette_sample_fields[] = {
-    NUCOREPC_FIELD(PaletteSample, character, NUCOREPC_U32, 1, 0),
-    NUCOREPC_FIELD(PaletteSample, first_matrix, NUCOREPC_U32, 1, 0),
-    NUCOREPC_FIELD(PaletteSample, time, NUCOREPC_F32, 1, 0),
-    NUCOREPC_FIELD(PaletteSample, rig_lo, NUCOREPC_U32, 1, 0),
-    NUCOREPC_FIELD(PaletteSample, rig_hi, NUCOREPC_U32, 1, 0),
-};
-static const NUCOREPCRECORD_s palette_sample_record = NUCOREPC_RECORD("palette_sample", PaletteSample,
-                                                                     palette_sample_fields);
-static const NUCOREPCFIELD_s palette_matrix_fields[] = {
-    NUCOREPC_FIELD(NUGCUTPCMTX_s, m, NUCOREPC_F32, 16, 0),
-};
-static const NUCOREPCRECORD_s palette_matrix_record = NUCOREPC_RECORD("palette_matrix", NUGCUTPCMTX_s,
-                                                                     palette_matrix_fields);
-
 typedef struct CharacterRecord {
     const char *name;
     uint8_t flags, type, animix, blendframes;
@@ -49,8 +29,6 @@ typedef struct CharacterRecord {
     uint32_t body, face, first_joint, joint_count;
     uint32_t first_extra_face, extra_face_count;
     const NUANIMPCTRANSFORM_s *body_track, *face_track;
-    const PaletteSample *samples;
-    uint32_t sample_count;
 } CharacterRecord;
 
 static const NUCOREPCFIELD_s joint_fields[] = {
@@ -75,41 +53,6 @@ static const NUCOREPCFIELD_s character_fields[] = {
     NUCOREPC_FIELD(CharacterRecord, extra_face_count, NUCOREPC_U32, 1, 0),
 };
 static const NUCOREPCRECORD_s character_record = NUCOREPC_RECORD("character", CharacterRecord, character_fields);
-
-static bool load_palettes(NUCOREPCFILE_s *file, NUGCUTPCSCENE_s *scene)
-{
-    void *samples, *matrices;
-    uint32_t sample_count, matrix_count;
-    if (!NuCorePCTableRead(file, "CHRS", &palette_sample_record, &samples, &sample_count) ||
-        !NuCorePCTableRead(file, "CHRS", &palette_matrix_record, &matrices, &matrix_count)) return false;
-    scene->palette_matrices = matrices;
-    const PaletteSample *rows = samples;
-    for (uint32_t i = 0; i < sample_count; i++) {
-        const PaletteSample *sample = &rows[i];
-        if (sample->character >= scene->character_count || !(sample->time >= 1 && sample->time <= scene->duration)) {
-            return NuCorePCFail(file->error, "palette sample %u: invalid character index or time", i);
-        }
-        if (i && (sample->character < rows[i - 1].character ||
-                  (sample->character == rows[i - 1].character && sample->time <= rows[i - 1].time))) {
-            return NuCorePCFail(file->error, "palette sample %u: expected increasing character indices and times", i);
-        }
-        CharacterRecord *character = &scene->characters[sample->character];
-        if (sample->first_matrix > matrix_count || !character->joint_count ||
-            character->joint_count > matrix_count - sample->first_matrix) {
-            return NuCorePCFail(file->error, "palette sample %u: invalid matrix range", i);
-        }
-        if (!character->sample_count) character->samples = sample;
-        character->sample_count++;
-    }
-    for (uint32_t i = 0; i < matrix_count; i++) {
-        for (unsigned j = 0; j < 16; j++) {
-            if (!isfinite(scene->palette_matrices[i].m[j])) {
-                return NuCorePCFail(file->error, "palette matrix %u: non-finite value", i);
-            }
-        }
-    }
-    return true;
-}
 
 bool NuGCutPCCharacterSysLoad(NUCOREPCFILE_s *file, NUGCUTPCSCENE_s *scene)
 {
@@ -154,7 +97,7 @@ bool NuGCutPCCharacterSysLoad(NUCOREPCFILE_s *file, NUGCUTPCSCENE_s *scene)
             return false;
         }
     }
-    return load_palettes(file, scene);
+    return true;
 }
 
 uint32_t NuGCutPCCharacterCount(const NUGCUTPCSCENE_s *scene)
@@ -254,58 +197,8 @@ static const NUANIMPCTRANSFORM_s *character_track(const void *owner, uint32_t jo
     return joint < tracks->count ? tracks->joints[joint].track : NULL;
 }
 
-static const PaletteSample *palette_sample(const CharacterRecord *character, float time)
-{
-    uint32_t first = 0, end = character->sample_count;
-    while (first < end) {
-        uint32_t mid = first + (end - first) / 2;
-        const PaletteSample *sample = &character->samples[mid];
-        if (time == sample->time) return sample;
-        if (time > sample->time) first = mid + 1;
-        else end = mid;
-    }
-    return NULL;
-}
-
-static uint64_t rig_byte(uint64_t hash, unsigned char byte)
-{
-    return (hash ^ byte) * UINT64_C(1099511628211);
-}
-
-static uint64_t rig_word(uint64_t hash, uint32_t word)
-{
-    for (unsigned i = 0; i < 32; i += 8) hash = rig_byte(hash, (unsigned char)(word >> i));
-    return hash;
-}
-
-static uint64_t rig_floats(uint64_t hash, const float *values, unsigned count)
-{
-    for (unsigned i = 0; i < count; i++) {
-        uint32_t bits = 0;
-        if (values[i] != 0) memcpy(&bits, &values[i], sizeof(bits));
-        hash = rig_word(hash, bits);
-    }
-    return hash;
-}
-
-uint64_t NuGCutPCRigSignature(const NUGCUTPCBONE_s *bones, const char *const *names, uint32_t count)
-{
-    uint64_t hash = rig_word(UINT64_C(14695981039346656037), count);
-    for (uint32_t i = 0; i < count; i++) {
-        const unsigned char *name = (const unsigned char *)(names[i] ? names[i] : "");
-        do { hash = rig_byte(hash, *name); } while (*name++);
-        hash = rig_word(hash, bones[i].parent);
-        hash = rig_floats(hash, bones[i].bind_local.m, 16);
-        for (unsigned row = 0; row < 3; row++)
-            hash = rig_floats(hash, bones[i].orientation.m + 4 * row, 3);
-        hash = rig_byte(hash, bones[i].has_pivot);
-        if (bones[i].has_pivot) hash = rig_floats(hash, bones[i].pivot, 3);
-    }
-    return hash ? hash : 1;
-}
-
 bool NuGCutPCCharacterPalette(const NUGCUTPCSCENE_s *scene, uint32_t character, float time,
-                              const NUGCUTPCBONE_s *bones, uint32_t count, uint64_t rig, NUGCUTPCMTX_s *palette,
+                              const NUGCUTPCBONE_s *bones, uint32_t count, NUGCUTPCMTX_s *palette,
                               float (*scale_scratch)[3])
 {
     if (character >= scene->character_count) {
@@ -314,13 +207,6 @@ bool NuGCutPCCharacterPalette(const NUGCUTPCSCENE_s *scene, uint32_t character, 
     const CharacterRecord *c = &scene->characters[character];
     if (c->joint_count > count) {
         return false;
-    }
-    if (rig && count == c->joint_count && palette) {
-        const PaletteSample *sample = palette_sample(c, time);
-        if (sample && rig == ((uint64_t)sample->rig_hi << 32 | sample->rig_lo)) {
-            memcpy(palette, scene->palette_matrices + sample->first_matrix, count * sizeof(*palette));
-            return true;
-        }
     }
     const CharacterTracks tracks = { &scene->joints[c->first_joint], c->joint_count };
     return NuAnimPCPosePalette(character_track, &tracks, time, bones, count, palette, scale_scratch);

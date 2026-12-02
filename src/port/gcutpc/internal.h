@@ -11,21 +11,12 @@
 #include "port/nucorepc/nucorepc.h"
 
 /* The definition. */
-typedef struct NUGCUTPCCAMERASAMPLE_s {
-    uint32_t camera; /* index in the camera table */
-    float time;
-    uint8_t blend_next;
-    NUGCUTPCMTX_s matrix;
-} NUGCUTPCCAMERASAMPLE_s;
-
 typedef struct NUGCUTPCCAMERA_s {
     uint32_t id;
     const char *name;
     uint8_t flags;
     NUGCUTPCMTX_s matrix;
     const NUANIMPCTRANSFORM_s *transform; /* NULL: the matrix */
-    const NUGCUTPCCAMERASAMPLE_s *samples;
-    uint32_t sample_count;
     float fov, near_clip, far_clip, focus; /* 0: the game's */
 } NUGCUTPCCAMERA_s;
 
@@ -36,14 +27,6 @@ typedef struct NUGCUTPCCAMSYS_s {
     const NUANIMPCCURVE_s *switches; /* a step curve of camera indices, NULL: the initial one throughout */
 } NUGCUTPCCAMSYS_s;
 
-/* A fidelity sample of an object: its whole matrix at a time (the fields are the file's, by name). */
-typedef struct NUGCUTPCRIGIDSAMPLE_s {
-    uint32_t rigid; /* index in the rigid table */
-    float time;
-    uint8_t blend_next;
-    NUGCUTPCMTX_s matrix;
-} NUGCUTPCRIGIDSAMPLE_s;
-
 typedef struct NUGCUTPCRIGID_s {
     const char *name;
     const char *scene; /* NULL: the main scene */
@@ -51,8 +34,6 @@ typedef struct NUGCUTPCRIGID_s {
     NUGCUTPCMTX_s matrix;
     const NUANIMPCTRANSFORM_s *transform; /* NULL: the matrix */
     const NUANIMPCCURVE_s *visibility;    /* a step curve, NULL: the flag */
-    const struct NUGCUTPCRIGIDSAMPLE_s *samples;
-    uint32_t sample_count;
 } NUGCUTPCRIGID_s;
 
 typedef struct NUGCUTPCRIGIDSYS_s {
@@ -68,7 +49,6 @@ struct NUGCUTPCSCENE_s {
     NUGCUTPCCAMSYS_s cameras;
     NUGCUTPCRIGIDSYS_s rigids;
     struct CharacterRecord *characters;
-    const NUGCUTPCMTX_s *palette_matrices;
     struct JointRecord *joints;
     struct FaceLayer *extra_faces;
     struct LocatorRecord *locators;

@@ -46,11 +46,15 @@ static const NwMaterialField nw_vortex_fields[] = {
     {"rocks", 9, 1}, {"fire", 10, 1}, {"clouds", 11, 1}, {"splash", 12, 1}, {"strike", 13, 1},
 };
 
+/* fade: the object dissolves (dithered) down its local y, kept whole above kept and gone below gone. */
+static const NwMaterialField nw_fade_fields[] = {{"kept", 4, 1}, {"gone", 5, 1}};
+
 #define NW_SHADER(name, id, fields) {name, id, fields, sizeof(fields) / sizeof(fields[0])}
 static const NwMaterialShader nw_material_shaders[] = {
     NW_SHADER("gloss", 3, nw_gloss_fields),
     NW_SHADER("metal", 2, nw_metal_fields),
     NW_SHADER("vortex", 1, nw_vortex_fields),
+    NW_SHADER("fade", 5, nw_fade_fields),
 };
 #undef NW_SHADER
 

@@ -20,6 +20,7 @@
 #include "numath/nutrig.h"
 #include "numath/nuvec.h"
 #include "nups2/nups2types.h"
+#include "port/gscnpc_bridge.h"
 #include "port/wide.h"
 
 int NuPs2ScreenSwap(int vsync);
@@ -636,6 +637,9 @@ static int nw_rndr_scene_object(struct nugobj_s *gobj, struct numtx_s *wm, bool 
     struct numtx_s mtx;
     struct numtx_s offset;
     int clip = -1;
+    if (nw_gsp_draw_object(gobj, wm, &clip)) {
+        return clip; /* a PC scene's object: the PC renderer's meshes (gfx/scenepc.h) */
+    }
     int n = gobj->ngobjs;
     int instanced = n > 1;
     NwInterpScope scope = nw_interp_begin(wm, gobj, wm, nw_rndr_radius(&gobj->min, &gobj->max));
@@ -709,6 +713,9 @@ int NuRndrGobj(struct nugobj_s *gobj, struct numtx_s *wm)
     struct numtx_s mtx;
     struct numtx_s offset;
     int clip = -1;
+    if (nw_gsp_draw_object(gobj, wm, &clip)) {
+        return clip;
+    }
     int instanced = gobj->next_gobj != 0;
     NwInterpScope scope = nw_interp_begin(wm, gobj, wm, nw_rndr_radius(&gobj->min, &gobj->max));
     for (uint32_t link = 0; gobj; gobj = gobj->next_gobj, link++) {
@@ -1132,6 +1139,10 @@ void NuRndrTrail(int trailpt, struct nurndrtrail_s *trail, int trailcount)
 _Static_assert(sizeof(NwPtl) == sizeof(struct debpart_s), "debpart_s");
 _Static_assert(sizeof(((NwPtlList *)0)->tri) == sizeof(((struct debdma_s *)0)->tri), "debdma_s.tri");
 
+/* src/port/ptlpcbridge.c: the look of an effect read from a PTL 16 file, for the PC path (gfx/pcptl.h); NULL: the
+   legacy path draws the group. */
+const NwPcPtl *nw_ptlpc_look(const struct debdma_s *list);
+
 /* Sets are linked by NEXT tags (LinkDmaParticalSets' offset), RET on the last; mode's screen clamp is moot here. */
 const void *nw_rndr_particle_own[4];
 const float *nw_rndr_particle_own_xform[4];
@@ -1176,7 +1187,9 @@ void NuRndrParticleGroup(struct debchunk_s *chunk, struct debdma_s *list, struct
     NuRndrSetLocalMtx(mtx, 1);
     NuRndrStreamAddMtl(rndrstream_ptl, mtl);
     NwInterpScope scope = nw_interp_begin(chunk, list, mtx, 0.0f);
-    nw_rndr_particles(rndrstream_ptl, n * 32, &l, &ptls)->ptl_own = own;
+    NwCmd *cmd = nw_rndr_particles(rndrstream_ptl, n * 32, &l, &ptls);
+    cmd->ptl_own = own;
+    ((NwRecord *)cmd)->pcptl = nw_ptlpc_look(list);
     nw_interp_end(scope);
     memset(l, 0, sizeof(*l));
     l->head[1] = list->grav;
@@ -1187,6 +1200,26 @@ void NuRndrParticleGroup(struct debchunk_s *chunk, struct debdma_s *list, struct
     for (uint32_t i = 0; i < n; i++) {
         memcpy(&ptls[i * 32], sets[i]->parts, sizeof(sets[i]->parts));
     }
+}
+
+/* A mode pc emitter's particles (src/port/ptlpcbridge.c): the record NuRndrParticleGroup makes, with every particle
+   at once instead of sets of 32, drawn by the PC path with look. src and obj key its interpolation. */
+void nw_rndr_pc_particles(const void *src, const void *obj, const NwPtl *parts, uint32_t n, struct numtl_s *mtl,
+                          struct numtx_s *mtx, float grav, float time, const int32_t uv[8], const NwPcPtl *look)
+{
+    NwPtlList *l;
+    NwPtl *ptls;
+    NuRndrSetLocalMtx(mtx, 1);
+    NuRndrStreamAddMtl(rndrstream_ptl, mtl);
+    NwInterpScope scope = nw_interp_begin(src, obj, mtx, 0.0f);
+    NwCmd *cmd = nw_rndr_particles(rndrstream_ptl, n, &l, &ptls);
+    ((NwRecord *)cmd)->pcptl = look;
+    nw_interp_end(scope);
+    memset(l, 0, sizeof(*l));
+    l->head[1] = grav;
+    l->head[3] = time;
+    memcpy(l->uv, uv, sizeof(l->uv));
+    memcpy(ptls, parts, n * sizeof(*ptls));
 }
 
 /* Retail's packet: RET tag, S-32 unpack to VU 0x63, count at u32 [5]; NuHGobjEvalDwa* write weights from [6] on. */

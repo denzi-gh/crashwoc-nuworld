@@ -1,5 +1,4 @@
 /* opening.txt's settings. See docs/opening-txt.md for units and authored defaults. */
-VECTOR(island_fade, 2)
 SCALAR(xf_frames)
 VECTOR(earth_c, 3)
 SCALAR(earth_r)

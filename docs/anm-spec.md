@@ -4,9 +4,9 @@
 describes what activates an existing scene animation, its attached
 particles and sounds, and the bounce settings for a matching platform.
 The animated target is a named scene instance, called a *special*. Its
-motion curves live in the scene, currently GSC. Use [OBT/OBP](obj-spec.md)
-when an object needs an independently authored path or explicit persistent
-scene and collision bindings.
+motion curves live in the scene (GSC, or its PC form GSP). Use
+[OBT/OBP](obj-spec.md) when an object needs an independently authored path
+or binds to scene nodes and collision by name.
 
 ## 1. Create a file
 

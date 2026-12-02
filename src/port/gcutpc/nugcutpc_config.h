@@ -1,4 +1,4 @@
-/* NuGCutPC: the .TXT beside a .CSP and MOVIES.TXT (docs/csp-spec.md, paragraph 5), read into plain data.
+/* NuGCutPC: the .TXT beside a .CSP and MOVIES.TXT (docs/formats/csp.md, "The text"), read into plain data.
 
    A configuration says how a cutscene is put together: its scenes and models, its sound, its timing, its look and
    what comes after it. It is data: whoever uses it reads the fields, nothing interprets the text again. A value the
@@ -44,14 +44,11 @@ typedef struct NUGCUTPCMODEL_s {
 
 typedef struct NUGCUTPCSFX_s {
     int32_t id;
-    float frame;  /* NAN: with the cutscene's start */
-    float pos[3]; /* NAN: not placed */
     bool per_language;
 } NUGCUTPCSFX_s;
 
 typedef struct NUGCUTPCSETTINGS_s {
-    float frame, farclip, nearclip, fognear, fogfar; /* NAN: not given */
-    int16_t fog[4], top_back[3], bottom_back[3];     /* 0-255, NUGCUTPC_NOT_GIVEN: not given */
+    float frame, farclip, nearclip; /* NAN: not given */
 } NUGCUTPCSETTINGS_s;
 
 typedef struct NUGCUTPCLIGHT_s {
@@ -72,7 +69,7 @@ typedef enum NuGCutPCTextColour {
 typedef struct NUGCUTPCSUBTITLE_s {
     int32_t text_id; /* NUGCUTPC_NOT_GIVEN with a text */
     const char *text;
-    float start_time, end_time, scale, fade_time; /* NAN: not given */
+    float start_time, end_time, scale; /* NAN: not given */
     float pos[2];                                 /* NAN: not given */
     int32_t colour, speaker;                      /* an NuGCutPCTextColour: the words, and speaker_colour, the
                                                      "Name:" before them; NUGCUTPC_NOT_GIVEN: not given */
@@ -89,6 +86,13 @@ typedef struct NUGCUTPCWIDEHOLD_s {
 /* Widescreen: an object parked out of a 4:3 picture until it flies off at frame at is already flying from frame from
    (its way at at, back along its speed there), so wider pictures see it come in past their edge; the locators listed
    (its exhaust) go with it, and before from stay where it is. */
+/* widen: an object (a name, or a prefix ending in '*') made wider with the picture: its axes times factor and the
+   picture's width over 640 (the cards' fade planes, which the 4:3 picture's edges hid). */
+typedef struct NUGCUTPCWIDEN_s {
+    const char *rigid;
+    float factor;
+} NUGCUTPCWIDEN_s;
+
 typedef struct NUGCUTPCWIDELEAD_s {
     const char *rigid;
     float from, at;
@@ -127,17 +131,12 @@ typedef struct NUGCUTPCCONFIG_s {
     bool holdaudio;
     /* Look */
     float farclip, nearclip;               /* NAN: the game's */
-    int16_t top_back[3], bottom_back[3];   /* NUGCUTPC_NOT_GIVEN: the game's */
     const NUGCUTPCSETTINGS_s *settings;
     uint32_t settings_count;
     float ambient[3];                      /* NAN: the game's lights */
     const NUGCUTPCLIGHT_s *lights;
     uint32_t light_count;
-    bool super_widescreen;
     /* Effects */
-    const char *ptl;
-    const char **ptl_merge;
-    uint32_t ptl_merge_count;
     const char **ats;
     uint32_t ats_count;
     const NUGCUTPCTEXANIM_s *tex_anim;
@@ -158,6 +157,10 @@ typedef struct NUGCUTPCCONFIG_s {
     uint32_t wide_lead_count;
     NuGCutPCStorm storm;
     bool silhouette; /* the heroes stand in the door as a picture until they come into sight (port/silhouette.c) */
+    const NUGCUTPCWIDEN_s *widens;
+    uint32_t widen_count;
+    const char **root_scales; /* characters whose root animation keeps the scale of their file matrix */
+    uint32_t root_scale_count;
 
     struct NUCOREPCARENA_s *arena; /* where all of the above lives */
 } NUGCUTPCCONFIG_s;

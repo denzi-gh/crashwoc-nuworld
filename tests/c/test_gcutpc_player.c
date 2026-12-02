@@ -1,4 +1,4 @@
-/* The PC movie player (src/port/gcutpc/movie.c, player.c, docs/cutscene-pc-player.md) on synthetic movies: CSPs
+/* The PC movie player (src/port/gcutpc/movie.c, player.c, docs/formats/csp.md) on synthetic movies: CSPs
    with only their length, TXTs written here, files from memory. What is checked is the clock the game's cuts keep
    (instNuGCutSceneUpdate, UpdateCutMovie) and what the host is told. */
 #include <math.h>
@@ -166,7 +166,7 @@ static void test_chain(void)
 {
     static const File files[] = {
         { "a.csp", 10, NULL },
-        { "a.txt", 0, "sfx 7\nsfx 8 frame 5\nmusic 3\nevent flash 4\nnext_cut_scene b\non_end next\n" },
+        { "a.txt", 0, "sfx 7\nmusic 3\nevent flash 4\nnext_cut_scene b\non_end next\n" },
         { "b.csp", 5, NULL },
         { "b.txt", 0, "fpsec 60\nevent here 1\nnext_cut_scene c\non_end title_menu\n" },
         { "c.csp", 3, NULL },
@@ -196,8 +196,8 @@ static void test_chain(void)
     CHECK(near(instNuGCutPCMovieTime(inst), 1));
     instNuGCutPCMovieUpdate(inst, 2); /* 3 */
     CHECK(near(instNuGCutPCMovieTime(inst), 3) && log.text[0] == '\0');
-    instNuGCutPCMovieUpdate(inst, 2); /* 5: the event at 4 and the sound at 5 */
-    CHECK(!strcmp(log.text, "sfx 0/8;event 0/flash;"));
+    instNuGCutPCMovieUpdate(inst, 2); /* 5: the event at 4 */
+    CHECK(!strcmp(log.text, "event 0/flash;"));
     log.text[0] = '\0';
     instNuGCutPCMovieUpdate(inst, 2);    /* 7 */
     instNuGCutPCMovieUpdate(inst, 2);    /* 9 */
@@ -395,7 +395,7 @@ static void test_seek(void)
 {
     static const File files[] = {
         { "s.csp", 20, NULL },
-        { "s.txt", 0, "event a 3\nevent b 8\nsfx 5 frame 6\n" },
+        { "s.txt", 0, "event a 3\nevent b 8\n" },
     };
     Disc disc = { files, 2, 0 };
     NUGCUTPCMOVIEDEF_s *movie = open_movie(&disc, "movie 0 s\n", 0, NULL);

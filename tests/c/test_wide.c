@@ -144,7 +144,9 @@ int main(void)
     struct instNUGCUTSCENE_s chamber = { .def = &chamber_def }, other = { .def = &other_def };
     nw_cut_rules_read("levels\\b\\intro\\inchambr.cut", &chamber_def);
     nw_cut_rules_read("levels\\b\\intro2\\corridor.cut", &other_def);
-    CHECK(nw_cut_rules(&chamber_def) && nw_cut_rules(&chamber_def)->hold_count == 3 && !nw_cut_rules(&other_def));
+    CHECK(nw_cut_rules(&chamber_def) && nw_cut_rules(&chamber_def)->hold_count == 3);
+    /* CORRIDOR.TXT holds no rule, but the shot keeps its whole TXT (nw_cut_config) */
+    CHECK(nw_cut_rules(&other_def) && nw_cut_rules(&other_def)->hold_count == 0 && nw_cut_config(&other_def));
     char tiny_name[] = "CS_Tiny_group", dingo_name[] = "CS_Dingo_group", cortex_name[] = "CS_Cortex_group";
     struct NUGCUTCHAR_s tiny = { .name = tiny_name }, dingo = { .name = dingo_name }, cortex = { .name = cortex_name };
     nw_wide_set(4.0f / 3.0f, 16.0f / 9.0f);

@@ -1,4 +1,4 @@
-/* The container of the PC formats (docs/csp-spec.md, paragraph 2): the header with the format's signature, the table
+/* The container of the PC formats (docs/formats/csp.md, "The container"): the header with the format's signature, the table
    of sections, and the two sections every file has besides META: SCHM, the record types it was written with, and
    STRS, its strings. Every size and offset is
    checked against the file before it is used. */

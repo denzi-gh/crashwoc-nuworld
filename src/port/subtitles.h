@@ -55,7 +55,7 @@ typedef struct NwSubtitleShown {
     float since, left;
 } NwSubtitleShown;
 /* The line the main cutscene shot's TXT shows now; false for none. */
-bool nw_csp_subtitle(int language, NwSubtitleShown *out);
+bool nw_cutpc_subtitle(int language, NwSubtitleShown *out);
 
 /* How a line is drawn (docs/sub-format.md): each field is the block's, else the default style's
    (subtitles/style.txt), else the game's own look. */

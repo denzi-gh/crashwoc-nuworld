@@ -5,7 +5,7 @@
 #include <SDL3/SDL.h>
 #include "port/cutplay.h"
 #include "port/opening/internal.h"
-#include "port/opening/logos.h"
+#include "port/cutpc/cutpc.h"
 #include "port/signals.h"
 #include "port/subtitles.h"
 #include "port/gcutpc/nugcutpc_config.h"
@@ -76,7 +76,7 @@ static int compare_logos_poses(void)
         struct NUHGOBJ_s *model = c->character;
         for (size_t f = 0; f < SDL_arraysize(frames); f++) {
             struct numtx_s legacy[256], native[256];
-            CHECK(nw_logos_palette(c, frames[f], native));
+            CHECK(nw_cutpc_palette(c, frames[f], native));
             NuHGobjEvalAnim2__retail(model, reference->chardef->chars[i].joint_anim, frames[f], 0, NULL, legacy);
             for (int j = 0; j < model->num_joints; j++) {
                 float a[16], b[16];
@@ -94,6 +94,17 @@ static int compare_logos_poses(void)
     return 0;
 }
 
+/* The intro on the PC player's clock as the game moves it each frame (SetCutMovieRate, then the shot's update), until
+   shot `to` is the one drawn; false if it is not after `frames` frames. */
+static bool play_to_shot(int to, int frames)
+{
+    for (int i = 0; i < frames && cutworldix < to; i++) {
+        SetCutMovieRate();
+        instNuGCutSceneUpdate(CutInst[cutworldix], 0);
+    }
+    return cutworldix == to;
+}
+
 /* Exercise the same title load and the same between-updates handoff as New Game. */
 static int resident_intro(void)
 {
@@ -107,7 +118,7 @@ static int resident_intro(void)
     cutmovie = 0;
     CHECK(LoadCutMovie(0) && nw_intro_ready());
     if (NuFileSize("levels\\b\\logos\\logosr.csp") > 0) {
-        CHECK(nw_logos_owns(CutScene[0]));
+        CHECK(nw_cutpc_owns(CutScene[0]));
         if (NuFileSize("levels\\b\\logos\\logosr.cut") > 0) CHECK(compare_logos_poses() == 0);
     }
     struct nugscn_s *station = nw_op.station_scene;
@@ -116,7 +127,7 @@ static int resident_intro(void)
     if (getenv("NUWORLD_TEST_NATIVE_TITLE_SHOTS")) {
         CHECK(NuFileSize("levels\\b\\logos\\logos2r.cut") <= 0);
         CHECK(NuFileSize("levels\\b\\intro2\\stationt.cut") <= 0);
-        CHECK(nw_logos_owns(CutScene[1]) && nw_logos_owns(CutScene[nw_op.station]));
+        CHECK(nw_cutpc_owns(CutScene[1]) && nw_cutpc_owns(CutScene[nw_op.station]));
         CHECK(CutInst[0]->chain == CutInst[1]);
         CHECK(CutInst[1]->flags & NUGCUTSCENE_LOOP);
         CHECK(CutInst[nw_op.station]->flags & NUGCUTSCENE_LOOP);
@@ -145,7 +156,7 @@ static int resident_intro(void)
     SOUND_SPUKeyStatus[4] = 1;
     SetCutMovieRate();
     if (getenv("NUWORLD_TEST_NATIVE_TITLE_SHOTS"))
-        CHECK(!nw_logos_owns(title_definition) && !nw_logos_owns(station_definition));
+        CHECK(!nw_cutpc_owns(title_definition) && !nw_cutpc_owns(station_definition));
     CHECK(cutmovie == 1 && next_cut_movie == -1 && nw_intro.on && !nw_intro_ready());
     CHECK(world_scene[0] == station && superbuffer_ptr.charptr == heap_before);
     CHECK(CutAudio[0] == 173 && !CutInst[0]->chain); /* the PC player chains the intro's shots */
@@ -200,16 +211,16 @@ static int resident_intro(void)
         pNuCam = &lens_camera;
         lens_camera.fov = 0.75f, lens_camera.nearclip = 0.15f, lens_camera.farclip = 1000;
         CutInst[3]->time = 10;
-        nw_csp_lens_apply(CutInst[3]);
+        nw_cutpc_lens_apply(CutInst[3]);
         CHECK(lens_camera.fov == 0.9f && lens_camera.nearclip == 0.25f && lens_camera.farclip == 321);
         CutInst[3]->time = 20;
-        nw_csp_lens_apply(CutInst[3]);
+        nw_cutpc_lens_apply(CutInst[3]);
         CHECK(lens_camera.fov == 0.9f && lens_camera.nearclip == 0.25f && lens_camera.farclip == 654);
-        nw_csp_lens_apply(CutInst[4]);
+        nw_cutpc_lens_apply(CutInst[4]);
         CHECK(lens_camera.fov == 0.75f && lens_camera.nearclip == 0.15f && lens_camera.farclip == 1000);
-        nw_csp_lens_apply(CutInst[3]);
+        nw_cutpc_lens_apply(CutInst[3]);
         lens_camera.farclip = 0.2f; /* no room for the planes: the game's stay */
-        nw_csp_lens_restore();
+        nw_cutpc_lens_restore();
         CHECK(lens_camera.fov == 0.75f && lens_camera.farclip == 1000);
         pNuCam = game_camera;
         /* The fixture's subtitle blocks: words from frame 12 to 18, then text 5 of the language from frame 30. */
@@ -218,25 +229,25 @@ static int resident_intro(void)
         CHECK(nw_subtitles_read(NW_SUBTITLE_IT, lines, sizeof(lines) - 1, NULL, 0));
         cutworldix = 3;
         CutInst[3]->time = 11;
-        CHECK(!nw_csp_subtitle(NW_SUBTITLE_IT, &shown));
+        CHECK(!nw_cutpc_subtitle(NW_SUBTITLE_IT, &shown));
         CutInst[3]->time = 15;
-        CHECK(nw_csp_subtitle(NW_SUBTITLE_EN, &shown) && !strcmp(shown.text, "Coco: Written here"));
+        CHECK(nw_cutpc_subtitle(NW_SUBTITLE_EN, &shown) && !strcmp(shown.text, "Coco: Written here"));
         CHECK(shown.block && shown.block->scale == 1.25f && shown.since == 0.1f && shown.left == 0.1f); /* 30 a second */
         CutInst[3]->time = 18;
-        CHECK(!nw_csp_subtitle(NW_SUBTITLE_IT, &shown));
+        CHECK(!nw_cutpc_subtitle(NW_SUBTITLE_IT, &shown));
         CutInst[3]->time = 45;
-        CHECK(nw_csp_subtitle(NW_SUBTITLE_IT, &shown) && !strcmp(shown.text, "Crash: Per numero"));
+        CHECK(nw_cutpc_subtitle(NW_SUBTITLE_IT, &shown) && !strcmp(shown.text, "Crash: Per numero"));
         CHECK(shown.since == 0.5f && shown.left == INFINITY);
-        CHECK(!nw_csp_subtitle(NW_SUBTITLE_FR, &shown)); /* a language without that number shows nothing */
+        CHECK(!nw_cutpc_subtitle(NW_SUBTITLE_FR, &shown)); /* a language without that number shows nothing */
         cutworldix = 4;
-        CHECK(!nw_csp_subtitle(NW_SUBTITLE_IT, &shown));
+        CHECK(!nw_cutpc_subtitle(NW_SUBTITLE_IT, &shown));
         cutworldix = 4;
         CutInst[3]->time = 20;
         CHECK(nw_subtitles_read(NW_SUBTITLE_IT, "", 0, NULL, 0));
         cutworldix = 3;
         nw_texanim_scene_cut(CutInst[3]);
         CHECK(*value == 40);
-        nw_csp_signals_restore();
+        nw_cutpc_signals_restore();
         CHECK(*value == 7);
         cutworldix = 0;
         puts("CSP signals, TXT events, lens and subtitles: timeline, secondary callback, loop, shot switch and reset passed");
@@ -244,36 +255,37 @@ static int resident_intro(void)
     if (getenv("NUWORLD_TEST_NATIVE_INTRO_SHOT")) {
         const int shot = 3; /* slot between INCHAMBR and SUNNY */
         CHECK(NuFileSize("levels\\b\\intro2\\surf.cut") <= 0);
-        CHECK(nw_logos_owns(CutScene[shot]));
-        CHECK(CutInst[shot - 1]->chain == CutInst[shot] && CutInst[shot]->chain == CutInst[shot + 1]);
+        CHECK(nw_cutpc_owns(CutScene[shot]));
+        CHECK(!CutInst[shot - 1]->chain && !CutInst[shot]->chain); /* the PC player chains the shots */
         struct numtx_s camera_a, camera_b, joints_a[256], joints_b[256];
         CHECK(nw_cutplay_camera_sample(CutInst[shot], -1, 1, &camera_a));
         CHECK(nw_cutplay_camera_sample(CutInst[shot], -1, 30, &camera_b));
         CHECK(camera_a._30 != camera_b._30);
         struct NUGCUTCHAR_s *actor = CutScene[shot]->chardef->chars;
         NUGCUTPCCHARPOSE_s pose;
-        CHECK(nw_logos_body(actor, 30, &pose) && pose.face_layer_count == 2);
+        CHECK(nw_cutpc_body(actor, 30, &pose) && pose.face_layer_count == 2);
         NUGCUTPCLOCATORPOSE_s locator;
         CHECK(actor->nlocators == 1 && actor->first_locator == 1);
-        CHECK(nw_logos_locator(CutScene[shot], actor->first_locator, 30, &locator));
+        CHECK(nw_cutpc_locator(CutScene[shot], actor->first_locator, 30, &locator));
         CHECK(locator.parent_kind == NUGCUTPC_PARENT_CHARACTER && locator.joint == 0);
-        CHECK(nw_logos_palette(actor, 1, joints_a) && nw_logos_palette(actor, 30, joints_b));
+        CHECK(nw_cutpc_palette(actor, 1, joints_a) && nw_cutpc_palette(actor, 30, joints_b));
         CHECK(memcmp(joints_a, joints_b, ((struct NUHGOBJ_s *)actor->character)->num_joints * sizeof(*joints_a)) != 0);
-        cutworldix = shot;
-        CutAudio[shot + 1] = -1;
-        instNuGCutSceneStart(CutInst[shot]);
-        instNuGCutSceneUpdate(CutInst[shot], 0);
-        CutInst[shot]->time = CutScene[shot]->duration;
-        instNuGCutSceneUpdate(CutInst[shot], 0);
-        CHECK(cutworldix == shot + 1);
+        /* Into the shot and out of it on the player's clock. Going in, the streams are stopped (the wait for SURF's
+           voice ends at once); in it, its voice plays (the player holds the shot until it does). */
+        SOUND_SPUKeyStatus[4] = 0;
+        CHECK(play_to_shot(shot, 40000));
+        SOUND_SPUKeyStatus[4] = 1;
+        CHECK(play_to_shot(shot + 1, 40000));
         puts("native intro shot: camera, palette, both face layers and transition passed");
     }
     if (getenv("NUWORLD_TEST_ALL_CSP_SHOTS")) {
         extern s32 cut_on;
         cut_on = 1;
+        SOUND_SPUKeyStatus[4] = 0;
+        CHECK(play_to_shot(4, 80000)); /* without the single-shot test, from the station on */
+        SOUND_SPUKeyStatus[4] = 1;
         for (int i = 4; i <= 10; i++) {
-            CHECK(cutworldix == i && nw_logos_owns(CutScene[i]));
-            if (i < 10) CutAudio[i + 1] = -1;
+            CHECK(cutworldix == i && nw_cutpc_owns(CutScene[i]));
             if (i == 10) {
                 struct instNUGCUTSCENE_s *last = CutInst[i];
                 struct NUGCUTLOCATORSYS_s *locators = last->def->locatordef;
@@ -285,8 +297,11 @@ static int resident_intro(void)
                 instNuGCutLocatorUpdate(last, locators, last->locatorsys->locators, locators->locators, 31, NULL);
                 CHECK(!fade_rate);
             }
-            CutInst[i]->time = CutScene[i]->duration;
-            instNuGCutSceneUpdate(CutInst[i], 0);
+            if (i < 10) CHECK(play_to_shot(i + 1, 40000));
+        }
+        for (int i = 0; i < 40000 && cut_on; i++) { /* the last shot to its end: the movie ends */
+            SetCutMovieRate();
+            instNuGCutSceneUpdate(CutInst[cutworldix], 0);
         }
         CHECK(!cut_on);
         puts("native intro chain: all remaining CSP shots completed and the movie ended");

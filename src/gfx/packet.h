@@ -7,6 +7,8 @@
 
 #include "gfx/gem.h"
 #include "gfx/mtl.h"
+#include "gfx/pclit.h"
+#include "gfx/pcptl.h"
 #include "gfx/tex.h"
 #include "gfx/vif.h"
 #include "gfx/vu.h"
@@ -45,6 +47,7 @@ typedef struct NwGpuMesh {
 typedef struct NwGpuTex {
     NwTex tex;
     NwVuTexture gl;
+    unsigned int pc; /* the PC path's RGBA8 copy with its mips (gfx/pclit.c), made on first use; 0 none */
 } NwGpuTex;
 
 typedef struct NwGpuSprites {
@@ -81,7 +84,10 @@ typedef enum NwCmdOp {
     NW_CMD_VOLUMES, /* the back buffer's Z, squeezed, and the stencil 0x7F */
     NW_CMD_WAVES,   /* a water material's wave table, which the draws after it read */
     NW_CMD_CLOUDS,  /* NwPacket.clouds drawn round their sphere, depth-tested with this command's view */
+    NW_CMD_SCENEPC, /* a PC scene's mesh (gfx/scenepc.h): first the mesh, count its material row or none */
 } NwCmdOp;
+
+struct NwGpuScenePC;
 
 /* nuwater's animateWater table at VU 0x1B2: per wave the camera-space texcoord offset (x, y), 1, the local y lift. */
 typedef struct NwWaves {
@@ -167,6 +173,7 @@ typedef struct NwCmd {
     uint32_t view;
     uint32_t mtl;                   /* into NwPacket.mtls, from material when the packet is published */
     uint32_t light;
+    uint32_t pclight;               /* into NwPacket.pclights; NW_PCLIGHT_NONE: legacy lighting only */
     const void *mpg;                /* the microcode package (an NwVuProg) */
     const struct numtl_s *material; /* game thread only */
     const NwGpuTex *texture;        /* Explicit per-draw override, captured before the flush. */
@@ -180,10 +187,12 @@ typedef struct NwCmd {
                 const NwGpuMesh *mesh;
                 const NwGpuSprites *sprites;
                 const NwGpuSkin *skin;
+                const struct NwGpuScenePC *scenepc;
             };
             float local[16];
             uint32_t first, count; /* into NwPacket.idx, joints, verts or ptls by op; WAVES: first into waves */
             uint32_t weights, nweights; /* SKIN: the blend-shape weights in NwPacket.weights */
+            uint32_t scenetex;          /* SCENEPC: 1 + the scene's texture a texture animation shows, 0 its own */
             uint8_t mode;               /* VERTS: an NwVertsMode */
             uint16_t alpha;             /* VERTS: 0x100 | an ALPHA_1 written over the material's; 0 none */
             const NwGpuTex *clut;       /* VERTS: a CLUT over the material texture's, NULL none */
@@ -196,6 +205,8 @@ typedef struct NwCmd {
                                            light; left out without the silhouettes option (src/port/silhouette.c) */
             bool grass;                 /* scene draw eligible for ordered instancing of PC vegetation */
             uint32_t ptllist;           /* PARTICLES: the effect list in NwPacket.ptllists */
+            uint32_t pcptl;             /* PARTICLES: the effect's look in NwPacket.pcptls (gfx/pcptl.h);
+                                           NW_PCPTL_NONE: the legacy path draws it */
             bool ptl_own;               /* PARTICLES: a group port/opening draws in a frame of its own
                                            (nw_rndr_particle_own_xform): its sprites as large as its matrix scales */
             uint32_t body;              /* 1 + index into NwPacket.bodies, 0 none */
@@ -284,6 +295,13 @@ typedef struct NwPacket {
     uint32_t nmtls, mtlcap;
     NwLights *lights;
     uint32_t nlights, lightcap;
+    NwPcLights *pclights; /* the PC path's (gfx/pclit.h) */
+    NwPcShadow pcshadow;  /* the sun's shadows this frame (gfx/pcshadow.c); off unless the game sets them */
+    NwPcWorld pcworld;    /* the level's lights in the world (gfx/pcworld.c); off unless the game sets them */
+    struct { uint32_t serial, flags; } pcvolume; /* the scene's irradiance volume (gfx/pcvolume.h), serial 0 none */
+    uint32_t npclights, pclightcap;
+    NwPcPtl *pcptls; /* the particle effects' looks of the PC path (gfx/pcptl.h) */
+    uint32_t npcptls, pcptlcap;
     uint32_t *idx;
     uint32_t nidx, idxcap;
     float (*joints)[16]; /* the SKIN palettes, INV_WT times the joint matrices (row-major, row vectors) */
@@ -312,6 +330,8 @@ NwCmd *nw_packet_cmd(NwPacket *p);
 NwView *nw_packet_view(NwPacket *p, uint32_t *index);
 NwMtlSnap *nw_packet_mtl(NwPacket *p, uint32_t *index);
 NwLights *nw_packet_light(NwPacket *p, uint32_t *index);
+NwPcLights *nw_packet_pclight(NwPacket *p, uint32_t *index);
+NwPcPtl *nw_packet_pcptl(NwPacket *p, uint32_t *index);
 uint32_t *nw_packet_idx(NwPacket *p, uint32_t n, uint32_t *first);
 float (*nw_packet_joints(NwPacket *p, uint32_t n, uint32_t *first))[16];
 float *nw_packet_weights(NwPacket *p, uint32_t n, uint32_t *first);
@@ -343,10 +363,12 @@ typedef enum NwGpuOp {
     NW_GPU_UPLOAD_TEX,
     NW_GPU_UPLOAD_SPRITES,
     NW_GPU_UPLOAD_SKIN,
+    NW_GPU_UPLOAD_SCENEPC, /* a PC scene's buffers and textures (gfx/scenepc.h) */
     NW_GPU_FREE_MESH,
     NW_GPU_FREE_TEX,
     NW_GPU_FREE_SPRITES,
     NW_GPU_FREE_SKIN,
+    NW_GPU_FREE_SCENEPC,
     NW_GPU_FREE_HOST, /* SDL_malloc'd memory the game thread's draws read until the fence */
 } NwGpuOp;
 

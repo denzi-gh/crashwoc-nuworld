@@ -693,7 +693,7 @@ static void test_overlay(void)
     CHECK(SDL_SaveFile(AT("entry/levels/a.amt"), "; amt", 5));
     CHECK(SDL_SaveFile(AT("entry/levels/a.obt"), "obj 1", 5) &&
           SDL_SaveFile(AT("entry/levels/a.obp"), "OBJP", 4) &&
-          SDL_SaveFile(AT("entry/levels/a.gsp"), "GSCP", 4));
+          SDL_SaveFile(AT("entry/levels/a.gsp"), "GSP0", 4));
     CHECK(SDL_CreateDirectory(AT("oldamt/levels")) &&
           SDL_SaveFile(AT("oldamt/levels/a.amt.txt"), "; invalid", 9));
     CHECK(SDL_CreateDirectory(AT("badamt/levels")) && SDL_SaveFile(AT("badamt/levels/b.amt"), "; amt", 5));
@@ -738,6 +738,39 @@ static void test_overlay(void)
     f = nw_vfs_open(&vfs, "cdrom0:\\LEVELS\\A.GSC;1", NW_VFS_READ);
     CHECK(f && nw_vfs_read(f, buf, sizeof(buf)) == 3 && memcmp(buf, "old", 3) == 0);
     nw_vfs_close(f);
+    nw_vfs_shutdown(&vfs);
+#undef AT
+}
+
+/* A cutscene's CSP and TXT beside the disc's CUT: what an overlay may add, and which file comes from the newest
+   layer (port/gcutscn.c plays the CSP beside a CUT unless the CUT is newer). */
+static void test_cutscene_overlay(void)
+{
+    char root[1024], path[1024];
+    NwVfs vfs;
+
+#define AT(name) (SDL_snprintf(path, sizeof(path), "%s%s", root, name), path)
+    SDL_snprintf(root, sizeof(root), "%s/cutoverlay/", scratch);
+    CHECK(SDL_CreateDirectory(AT("disc/LEVELS")) && SDL_CreateDirectory(AT("cutmod/levels")) &&
+          SDL_CreateDirectory(AT("cspmod/levels")) && SDL_CreateDirectory(AT("lone/levels")));
+    CHECK(SDL_SaveFile(AT("disc/LEVELS/SURF.CUT"), "cut", 3) && SDL_SaveFile(AT("disc/LEVELS/SURF.CSP"), "csp", 3));
+    CHECK(SDL_SaveFile(AT("disc/SYSTEM.CNF"), "cnf", 3) && SDL_SaveFile(AT("disc/" NW_DISC_STAMP), "", 0));
+    CHECK(SDL_SaveFile(AT("cutmod/levels/surf.cut"), "mod", 3));
+    CHECK(SDL_SaveFile(AT("cspmod/levels/surf.csp"), "csp2", 4) && SDL_SaveFile(AT("cspmod/levels/surf.txt"), "", 0));
+    CHECK(SDL_SaveFile(AT("lone/levels/other.csp"), "csp", 3));
+    if (!nw_vfs_init(&vfs, root)) {
+        CHECK(!"nw_vfs_init");
+        return;
+    }
+    CHECK(nw_vfs_slot(&vfs, "levels\\surf.cut") == NW_VFS_DISC && nw_vfs_slot(&vfs, "levels\\surf.csp") == NW_VFS_DISC);
+    CHECK(nw_vfs_slot(&vfs, "levels\\none.cut") == -1 && nw_vfs_slot(&vfs, "host0:x") == -1);
+    CHECK(nw_vfs_overlay(&vfs, AT("cutmod"), NULL, NULL));
+    CHECK(nw_vfs_slot(&vfs, "cdrom0:\\LEVELS\\SURF.CUT;1") == NW_VFS_OVERLAY);
+    CHECK(nw_vfs_slot(&vfs, "levels\\surf.csp") == NW_VFS_DISC); /* the mod's CUT is newer than the CSP */
+    CHECK(nw_vfs_overlay(&vfs, AT("cspmod"), NULL, NULL));        /* a CSP and its TXT beside a disc CUT */
+    CHECK(nw_vfs_slot(&vfs, "levels\\surf.csp") == NW_VFS_OVERLAY &&
+          nw_vfs_slot(&vfs, "levels\\surf.cut") == NW_VFS_OVERLAY + 1);
+    CHECK_FAILS(nw_vfs_overlay(&vfs, AT("lone"), NULL, NULL), "not on the disc"); /* no OTHER.CUT on the disc */
     nw_vfs_shutdown(&vfs);
 #undef AT
 }
@@ -1094,6 +1127,7 @@ int main(int argc, char *argv[])
     test_map();
     test_vfs();
     test_overlay();
+    test_cutscene_overlay();
     test_dat();
     test_rnc();
     test_import_folder();

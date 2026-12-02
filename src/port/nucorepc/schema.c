@@ -1,4 +1,4 @@
-/* Record types (docs/csp-spec.md, SCHM): the file says how it wrote each record, the reader says which C structure it
+/* Record types (docs/formats/csp.md, SCHM): the file says how it wrote each record, the reader says which C structure it
    fills, and the fields are bound by name. A field the file lacks takes the reader's fallback, a field the reader
    does not know is skipped, a field with another type or count is an error. */
 #include "port/nucorepc/nucorepc.h"

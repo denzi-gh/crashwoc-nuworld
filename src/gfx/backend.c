@@ -13,6 +13,11 @@
 #include "gfx/gem.h"
 #include "gfx/gl.h"
 #include "gfx/interp.h"
+#include "gfx/pcshadow.h"
+#include "gfx/pctone.h"
+#include "gfx/pcvolume.h"
+#include "gfx/pcworld.h"
+#include "gfx/scenepc.h"
 #include "gfx/vu.h"
 #include "platform/crash.h"
 #include "platform/log.h"
@@ -300,6 +305,12 @@ void nw_backend_shutdown(void)
     glDeleteFramebuffers(NW_BE_SILHOUETTES * NW_BE_SILHOUETTE_SIZES, nw_be.sil_fbo[0]);
     glDeleteTextures(NW_BE_SILHOUETTES * NW_BE_SILHOUETTE_SIZES, nw_be.sil_tex[0]);
     nw_cloudvol_shutdown();
+    nw_pcshadow_shutdown();
+    nw_pcworld_shutdown();
+    nw_pcvolume_shutdown();
+    nw_pclit_shutdown();
+    nw_scenepc_shutdown();
+    nw_pcptl_shutdown();
     nw_vu_shutdown();
     SDL_free(nw_be.jobs);
     SDL_free(nw_be.rect_verts);
@@ -369,8 +380,9 @@ static void nw_be_skin_upload(NwGpuSkin *s)
 }
 
 static const char *const nw_be_job_names[] = { "upload mesh",  "upload texture", "upload sprites",
-                                               "upload skin",  "free mesh",      "free texture",
-                                               "free sprites", "free skin",      "free host memory" };
+                                               "upload skin",  "upload PC scene", "free mesh",
+                                               "free texture", "free sprites",   "free skin",
+                                               "free PC scene", "free host memory" };
 _Static_assert(SDL_arraysize(nw_be_job_names) == NW_GPU_FREE_HOST + 1, "a name per NwGpuOp");
 static const char *const nw_be_cmd_names[] = { "draw",  "draw ordering table", "clear",     "rect",
                                                "sprites", "target",            "skin",      "verts",
@@ -407,6 +419,7 @@ static void nw_be_job(const NwGpuJob *job)
         nw_vu_attribs();
         break;
     case NW_GPU_UPLOAD_TEX:
+        nw_pclit_texture_free(t); /* new texels: the PC path's copy is made again on its next use */
         nw_vu_texture(&t->gl, &t->tex);
         break;
     case NW_GPU_FREE_MESH:
@@ -417,6 +430,7 @@ static void nw_be_job(const NwGpuJob *job)
         SDL_free(m);
         break;
     case NW_GPU_FREE_TEX:
+        nw_pclit_texture_free(t);
         nw_vu_texture_free(&t->gl);
         nw_tex_free(&t->tex);
         SDL_free(t);
@@ -442,6 +456,12 @@ static void nw_be_job(const NwGpuJob *job)
         glDeleteTextures(1, &sk->delta_tex);
         nw_vif_skin_free(&sk->skin);
         SDL_free(sk);
+        break;
+    case NW_GPU_UPLOAD_SCENEPC:
+        nw_scenepc_upload(job->obj);
+        break;
+    case NW_GPU_FREE_SCENEPC:
+        nw_scenepc_free(job->obj);
         break;
     case NW_GPU_FREE_HOST:
         SDL_free(job->obj);
@@ -562,6 +582,8 @@ static void nw_be_target(const NwCmd *c)
         nw_be_bind(s, c->target.width, c->target.height);
         nw_be.alpha = surf.tcc || !surf.addr;
         nw_vu_alpha_writes(nw_be.alpha);
+        nw_pclit_alpha_writes(nw_be.alpha);
+        nw_scenepc_alpha_writes(nw_be.alpha);
     }
 }
 
@@ -883,6 +905,11 @@ static void nw_be_object(const NwPacket *p, const NwCmd *c, NwVuProgram program,
     if (c->light != NW_LIGHT_NONE && (program == NW_VU_TRIXUV || program == NW_VU_SKINXUV ||
                                       program == NW_VU_TRIGLASS || program == NW_VU_SKNGLASS)) {
         nw_vu1init_uv(o, c->local, &p->lights[c->light]);
+    } else if (c->pclight != NW_PCLIGHT_NONE && c->pclight < p->npclights) {
+        /* Lit by the PC path but drawn here: its lights, per vertex. */
+        NwLights l = { 0 };
+        nw_pclit_legacy(&p->pclights[c->pclight], l.dir, l.col, l.ambient);
+        nw_vu1init_lights(o, c->local, &l);
     } else if (c->light != NW_LIGHT_NONE) {
         nw_vu1init_lights(o, c->local, &p->lights[c->light]);
     }
@@ -1158,6 +1185,10 @@ static void nw_be_particles(const NwPacket *p, const NwCmd *c)
     glBindVertexArray(nw_be.ptl_vao);
     glBindBuffer(GL_ARRAY_BUFFER, nw_be.ptl_vbo);
     nw_vu_ptl_attribs((size_t)c->first * sizeof(NwPtl));
+    /* An effect read from a PTL 16 file: NuWorld's own path (gfx/pcptl.h); the legacy path draws the rest. */
+    if (nw_pcptl_draw(p, c, o.lv, o.sprite, &m, (NwGpuTex *)tex)) {
+        return;
+    }
     NwVuProgram program = nw_vu_particle_program(m.tex, &m.state);
     uint32_t n = nw_vu_use(program, &o, &m, pass);
     nw_vu_ptl(program, (const uint32_t(*)[4])&p->ptllists[c->ptllist]);
@@ -1580,20 +1611,58 @@ static void nw_be_draw(const NwPacket *p, const NwCmd *c)
         return; /* the sky draws the sun */
     }
     NwVuMaterial m = nw_be_material(p, c, mesh->mesh.uvrow);
+    bool ot = c->op == NW_CMD_DRAW_OT;
+    GLsizei count = ot ? (GLsizei)c->count : (GLsizei)(mesh->mesh.ntris * 3);
+    const void *first = ot ? (const void *)(uintptr_t)(c->first * sizeof(uint32_t)) : NULL;
     glBindVertexArray(mesh->vao);
-    if (c->op == NW_CMD_DRAW_OT) {
+    if (ot) {
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, nw_be.ot_ibo);
-        nw_be_passes(program, &o, &m, (GLsizei)c->count, (const void *)(uintptr_t)(c->first * sizeof(uint32_t)),
-                     c->heroes_black);
+    }
+    if (!nw_pclit_draw(p, c, program, o.lv, &m, count, first)) {
+        nw_be_passes(program, &o, &m, count, first, c->heroes_black);
+        if (nw_be.target && nw_be.target->addr == NW_SURF_BACK) {
+            nw_pcshadow_receive(p, c, program, o.lv, &m, count, first); /* moving objects' shadows on the level */
+        }
+    }
+    if (ot) {
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh->ibo);
-    } else {
-        nw_be_passes(program, &o, &m, (GLsizei)(mesh->mesh.ntris * 3), NULL, c->heroes_black);
     }
     if (cloud && cloud->kind == NW_CLOUD_SKY) {
         NwCloudSky sky = nw_be.sky;
         sky.storm = nw_be.storm_on ? sky.storm : cloud->weather;
         nw_cloudvol_sky(mesh, c->local, o.lv, nw_be.seconds, &sky);
     }
+}
+
+/* A PC scene's mesh: the backend's object and material for it, as for a legacy draw, then the PC scene's
+   renderer (gfx/scenepc.h). */
+static void nw_be_scenepc(const NwPacket *p, const NwCmd *c)
+{
+    const NwVuProg *mpg = c->mpg;
+    NwVuProgram program = nw_vu_program(mpg ? mpg->name : NULL);
+    NwVuObject o;
+    nw_be_object(p, c, program == NW_VU_PROGRAMS ? NW_VU_TRIC : program, &o);
+    int sprite = nw_scenepc_sprite_mode(c);
+    if (sprite) {
+        /* As nw_be_sprite_object: the face-on sizes to clip space, or the camera's right for face-Y. */
+        const NwView *v = &p->views[c->view];
+        memset(o.sprite, 0, sizeof(o.sprite));
+        if (sprite == 2) {
+            float len = 0.0f;
+            for (int r = 0; r < 3; r++) {
+                o.sprite[r] = c->local[r * 4] * v->faceon[0] + c->local[r * 4 + 2] * v->faceon[2];
+                len += o.sprite[r] * o.sprite[r];
+            }
+            for (int r = 0; len > 0.0f && r < 3; r++) {
+                o.sprite[r] /= sqrtf(len);
+            }
+        } else {
+            o.sprite[0] = v->faceon[1] / (8.0f * (float)nw_be.width);
+            o.sprite[1] = -v->faceon[3] / (8.0f * (float)nw_be.height);
+        }
+    }
+    NwVuMaterial m = nw_be_material(p, c, nw_scenepc_uvrow(c));
+    nw_scenepc_draw(p, c, &o, &m);
 }
 
 /* The sky's sun this frame: the sun card's draw, if the packet has one, which the sky draws in its place. */
@@ -1655,6 +1724,9 @@ static void nw_be_skin(const NwPacket *p, const NwCmd *c)
     NwVuMaterial m = nw_be_material(p, c, false);
     NwMtlPass pass[2];
     glBindVertexArray(s->vao);
+    if (nw_pclit_draw(p, c, program, o.lv, &m, (GLsizei)(s->skin.ntris * 3), NULL)) {
+        return;
+    }
     uint32_t n = nw_vu_use(program, &o, &m, pass);
     if (c->heroes_black) {
         nw_vu_black(program, m.state.abe); /* against the light */
@@ -1743,6 +1815,10 @@ static void nw_be_run(const NwPacket *p, NwBeSurf *back)
     nw_be_bind(back, nw_be.shown_w, nw_be.shown_h);
     nw_be.alpha = true;
     nw_vu_alpha_writes(true);
+    nw_pclit_alpha_writes(true);
+    nw_scenepc_alpha_writes(true);
+    nw_scenepc_run_begin();
+    nw_pcptl_run_begin();
     glEnable(GL_DEPTH_TEST);
     glPolygonMode(GL_FRONT_AND_BACK, nw_be.wireframe ? GL_LINE : GL_FILL);
     nw_crash_phase("upload the frame's rects, verts, particles and palettes", 0, 0);
@@ -1760,6 +1836,13 @@ static void nw_be_run(const NwPacket *p, NwBeSurf *back)
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, (GLsizeiptr)p->nidx * (GLsizeiptr)sizeof(uint32_t), p->idx,
                      GL_STREAM_DRAW);
     }
+    if (nw_pcshadow_frame(p, nw_be.ot_ibo)) { /* the sun's shadow maps (PC path) */
+        nw_be_bind(back, nw_be.shown_w, nw_be.shown_h);
+        glEnable(GL_DEPTH_TEST);
+    }
+    nw_pcworld_frame(p); /* the level's lights in the world, after the spots' maps it points to */
+    nw_pcvolume_frame(p); /* the scene's indirect light, when it lights */
+    nw_pctone_frame(p);
     nw_be_silhouettes(p);
     if (nw_be.nsil) {
         nw_be_bind(back, nw_be.shown_w, nw_be.shown_h);
@@ -1814,7 +1897,11 @@ static void nw_be_run(const NwPacket *p, NwBeSurf *back)
         case NW_CMD_WAVES:
             if (c->first < p->nwaves) {
                 nw_vu_waves(p->waves[c->first].wave);
+                nw_scenepc_waves(p->waves[c->first].wave);
             }
+            break;
+        case NW_CMD_SCENEPC:
+            nw_be_scenepc(p, c);
             break;
         }
     }
@@ -1848,6 +1935,7 @@ void nw_backend_set_options(const NwRenderOptions *o)
 {
     nw_be.opts = *o;
     nw_vu_filter(o->filter);
+    nw_pclit_filter((int)o->filter);
 }
 
 int nw_backend_scale(void)

@@ -86,6 +86,15 @@ typedef ptrdiff_t GLsizeiptr;
 #define GL_TEXTURE_WRAP_R 0x8072
 #define GL_TEXTURE_3D 0x806F
 #define GL_TEXTURE_2D_ARRAY 0x8C1A
+#define GL_DEPTH_COMPONENT 0x1902
+#define GL_DEPTH_COMPONENT24 0x81A6
+#define GL_DEPTH_ATTACHMENT 0x8D00
+#define GL_TEXTURE_COMPARE_MODE 0x884C
+#define GL_TEXTURE_COMPARE_FUNC 0x884D
+#define GL_COMPARE_REF_TO_TEXTURE 0x884E
+#define GL_POLYGON_OFFSET_FILL 0x8037
+#define GL_NONE 0
+#define GL_FRAMEBUFFER_BINDING 0x8CA6
 #define GL_ACTIVE_TEXTURE 0x84E0
 #define GL_TEXTURE_BINDING_2D 0x8069
 #define GL_MAX_ARRAY_TEXTURE_LAYERS 0x88FF
@@ -188,6 +197,7 @@ typedef ptrdiff_t GLsizeiptr;
     X(GLint, glGetUniformLocation, (GLuint program, const GLchar *name)) \
     X(void, glUniformMatrix4fv, (GLint location, GLsizei count, GLboolean transpose, const GLfloat *value)) \
     X(void, glUniform1i, (GLint location, GLint v0)) \
+    X(void, glUniform1iv, (GLint location, GLsizei count, const GLint *value)) \
     X(void, glUniform1f, (GLint location, GLfloat v0)) \
     X(void, glUniform1fv, (GLint location, GLsizei count, const GLfloat *value)) \
     X(void, glUniform2fv, (GLint location, GLsizei count, const GLfloat *value)) \
@@ -195,6 +205,10 @@ typedef ptrdiff_t GLsizeiptr;
     X(void, glUniform2i, (GLint location, GLint v0, GLint v1)) \
     X(void, glUniform4fv, (GLint location, GLsizei count, const GLfloat *value)) \
     X(void, glUniform4uiv, (GLint location, GLsizei count, const GLuint *value)) \
+    X(void, glGenSamplers, (GLsizei n, GLuint *samplers)) \
+    X(void, glDeleteSamplers, (GLsizei n, const GLuint *samplers)) \
+    X(void, glBindSampler, (GLuint unit, GLuint sampler)) \
+    X(void, glSamplerParameteri, (GLuint sampler, GLenum pname, GLint param)) \
     X(void, glUniform4ui, (GLint location, GLuint v0, GLuint v1, GLuint v2, GLuint v3)) \
     X(void, glUniform3ui, (GLint location, GLuint v0, GLuint v1, GLuint v2)) \
     X(void, glUniform3fv, (GLint location, GLsizei count, const GLfloat *value)) \
@@ -222,7 +236,11 @@ typedef ptrdiff_t GLsizeiptr;
     X(void, glBlitFramebuffer, (GLint srcX0, GLint srcY0, GLint srcX1, GLint srcY1, GLint dstX0, GLint dstY0, \
         GLint dstX1, GLint dstY1, GLbitfield mask, GLenum filter)) \
     X(void, glTexImage3D, (GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, \
-        GLsizei depth, GLint border, GLenum format, GLenum type, const void *data))
+        GLsizei depth, GLint border, GLenum format, GLenum type, const void *data)) \
+    X(void, glFramebufferTextureLayer, (GLenum target, GLenum attachment, GLuint texture, GLint level, GLint layer)) \
+    X(void, glPolygonOffset, (GLfloat factor, GLfloat units)) \
+    X(void, glDrawBuffer, (GLenum buf)) \
+    X(void, glReadBuffer, (GLenum src))
 
 #define NW_GL_DECLARE(ret, name, params) \
     typedef ret (NW_GLAPI *PFN_nw_##name) params; \
@@ -287,6 +305,7 @@ NW_GL_FUNCTIONS(NW_GL_DECLARE)
 #define glGetUniformLocation nw_glGetUniformLocation
 #define glUniformMatrix4fv nw_glUniformMatrix4fv
 #define glUniform1i nw_glUniform1i
+#define glUniform1iv nw_glUniform1iv
 #define glUniform1f nw_glUniform1f
 #define glUniform1fv nw_glUniform1fv
 #define glUniform2fv nw_glUniform2fv
@@ -294,6 +313,10 @@ NW_GL_FUNCTIONS(NW_GL_DECLARE)
 #define glUniform2i nw_glUniform2i
 #define glUniform4fv nw_glUniform4fv
 #define glUniform4uiv nw_glUniform4uiv
+#define glGenSamplers nw_glGenSamplers
+#define glDeleteSamplers nw_glDeleteSamplers
+#define glBindSampler nw_glBindSampler
+#define glSamplerParameteri nw_glSamplerParameteri
 #define glUniform4ui nw_glUniform4ui
 #define glUniform3ui nw_glUniform3ui
 #define glUniform3fv nw_glUniform3fv
@@ -317,6 +340,10 @@ NW_GL_FUNCTIONS(NW_GL_DECLARE)
 #define glFramebufferRenderbuffer nw_glFramebufferRenderbuffer
 #define glBlitFramebuffer nw_glBlitFramebuffer
 #define glTexImage3D nw_glTexImage3D
+#define glFramebufferTextureLayer nw_glFramebufferTextureLayer
+#define glPolygonOffset nw_glPolygonOffset
+#define glDrawBuffer nw_glDrawBuffer
+#define glReadBuffer nw_glReadBuffer
 
 /* Needs a current GL context. */
 bool nw_gl_load(void);

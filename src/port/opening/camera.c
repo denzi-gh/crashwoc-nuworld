@@ -3,7 +3,7 @@
    draws them: the film earth's turn on the real one, the Universal text's ring round it, the title's logo held where
    its cut's camera showed it. */
 #include "port/opening/internal.h"
-#include "port/opening/logos.h"
+#include "port/cutpc/cutpc.h"
 
 /* The logo's model (the logos cut's "title" character), kept when the cut places it. */
 struct NUHGOBJ_s *nw_title_hobj;
@@ -40,18 +40,10 @@ static void nw_flatten(struct numtx_s *m)
     m->_00 = m->_01 = m->_02 = m->_10 = m->_11 = m->_12 = m->_20 = m->_21 = m->_22 = 0;
 }
 
-void NuGCutRigidCalcMtx(struct NUGCUTRIGID_s *rigid, float time, struct numtx_s *mtx)
+/* The opening's rules for a cut object, after its matrix (port/cutpc's NuGCutRigidCalcMtx, CSP or CUT). */
+void nw_opening_rigid_rule(struct NUGCUTRIGID_s *rigid, float time, struct numtx_s *mtx)
 {
-    if (!nw_logos_rigid(rigid, time, mtx)) NuGCutRigidCalcMtx__retail(rigid, time, mtx);
-    if (!(nw_op.on > 0 && nw_assets_only) && rigid->name && SDL_strncmp(rigid->name, "fadePlane", 9) == 0 && cutmovie == 0) {
-        /* the cards' fade steps (black, each its own opacity) as wide as the picture */
-        float sc = nw_opening_wide() * 1.1f;
-        for (int i = 0; i < 3; i++) {
-            (&mtx->_00)[i] *= sc;
-            (&mtx->_10)[i] *= sc;
-            (&mtx->_20)[i] *= sc;
-        }
-    }
+    (void)time;
     if (nw_intro.on && cutmovie == 1 && cutworldix == 0 && nw_opening_station_part(rigid->name)) {
         /* the station goes on from the pose the title left it in: its intro cut's own motion since its first frame
            (STATIONR.CUT, on the game's clock: the cut holds its start until its audio plays) laid on that pose */
@@ -76,6 +68,7 @@ void NuGCutRigidCalcMtx(struct NUGCUTRIGID_s *rigid, float time, struct numtx_s 
     if (cutworldix != 0) {
         return;
     }
+    nw_opening_object_fx(rigid, NULL); /* its materials' recipes in the scene's looks (spacer.looks), if it has any */
     NwOpeningPart part = nw_opening_part(rigid->name);
     if (nw_op.swapped && part == NW_OP_EARTH && *nw_op.signals.earth_mix >= 1) {
         /* earth.mix done: the station's earth stands there now (LOGOSR.CUT's "stationEarth", in its own place). */
@@ -110,51 +103,27 @@ void NuGCutRigidCalcMtx(struct NUGCUTRIGID_s *rigid, float time, struct numtx_s 
            vertical, out from behind its limb, the ring widening and the run straightening into the flat hold at the
            front; then on round behind it the same way. Never through the globe: the ring's inside stays off its
            surface. The ring is the text's material's (gloss mode ring in spacer.looks), its curves universal.ats's. */
-        nw_opening_object_fx(rigid, NULL); /* its ring from spacer.looks, driven by universal.ats */
         nw_op.uis_flat = *nw_op.signals.uis_flat;
         nw_op.uis_world = *mtx; /* the film earth's shader casts its shadow */
         nw_op.uis_seen = rigid->special.special && rigid->special.special->instance &&
                          (rigid->special.special->instance->flagword & 0x1);
         return;
     }
-    case NW_OP_ISLAND:
-        if (nw_opening.island_fade[0] != nw_opening.island_fade[1]) {
-            /* the Traveller's Tales block's rock column, down into the logos' black, fades out (its local y): against
-               the nebula it would end in a hard dark column */
-            float fx[NW_MTL_FX_LEN] = { NW_MTL_FX_FADE, 0, 0, 0, nw_opening.island_fade[0], nw_opening.island_fade[1] };
-            nw_opening_object_fx(rigid, fx);
-        }
-        return;
     default:
         return;
     }
 }
 
-void NuGCutCharAnimProcess(struct NUGCUTCHAR_s *desc, float time, struct numtx_s *mtx, int *is_visible,
-                           unsigned int *animix, float *animrate, float *blendframes)
+/* The opening's rules for a cut character, after its root and visibility (port/cutpc's NuGCutCharAnimProcess); native:
+   from a CSP. */
+void nw_opening_character_rule(struct NUGCUTCHAR_s *desc, float time, struct numtx_s *mtx, int *is_visible,
+                               bool native)
 {
-    NUGCUTPCCHARPOSE_s pose;
-    bool native = nw_logos_body(desc, time, &pose);
-    if (native) {
-        SDL_memcpy(mtx, &pose.matrix, sizeof(*mtx));
-        if (is_visible) *is_visible = pose.visible;
-        if (animix) *animix = pose.animix >= 0 && pose.animix <= 255 ? (unsigned)pose.animix : 255;
-        if (animrate) *animrate = pose.animrate;
-        if (blendframes) *blendframes = pose.blendframes;
-    } else NuGCutCharAnimProcess__retail(desc, time, mtx, is_visible, animix, animrate, blendframes);
+    (void)time;
+    (void)native;
+    (void)mtx;
     if (!nw_opening_active() || !is_visible || !*is_visible) {
         return;
-    }
-    if (cutworldix == 0 && (native || desc->char_anim)) {
-        /* a root anim has no scale: the file matrix's kept (the TT block's character, made larger) */
-        for (int i = 0; i < 3; i++) {
-            float l = nw_len3(&desc->mtx._00 + 4 * i);
-            if (SDL_fabsf(l - 1) > 1e-3f) {
-                for (int j = 0; j < 3; j++) {
-                    (&mtx->_00)[4 * i + j] *= l;
-                }
-            }
-        }
     }
     NwOpeningPart part = nw_opening_part(desc->name);
     if (part == NW_OP_LOGO) {

@@ -1,14 +1,17 @@
-/* .ter loader override: linked wall splines are copied beside the buffer so the link can be a host pointer. */
+/* .ter loader override: linked wall splines are copied beside the buffer so the link can be a host pointer.
+   With NUWORLD_TERPC the level's NOME_PC.TER is read instead, or beside it to compare (port/terrainpc_bridge.c). */
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
 #include "nw_convert.h"
 #include "port/heap.h"
+#include "port/terrain.h"
+#include "port/terrainpc_bridge.h"
+#include "gamelib/terrain.retail.h"
 
 #define terrain_srcfile "..\\nu2crash.ps2\\gamelib\\terrain.c"
 #define NW_TER_LINK 0x12345678 /* a wall spline ReadTerrain links */
-#define NW_TER_SITUS 0x800     /* terraininit's terr[] */
 
 /* Records the host reads in place from the file. */
 _Static_assert(sizeof(OffType) == sizeof(nw_ps2_OffType), "OffType");
@@ -64,7 +67,62 @@ static void nw_ter_model(const NwTerLoad *ld, size_t at, size_t end)
     }
 }
 
+void nw_ter_wall_boxes(TerrainSetType *terrset)
+{
+    for (WallSplineType *w = terrset->wallinfo; w; w = ((WallSplineType **)w)[-1]) {
+        for (int a = 0; a < w->count; a += 16) {
+            if (w->spl[a].y == 2147483647.0f) {
+                continue;
+            }
+            if (a + 15 < w->count) {
+                float minx = w->spl[a].x, maxx = minx, minz = w->spl[a].z, maxz = minz;
+                for (int b = a + 1; b <= a + 16; b++) {
+                    minx = w->spl[b].x < minx ? w->spl[b].x : minx;
+                    maxx = w->spl[b].x > maxx ? w->spl[b].x : maxx;
+                    minz = w->spl[b].z < minz ? w->spl[b].z : minz;
+                    maxz = w->spl[b].z > maxz ? w->spl[b].z : maxz;
+                }
+                w->spl[a].y = minx;
+                w->spl[a + 1].y = maxx;
+                w->spl[a + 2].y = minz;
+                w->spl[a + 3].y = maxz;
+            } else {
+                w->spl[a].y = 2147483647.0f;
+            }
+        }
+    }
+}
+
+void nw_terpc_stats_level(const char *name); /* terrainpc_stats.c */
+
+/* terraininit, with its scene and buffer end told to the PC collision while it runs. */
+short *terraininit(s32 levelnum, short **store, short *endstore, s32 opt, char *name, struct nugscn_s *gscene,
+                   s32 gsid)
+{
+    nw_terpc_stats_level(name);
+    nw_terpc_level(gscene, endstore);
+    short *rv = terraininit__retail(levelnum, store, endstore, opt, name, gscene, gsid);
+    nw_terpc_level(NULL, NULL);
+    return rv;
+}
+
+static s32 read_disc_terrain(char *name, s32 situ, short **store, TerrainSetType *terrset);
+
 s32 ReadTerrain(char *name, s32 situ, short **store, TerrainSetType *terrset)
+{
+    NwTerPCMode mode = nw_terpc_mode();
+    s32 count;
+    if (mode == NW_TERPC_ON && nw_terpc_read(name, situ, store, terrset, &count)) {
+        return count;
+    }
+    count = read_disc_terrain(name, situ, store, terrset);
+    if (mode == NW_TERPC_CHECK && count >= 0) {
+        nw_terpc_check(name, situ, terrset, count);
+    }
+    return count;
+}
+
+static s32 read_disc_terrain(char *name, s32 situ, short **store, TerrainSetType *terrset)
 {
     char filename[100];
     strcpy(filename, name);
@@ -133,27 +191,6 @@ s32 ReadTerrain(char *name, s32 situ, short **store, TerrainSetType *terrset)
     }
     *store = (short *)(ld.base + at);
     nw_heap_side_own(side, ld.base, ld.base + at);
-    for (WallSplineType *w = terrset->wallinfo; w; w = ((WallSplineType **)w)[-1]) {
-        for (int a = 0; a < w->count; a += 16) {
-            if (w->spl[a].y == 2147483647.0f) {
-                continue;
-            }
-            if (a + 15 < w->count) {
-                float minx = w->spl[a].x, maxx = minx, minz = w->spl[a].z, maxz = minz;
-                for (int b = a + 1; b <= a + 16; b++) {
-                    minx = w->spl[b].x < minx ? w->spl[b].x : minx;
-                    maxx = w->spl[b].x > maxx ? w->spl[b].x : maxx;
-                    minz = w->spl[b].z < minz ? w->spl[b].z : minz;
-                    maxz = w->spl[b].z > maxz ? w->spl[b].z : maxz;
-                }
-                w->spl[a].y = minx;
-                w->spl[a + 1].y = maxx;
-                w->spl[a + 2].y = minz;
-                w->spl[a + 3].y = maxz;
-            } else {
-                w->spl[a].y = 2147483647.0f;
-            }
-        }
-    }
+    nw_ter_wall_boxes(terrset);
     return count;
 }

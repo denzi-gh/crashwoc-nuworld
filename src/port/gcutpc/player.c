@@ -70,7 +70,7 @@ static Reached clock_update(Clock *c, float speed, float *overrun)
 static void fire_reset(instNUGCUTPCMOVIE_s *inst)
 {
     const NUGCUTPCCONFIG_s *cfg = inst->main.shot->config;
-    uint32_t bits = cfg->event_count + cfg->sfx_count;
+    uint32_t bits = cfg->event_count;
     uint32_t words = (bits + 31) / 32;
     if (words > inst->fired_words) {
         uint32_t *more = realloc(inst->fired, words * sizeof(*more));
@@ -90,24 +90,19 @@ static bool fire_once(instNUGCUTPCMOVIE_s *inst, uint32_t bit)
     return true;
 }
 
-/* The current shot's events and frame sounds whose frame the time has reached, each once a start. */
+/* The current shot's events whose frame the time has reached, each once a start. */
 static void due(instNUGCUTPCMOVIE_s *inst)
 {
     const NUGCUTPCPLAYHOST_s *h = inst->host;
     const NUGCUTPCCONFIG_s *cfg = inst->main.shot->config;
     float now = inst->main.time;
-    for (uint32_t i = 0; i < cfg->sfx_count; i++) {
-        const NUGCUTPCSFX_s *s = &cfg->sfx[i];
-        if (isnan(s->frame) || s->frame > now || !fire_once(inst, cfg->event_count + i)) continue;
-        if (h->sound) h->sound(h->context, inst->index, s);
-    }
     for (uint32_t i = 0; i < cfg->event_count; i++) {
         if (cfg->events[i].frame > now || !fire_once(inst, i)) continue;
         if (h->event) h->event(h->context, inst->index, cfg->events[i].name);
     }
 }
 
-/* Shot index from overrun frames on: its clock, the shots beside it, its sounds without a frame and its music. */
+/* Shot index from overrun frames on: its clock, the shots beside it, its sounds and its music. */
 static void shot_start(instNUGCUTPCMOVIE_s *inst, uint32_t index, float overrun, bool started)
 {
     const NUGCUTPCPLAYHOST_s *h = inst->host;
@@ -131,7 +126,6 @@ static void shot_start(instNUGCUTPCMOVIE_s *inst, uint32_t index, float overrun,
     bool sound = false;
     for (uint32_t i = 0; i < shot->config->sfx_count; i++) {
         const NUGCUTPCSFX_s *s = &shot->config->sfx[i];
-        if (!isnan(s->frame)) continue;
         sound = true;
         if (h->sound) h->sound(h->context, index, s);
     }
@@ -194,8 +188,6 @@ void instNuGCutPCMovieSeek(instNUGCUTPCMOVIE_s *inst, float time)
     if (!inst || inst->finished) return;
     inst->main.time = time;
     const NUGCUTPCCONFIG_s *cfg = inst->main.shot->config;
-    for (uint32_t i = 0; i < cfg->sfx_count; i++)
-        if (!isnan(cfg->sfx[i].frame) && cfg->sfx[i].frame <= time) fire_once(inst, cfg->event_count + i);
     for (uint32_t i = 0; i < cfg->event_count; i++)
         if (cfg->events[i].frame <= time) fire_once(inst, i);
 }
@@ -218,7 +210,7 @@ void instNuGCutPCMovieUpdateShot(instNUGCUTPCMOVIE_s *inst, float speed)
         shot_start(inst, inst->index + 1, over, true);
     } else if (inst->main.looping) {
         inst->main.time = FIRST_FRAME + over;
-        fire_reset(inst); /* a loop plays its frame sounds and events again */
+        fire_reset(inst); /* a loop plays its events again */
         if (h->shot_loop) h->shot_loop(h->context, inst->index);
         due(inst);
     } else {

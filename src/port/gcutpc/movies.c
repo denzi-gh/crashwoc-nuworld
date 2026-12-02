@@ -1,4 +1,4 @@
-/* MOVIES.TXT (docs/csp-spec.md, paragraph 5): which movies the PC system plays, by the number game/cut.c gives them,
+/* MOVIES.TXT (docs/formats/csp.md, "The text"): which movies the PC system plays, by the number game/cut.c gives them,
    and the first cut of each; a movie is that cut and the chain of its next_cut_scene. A movie not listed stays the
    PS2 cutscenes'. */
 #include "port/gcutpc/internal.h"
