@@ -1,4 +1,4 @@
-/* How an effect looks at the game's 64 ages, for the PC render path (src/gfx/pcptl.c): the curves of the file
+/* How an effect looks over its lifetime, for the PC render path (src/gfx/pcptl.c): the curves of the file
    (docs/formats/ptl.md) sampled with the PC's arithmetic, the sprite's corners placed as the game's
    particle program places them. Nothing here repeats the game's float rules: the values agree with the legacy table to
    the last bits, and the picture is measured against the legacy path (tools/image_parity.py). */
@@ -116,20 +116,15 @@ static float clampf(float x)
 
 void NwPtlPCBakeLook(const NwPtlPCRetailType *type, int32_t mode, NwPtlPCLook *out)
 {
+    memset(out, 0, sizeof(*out));
+    out->curve_samples = mode == NW_PTLPC_MODE_PC && type->curve_samples == NW_PTLPC_MAX_SAMPLES ?
+                             NW_PTLPC_MAX_SAMPLES : NW_PTLPC_DEFAULT_SAMPLES;
     out->rules[0] = mode == NW_PTLPC_MODE_RETAIL ? 1.0f : 0.0f;
-    out->rules[1] = out->rules[2] = out->rules[3] = 0.0f;
-    memset(out->flip, 0, sizeof(out->flip)); /* mode pc's flipbook and image: the bridge's, from the effect */
-    memset(out->own, 0, sizeof(out->own));
-    memset(out->vary, 0, sizeof(out->vary)); /* mode pc's: the bridge's, from the effect */
     out->vary[0] = out->vary[1] = 1.0f;
-    memset(out->wobble, 0, sizeof(out->wobble));
-    memset(out->colour2, 0, sizeof(out->colour2));
-    memset(out->soft, 0, sizeof(out->soft));
-    memset(out->lit, 0, (size_t)((char *)(out + 1) - (char *)out->lit)); /* lit, trail and repeat: the bridge's */
     int rounding = fegetround();
     fesetround(FE_TONEAREST);
-    for (int i = 0; i < NW_PTLPC_AGES; i++) {
-        float t = (float)i / (float)NW_PTLPC_AGES;
+    for (int i = 0; i < out->curve_samples; i++) {
+        float t = (float)i / (float)out->curve_samples;
         float w[3], h[3], angle[3], colour[3], alpha[3];
         sample(type->envelope[NW_PTLPC_WIDTH], type->envelope_count[NW_PTLPC_WIDTH], type->envelope_smooth[NW_PTLPC_WIDTH], 1, t, w);
         sample(type->envelope[NW_PTLPC_HEIGHT], type->envelope_count[NW_PTLPC_HEIGHT], type->envelope_smooth[NW_PTLPC_HEIGHT], 1, t, h);

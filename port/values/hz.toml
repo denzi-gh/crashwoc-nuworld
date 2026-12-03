@@ -194,7 +194,7 @@ sites = [
   { fn = "MovePlayer", pal = "0.001440000138245523f", nth = 0, of = 1, ntsc = "0.001f" },
   { fn = "MovePlayer", pal = "0.0007200000691227615f", nth = 0, of = 1, ntsc = "0.0005f" },
   { fn = "MovePlayer", pal = "5", nth = 5, of = 7, ntsc = "6" },
-  { fn = "MovePlayer", pal = "4", nth = 3, of = 11, ntsc = "5" },
+  { fn = "MovePlayer", pal = "4", nth = 3, of = 8, ntsc = "5" },
   { fn = "MovePlayer", pal = "0.005f", nth = 0, of = 1, ntsc = "0.004166667f" },
   { fn = "MovePlayer", pal = "0.0216f", nth = 0, of = 2, ntsc = "0.015000001f" },
   { fn = "MovePlayer", pal = "0.0216f", nth = 1, of = 2, ntsc = "0.015000001f" },

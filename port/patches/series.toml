@@ -96,3 +96,31 @@ reason = "Use an ordered PC terrain record index at the retail scan entry points
 [[concern]]
 name = "99-terpc-capacity"
 reason = "Grow BVH scan lists, collision scratch records and frame-local raycast handles."
+
+[[concern]]
+name = "99-terpc-height"
+reason = "Test finite PC wall spans against the moving sphere in collision space."
+
+[[concern]]
+name = "99-terpc-shapes"
+reason = "Use primitive contacts for PC terrain bounds records in movement, raycasts and shadow casts."
+
+[[concern]]
+name = "99-terpc-edges"
+reason = "Suppress edge and vertex contacts on authored internal mesh seams."
+
+[[concern]]
+name = "99-terpc-materials"
+reason = "Read terrain behaviour, sound and contact debris from the named material table."
+
+[[concern]]
+name = "99-terpc-layer-bits"
+reason = "Select independent named collision layers in terrain queries while preserving legacy numeric masks."
+
+[[concern]]
+name = "99-terpc-skin"
+reason = "Rebuild skinned collision pieces in a dynamic terrain cell after scene animation."
+
+[[concern]]
+name = "99-terpc-clones"
+reason = "Pool live terrain platform clones and reject stale platform contacts and raycast handles after removal."

@@ -18,6 +18,7 @@ typedef struct NwHeapRec {
 
 /* A load's host records, before it owns a range. */
 NwHeapSide *nw_heap_side(void);
+NwHeapSide *nw_heap_side_for(const void *host);
 
 void *nw_heap_side_new(NwHeapSide *side, size_t size, size_t align);
 /* The host record of retail's record at the heap address at. */

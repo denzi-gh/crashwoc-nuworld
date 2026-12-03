@@ -42,8 +42,8 @@ The code is the reference:
 - The first line is the version, always `PTL 22`. The second is the mode, set
   for the whole file:
   - **`mode retail`** is the disc's data, as the converter writes it. It runs
-    on the game's own particle code. The game's tables come out byte-identical
-    to the disc's, and images are identical to the pixel.
+    on the game's own particle code and reproduces its particle tables.
+    See [Verification](#verification) for the renderer comparisons.
   - **`mode pc`** is for new effects. It runs on NuWorld's own runtime: time
     in seconds, births at their exact time, motion in closed form. It has words
     of its own ([below](#mode-pc-words)).
@@ -250,8 +250,9 @@ Rules:
   }
   ```
 
-- The game samples every curve at 64 ages, and the format keeps that. A
-  particle is last drawn at age 62.9/64.
+- The game uses 64 samples for its visual curves. Mode pc uses the same
+  resolution by default and can select 128 with `curve_samples`.
+  The draw cutoff remains at 62.9/64 of the particle's life.
 
 ### Sounds and spheres
 
@@ -281,6 +282,7 @@ other too.
 | `rotation_start` | `min max` radians | 0 0 | each particle's first angle, added to the `angle` curve |
 | `spin` | `min max [both]` radians a second | 0 0 | each particle turns at its own speed; `both`: half of them the other way |
 | `colour_var` | curve | | see [Curves](#curves) |
+| `curve_samples` | `64` or `128` | `64` | visual curve samples over the particle's life. Use `curve_samples 128` for effects that need finer changes in size, rotation, colour or opacity |
 | `order` | -1000 to 1000 | 0 | drawing order: below 0 before the game's own particles, from 0 after; lower first; the same order far before near |
 | `soft` | units > 0 | | the sprite fades out over this depth where it meets geometry; not with `blend opaque` |
 | `lit` | 0 to 1 | 0 | how much the level's lights light the particles |
@@ -319,8 +321,8 @@ the game runs them exactly as it runs the disc's:
 - the game's random numbers.
 
 The PC renderer draws them with the game's rules: colour and alpha rounded
-after the texel product, in 1/128 steps. This keeps them within ±2/255 of the
-original image.
+after the texel product, in 1/128 steps. See [Verification](#verification)
+for measured pixel differences against the legacy renderer.
 
 **Mode pc.** NuWorld's runtime (`sim.c`) runs the effect:
 
@@ -390,6 +392,9 @@ slot CRASH_BREATH off            ; never
   its index takes the later line.
 - The file is read once, when the game starts. A bad line leaves the whole
   table as the game has it, and a warning in the log says why.
+- Place the file under `disc/STUFF` in the game's data directory. The
+  `--overlay` allowlist currently accepts level PTL/CPT sidecars and rejects
+  a standalone `PTLNAMES_PC.TXT`.
 
 ## Converting the disc's files
 
@@ -405,9 +410,10 @@ and reads each file back against the disc: every field the game reads and the
   revision reads.
 - With `--revision 1.03` (PAL 50 Hz) the PC files are ignored.
 - A converted file is `PTL 22` / `mode retail`.
-- To add mode pc effects, put them in a file of their own (the CPT or a
-  level's file in mode pc), or convert the whole file to `mode pc`. That changes its timing slightly (exact
-  births instead of frames) and its random numbers.
+- To add mode pc effects, write a level or cutscene file in `mode pc`. When
+  adapting converted effects, review the mode-specific fields, especially
+  bounce shapes and timing. Mode pc uses exact birth times within each step
+  and its own random streams.
 
 ## Errors you will meet
 
@@ -437,31 +443,30 @@ pass the 127 a level holds.
 
 - **Road A:** the text format and the converter. Captures were 410/410
   byte-identical against the binary files.
-- **Road B:** the mode pc runtime and the PC renderer. The renderer draws mode
-  retail effects within ±2/255 and passes the eye rule.
+- **Road B:** the mode pc runtime and the PC renderer. The native renderer
+  closely matches the legacy renderer on the tested converted effects,
+  with sparse colour differences documented below.
 - **Road C:** own images and flipbooks, smooth curves and variation, order and
   soft, lit, trail, repeat, on_death and the names table.
 - **One version.** The development versions 16 to 21 are gone; every file is
   `PTL 22`.
 
-Not done:
+Outside the current format scope:
 
-- **The editor does not support the text format.** It reads and writes only
-  the binary `.ptl`.
 - **Mode pc has no bounce shapes**, so there is no `on_bounce`. Only two disc
   effects use one: `Copy44`, in CASTLE and CAST_BUG. They keep working in mode
-  retail.
-- **Mode pc files have been tried in one level only.** That level is FIRE_R,
-  with hand-edited copies of the converted file.
-- **The names table has not been seen working in a level.** It has unit tests
-  and its line in the log.
+  retail. The bounce shapes model a plane, such as a floor or wall. Collision
+  with the level's geometry would require separate support.
 
 ## Limits
 
 These are things the format cannot express, or expresses only approximately.
 
 **Look and sampling**
-- Every curve is baked to 64 ages, smooth ones included.
+- Visual curves, including smooth ones, are baked to 64 samples by default.
+  Mode pc can opt in to 128 per effect. Mode retail uses 64. The option
+  affects visual sampling and leaves particle lifetime and flipbook timing
+  on their existing clock.
 - `colour_var` varies RGB only.
 - Flipbooks are at most 64×64 cells, and own images at most 4096 pixels a
   side.
@@ -509,20 +514,51 @@ These are things the format cannot express, or expresses only approximately.
 - At most 4 sounds and 8 spheres per mode pc effect.
 
 **Physics**
-- Particles do not collide with the level's geometry.
+- Mode pc particles follow their ballistic paths through level geometry.
+  Depth testing can hide them behind a surface, and `soft` can fade them at
+  the intersection. Neither changes their movement. The collision spheres
+  test characters against effects and do not bounce particles off scenery.
 - In space `local`, gravity runs along the emitter's own Y axis, while the
   collision spheres fall along the world's Y.
 
-**Time and cost**
+### Optional geometry collision for mode pc
+
+Add this when a new effect needs sparks, fragments or drops to respond to
+the shape of the level. The existing converted bounce effects already have
+their plane response through mode retail.
+
+1. Make collision opt-in per effect. Start with static terrain, point
+   particles and one impact per particle. Keep the existing closed-form
+   motion for other effects.
+2. On the game thread, sweep the segment from the previous position to the
+   new position for each eligible particle during its actual time alive in
+   the step. Work in world coordinates and start with world-space emitters.
+   Reuse the terrain BVH for candidates if its queries fit this use, then
+   find the earliest intersection and its surface normal. Check explicitly
+   for quick particles crossing thin surfaces between ticks.
+3. Store the hit time, position and outgoing velocity from restitution or
+   a stop rule. Evaluate motion in two segments and preserve the original
+   birth time for visual curves and flipbooks. Sample the appropriate
+   segment for each trail copy.
+4. Cap collision queries and measure CPU cost in particle-heavy scenes.
+   Verify collision-disabled captures, fast crossings and a trail through
+   the hit. Moving platforms, local emitters, finite particle radii and
+   repeated bounces can follow if effects require them.
+
+### Time and cost
+
 - Time is a float. After many hours in one level, births, flipbooks and trails
   would begin to step; the clock restarts with each level.
 - A mode pc effect without `max` grows its pool without bound. A full pool with
   `max` moves the whole pool at each birth.
 
 **Renderer**
-- The particles' vertex shader uses about 240 of the 256 uniform vectors that
-  OpenGL 3.3 guarantees. Any new per-effect value goes through a buffer
-  texture, as the lights do.
+- The particle renderer stores each effect's samples for sprite corners and
+  colours in a cache of 128 resident tables in one RGBA32F buffer texture.
+  Matching curves reuse a table across draws even when effects alternate.
+  Draws select the table by texel offset and sample count. A cache miss
+  uploads one table and replaces the oldest entry when the cache is full.
+  Lights use a separate buffer texture.
 
 ## Problems found and fixed in the final review
 
@@ -543,33 +579,109 @@ fixed:
 | Names table: a place given by name and by index | the first copy leaked | freed |
 | A UTF-8 byte order mark | rejected | skipped |
 | The `soft` depth copy | a scissor could cut it | the scissor is off for the copy |
-
-## Known issues still open
-
-- **Tidying a level's effects can leave the bridge's tables stale.**
-  `TidyAllEffects` moves effect slots to close gaps, but the bridge's per-slot
-  tables do not follow. This cannot happen while the PC files fill their slots
-  without gaps.
-- **Some GL state is left set after drawing.** Texture units 16 (depth) and 17
-  (lights) stay bound. The attribute divisors go back to 1 after a trail,
-  which assumes 1 was the value before. Neither affects the other renderers
-  today.
-- **Comments in the code cite documents that are gone.** `docs/ptl-spec.md`
-  and `docs/ptl-analisi.md` were removed; this page replaces them.
+| Tidying the game's effect slots | the bridge could keep using the old slot | move the bridge data and live emitter tags with each effect |
+| Soft and lit particle rendering | the depth and light texture bindings could remain set after the draw | restore both bindings and preserve the separate read and draw framebuffers during the depth copy |
 
 ## Verification
 
-Every capture is FIRE_R, on one GPU, compared byte for byte.
+The captures below used a single NVIDIA RTX 5060 Laptop GPU.
 
 **Regressions.**
 
-- The converted files (`mode retail`) are identical to the captures made
-  against the disc's binary files.
+- The converted `PTL 22` file in `mode retail` matches all 15 frames of the
+  previous converted `PTL 16` baseline. The 410-frame comparison against the
+  original disc files belongs to Road A and used the legacy renderer.
 - The mode pc test files of `lit`, `trail`, `on_death` and `repeat` are
-  identical to their captures before the move to one version.
-- The development files of versions 17 to 20, moved to `PTL 22`, change as
-  expected: their colour is now blended, their variation includes the
-  velocity, and every emitter is ordered by distance.
+  identical to their captures before the move to one version (10 frames
+  each). The variation test also matches its existing `PTL 22` reference
+  in all 10 frames.
+- A development `PTL 17` test file moved to `PTL 22` changes in all 10 frames.
+  Mode pc now always blends colour between sampled ages, uses velocity for
+  per-particle variation, and orders emitters at equal priority by distance.
+- The final 64-sample regression at FIRE_R matched the previous output byte
+  for byte in all 25 captures, 15 in mode retail and 10 in mode pc.
+- A mixed-resolution file at FIRE_R ran one effect at 128 and another at 64.
+  A short opacity pulse placed between two 64-sample points appeared in
+  2 of 10 captures with the higher resolution.
+- Mode pc loaded and ran test emitters in CAST_BUG (Knight Time) and CASTLE
+  (The Gauntlet), with 15 captures in each level.
+- In CAST_BUG, `slot 156 NamesProbe levels CAST_BUG` in
+  `PTLNAMES_PC.TXT` replaced the effect requested by the game's bug light.
+  All 15 frames changed when the remap was enabled. The replacement effect
+  had no placed emitter of its own. In CASTLE, outside the level mask,
+  all 15 frames matched the control without the names file.
+
+### Converted assets against the disc
+
+The current converter passed all 48 PTL/CPT round trips. The engine
+integration test matched the original effect and emitter tables in 39 of
+39 levels. The table below compares the native PC renderer on converted
+assets with the legacy renderer on the original assets on the same GPU.
+AVALANCH loaded its converted PTL and CPT.
+
+| Level | Byte-identical frames | Largest RGB channel difference | Most changed pixels in one frame |
+|---|---:|---:|---:|
+| FIRE_R | 0/15 | 4/255 | 57 |
+| CASTLE | 0/15 | 2/255 | 26 |
+| AVALANCH | 10/15 | 2/255 | 8 |
+
+With `NUWORLD_PCPTL=off`, the converted files still load and use the legacy
+particle renderer. All 45 frames across these three levels matched the
+original files byte for byte with that setting.
+
+### Curve sampling benchmark
+
+FIRE_R ran eight mode pc effects with 256 sprites per measured draw. One
+fixture changed the curve table between draws. The other reused matching
+curves across effects.
+The CPU column measures submission time within the particle renderer. The GPU
+column uses elapsed-time queries around the same pass. These are medians of
+three 24-draw batch means after 16 warm-up draws.
+
+| Curve storage | Samples | Changing tables, CPU / GPU (µs per draw) | Shared table, CPU / GPU (µs per draw) |
+|---|---:|---:|---:|
+| Uniform arrays | 64 | 4.529 / 0.925 | 4.796 / 1.301 |
+| Buffer texture | 64 | 8.958 / 13.756 | 3.071 / 0.927 |
+| Buffer texture | 128 | 8.838 / 13.704 | 3.163 / 0.943 |
+
+All 15 captures per fixture matched between storage methods at 64 samples.
+The buffer path was more expensive when draws changed tables and cheaper
+in the shared-table fixture. The 64- and 128-sample buffer timings were
+similar in both fixtures, and the higher sampling rate changed all 15
+frames of each. The timings cover particle draws on this GPU.
+
+### Resident curve cache benchmark
+
+The same GPU compared streaming the last table against keeping 128 tables
+resident. The timed region covers each particle draw and its table binding
+or upload. Each number is the median of three 24-draw batch means. The
+stress fixture alternates eight tables with 256 sprites per draw. The
+retail fixtures use the levels' converted files and the native renderer.
+
+| Workload | Streaming CPU / GPU (µs per draw) | Resident CPU / GPU (µs per draw) |
+|---|---:|---:|
+| FIRE_R stress, 64 samples | 27.04 / 26.84 | 3.67 / 0.94 |
+| FIRE_R stress, 128 samples | 9.00 / 14.02 | 5.56 / 0.96 |
+| FIRE_R converted retail | 4.78 / 12.15 | 2.98 / 1.01 |
+| CASTLE converted retail | 6.30 / 14.64 | 4.44 / 0.91 |
+
+All 60 captures matched byte for byte. The draw timings isolate the cache
+benefit and vary with the table sequence and driver state.
+
+The full scene render was also timed over the same 30 frames per run in
+streaming, resident, resident, streaming order. These ranges span the two
+run medians for each configuration. They exclude simulation, presentation
+and screenshot encoding.
+
+| Level | Streaming CPU / GPU (ms per frame) | Resident CPU / GPU (ms per frame) |
+|---|---:|---:|
+| FIRE_R | 0.909–0.954 / 0.491–0.904 | 0.875–0.876 / 0.640–0.812 |
+| CASTLE | 1.518–1.565 / 1.581–1.608 | 1.513–1.535 / 1.527–1.563 |
+
+All 34 saved frames per level matched across the four runs. CASTLE showed a
+small reduction in GPU scene time. FIRE_R's GPU timings overlapped. These
+results support keeping the cache for particle draws and show why the draw
+speedup alone cannot predict a gain in overall frame rate.
 
 **Each feature of trail, on_death and repeat against the same file without it:**
 

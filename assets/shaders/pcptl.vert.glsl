@@ -1,34 +1,34 @@
 /* NuWorld's particle effects (src/gfx/pcptl.c): one sprite an instance, six vertices. A particle moves as the game
-   moves it, p0 + v0 t + g t^2; its sprite's corners and colour come from the effect's look at its age (64 steps over
-   its life, the corners blended from one step to the next), placed on the screen as the game's particle program
+   moves it, p0 + v0 t + g t^2; its sprite's corners and colour come from samples of the effect's curves over
+   its life, the corners blended from one sample to the next, placed on the screen as the game's particle program
    places them: the corners added before the divide, so a sprite keeps its size whatever the camera's zoom. An effect
    in mode pc may show a flipbook: its rectangle a grid of cells, one cell a sprite at a time; and
    give each particle its own size, angle, spin and colour, the colour blended between ages; and take the
    level's lights at each particle's place; and leave a trail of copies of itself, each later than the one
    before and fainter, and repeat in a box round the camera. */
 layout(location = 0) in vec4 a_pos; /* position, birth time */
-layout(location = 1) in vec4 a_tex; /* velocity, ages a second (64 / life) */
+layout(location = 1) in vec4 a_tex; /* velocity, lifetime units per second (64 / life) */
 out vec2 v_uv;
-flat out vec4 v_col; /* one colour a sprite, never interpolated: 64 must stay 64 */
+flat out vec4 v_col; /* one colour per sprite */
 
 uniform mat4 u_lv;
 uniform vec4 u_sprite;     /* xy: GS units to clip space; zw: 1/16 texel to texture space */
 uniform vec4 u_head;       /* y the gravity, w the time */
 uniform uvec4 u_uv[2];     /* the texture rectangle's corners in 1/16 texel, as the game's list holds them */
-uniform vec4 u_corner[96]; /* 64 ages: v0 x y, v1 x y, v2 x y */
-uniform vec4 u_colour[64]; /* 64 ages: r g b a, 1 = the game's 0x80 */
+uniform samplerBuffer u_curves; /* packed corners, RGBA, then optional alternate RGBA */
+uniform ivec2 u_curve_table; /* first texel and samples per curve */
 uniform vec4 u_flip;       /* cols, rows, frames (0 no flipbook), frames a second (0 once over the life) */
 uniform vec4 u_rules;      /* z 1: a random first frame; w 1: coordinates on 16 bits (an effect's own image) */
 uniform vec4 u_vary[2];    /* size factor from, to; first angle from, to | spin from, to; 1 either way; colour:
-                              0 a step an age, 1 blended, 2 blended and towards u_colour2 */
+                              0 a step an age, 1 blended, 2 blended and towards the alternate colour */
 uniform vec4 u_wobble;     /* the corners' wobble: x amplitude (widened), x cycles, y amplitude, y cycles */
-uniform vec4 u_colour2[64];
 uniform vec4 u_lit;        /* x how much of the light (0 unlit), y the points, z 1 linear light, w exposure */
 uniform samplerBuffer u_lit_lights; /* frame 0-3, ambient 4, sun and zones 5-7 and 8-10, points 11-26, cones 27-34 */
 uniform vec4 u_trail;      /* x the copies following each particle, y the seconds between two */
 uniform vec4 u_repeat;     /* xyz the box round the camera the particles repeat in, w 1 on */
 
 const float TAU = 6.28318530717958647692;
+const float LIFE_AGE_SCALE = 64.0; /* particle data and flipbooks use this lifetime scale */
 
 /* A particle's own number from its birth, its place and its velocity (a burst's particles share the first two), one
    stream a use (salt): the same particle, the same values, every frame. Mode pc's only. */
@@ -117,7 +117,8 @@ vec3 lit_factor(vec3 p)
 vec2 corner(int age, int k)
 {
     int n = age * 6 + k * 2;
-    return vec2(u_corner[n >> 2][n & 3], u_corner[(n + 1) >> 2][(n + 1) & 3]);
+    vec4 pair = texelFetch(u_curves, u_curve_table.x + (n >> 2));
+    return (n & 2) != 0 ? pair.zw : pair.xy;
 }
 
 void main()
@@ -128,13 +129,16 @@ void main()
     int copies = 1 + int(u_trail.x);
     int copy = copies - 1 - gl_InstanceID % copies;
     float t = u_head.w - a_pos.w - float(copy) * u_trail.y;
-    float age = a_tex.w * t;
-    if (t < 0.0 || age > 62.9) {
+    float life_age = a_tex.w * t;
+    if (t < 0.0 || life_age > 62.9) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
-    int i = int(age) & 63, j = min(i + 1, 63);
-    float f = age - float(int(age));
+    int curve_samples = u_curve_table.y;
+    float curve_age = life_age * (float(curve_samples) / LIFE_AGE_SCALE);
+    int last_sample = curve_samples - 1;
+    int i = clamp(int(curve_age), 0, last_sample), j = min(i + 1, last_sample);
+    float f = fract(curve_age);
     vec2 offset = mix(corner(i, (c & 1) != 0 ? 2 : 0), corner(j, (c & 1) != 0 ? 2 : 0), f);
     if (c >= 2) {
         offset += mix(corner(i, 1), corner(j, 1), f);
@@ -142,7 +146,8 @@ void main()
     if (u_vary[1].w > 0.0 && (u_vary[0] != vec4(1.0, 1.0, 0.0, 0.0) || u_vary[1].xy != vec2(0.0))) {
         /* the sprite turned and sized as this particle's own, its wobble kept out of both; in GS units with x
            unwidened, where the angle curve turns it */
-        vec2 wob = mix(wobble_at(float(i) / 64.0), wobble_at(float(j) / 64.0), f);
+        /* Remove the wobble baked at these two curve sample positions before transforming the sprite. */
+        vec2 wob = mix(wobble_at(float(i) / float(curve_samples)), wobble_at(float(j) / float(curve_samples)), f);
         vec2 o = offset - wob;
         o.x /= 640.0 / 256.0;
         float spin = mix(u_vary[1].x, u_vary[1].y, particle_random(3u));
@@ -172,7 +177,8 @@ void main()
     if (u_flip.z > 0.0) {
         /* the cell of this frame: the rectangle cut in cols x rows, read left to right, top to bottom */
         int frames = int(u_flip.z), cols = int(u_flip.x);
-        int frame = u_flip.w > 0.0 ? int(floor(t * u_flip.w)) : min(int(age * u_flip.z / 64.0), frames - 1);
+        int frame = u_flip.w > 0.0 ? int(floor(t * u_flip.w)) :
+                                     min(int(life_age * u_flip.z / LIFE_AGE_SCALE), frames - 1);
         if (u_rules.z != 0.0) {
             frame += int(particle_hash(0u) % uint(frames));
         }
@@ -182,12 +188,16 @@ void main()
         tex = lo + ((tex - lo) + (hi - lo) * cell) / u_flip.xy;
     }
     v_uv = tex * u_sprite.zw;
-    vec4 col = u_colour[i];
+    int colour_start = u_curve_table.x + curve_samples * 3 / 2; /* six corner floats per sample */
+    vec4 col = texelFetch(u_curves, colour_start + i);
     if (u_vary[1].w > 0.0) {
         /* the colour at the particle's exact age, and its own point towards the second colour */
-        col = mix(u_colour[i], u_colour[j], f);
+        col = mix(col, texelFetch(u_curves, colour_start + j), f);
         if (u_vary[1].w > 1.0) {
-            col.rgb = mix(col.rgb, mix(u_colour2[i].rgb, u_colour2[j].rgb, f), particle_random(5u));
+            int alternate_start = colour_start + curve_samples;
+            vec3 alternate = mix(texelFetch(u_curves, alternate_start + i).rgb,
+                                 texelFetch(u_curves, alternate_start + j).rgb, f);
+            col.rgb = mix(col.rgb, alternate, particle_random(5u));
         }
     }
     if (u_lit.x > 0.0) {

@@ -9,6 +9,7 @@
 #include <SDL3/SDL.h>
 
 #include "port/terrainpc/nuterrpc.h"
+#include "terp_fixture.h"
 
 static int failures;
 
@@ -129,7 +130,7 @@ static size_t build(Buf *f, bool crc)
     }
     uint32_t flags = crc ? 1 : 0;
     memcpy(f->data, "TERP", 4);
-    uint16_t major = 1, minor = 0;
+    uint16_t major = NUTERRPC_MAJOR, minor = NUTERRPC_MINOR;
     memcpy(f->data + 4, &major, 2);
     memcpy(f->data + 6, &minor, 2);
     uint32_t n = BLOCKS, total = (uint32_t)f->size;
@@ -195,6 +196,7 @@ static void test_read(void)
     CHECK(!strcmp(terr->surfaces[0], "ground") && !strcmp(terr->layers[0], "water"));
     CHECK(!strcmp(terr->pieces[1].special, "lift") && terr->pieces[0].special == NULL);
     CHECK(terr->wall_count == 1 && terr->walls[0].points == 3 && terr->wall_points[2][1] == 4.0f);
+    CHECK(isnan(terr->walls[0].bottom) && isnan(terr->walls[0].top) && terr->shape_count == 0);
 
     NUTERRPCRECORD_s rec;
     NuTerrPCPieceRecord(terr, &terr->pieces[0], 0, &rec);
@@ -204,6 +206,121 @@ static void test_read(void)
     NuTerrPCPieceRecord(terr, &terr->pieces[1], 0, &rec);
     CHECK(rec.norm[1][1] == NUTERRPC_SINGLE_Y && rec.pnts[3][0] == 0.0f && rec.crush && rec.layer == 1);
     NuTerrPCFree(terr);
+}
+
+static void test_extensions(void)
+{
+    TerpFixture f = terp_fixture();
+    NUCOREPCERROR_s error;
+    NUTERRPC_s *terrain = NuTerrPCLoad(f.bytes, f.size, "1.1", &error);
+    CHECK(terrain != NULL);
+    if (!terrain) {
+        fprintf(stderr, "%s\n", error.text);
+        return;
+    }
+    CHECK(terrain->minor == 1 && terrain->wall_count == 1 && terrain->shape_count == 5);
+    CHECK(terrain->walls[0].bottom == 1 && terrain->walls[0].top == 2);
+    CHECK(terrain->shapes[3].kind == NUTERRPC_CYLINDER && terrain->shapes[3].layer == 1);
+    CHECK(terrain->shapes[4].special && strcmp(terrain->shapes[4].special, "lift") == 0);
+    NuTerrPCFree(terrain);
+
+    const struct { size_t offset; uint32_t value; const char *error; } bad[] = {
+        { 32 + 9 * 16 + 4, 0, "must-understand" },
+        { 32 + 10 * 16 + 4, 0, "must-understand" },
+        { f.whgt, 0, "one row per wall" },
+        { f.whgt + 8, 0x7F800000, "invalid bottom or top" },
+        { f.shap + 8, 4, "invalid kind" },
+        { f.shap + 8 + 12, 0, "not a rigid transform" },
+        { f.shap + 8 + 76, 0, "invalid size" },
+    };
+    for (size_t i = 0; i < SDL_arraysize(bad); i++) {
+        TerpFixture invalid = f;
+        terp_put32(&invalid, bad[i].offset, bad[i].value);
+        terp_seal(&invalid);
+        terrain = NuTerrPCLoad(invalid.bytes, invalid.size, "1.1", &error);
+        CHECK(!terrain && strstr(error.text, bad[i].error));
+        NuTerrPCFree(terrain);
+    }
+}
+
+static void test_sweeps(void)
+{
+    const float a[] = { 0, 1, -2 }, b[] = { 0, 2, 2 }, move[] = { -4, 0, 0 };
+    const float middle[] = { 2, 1.5f, 0 }, above[] = { 2, 3, 0 }, below[] = { 2, 0, 0 };
+    const float rim[] = { 2, 2.25f, 0 }, open[] = { 0, NAN, -2 }, descending[] = { -3, -2, 0 };
+    NUTERRPCCONTACT_s hit = { 0 };
+    CHECK(NuTerrPCWallSweep(a, b, middle, move, 0.5f, 2, &hit) && fabsf(hit.time - 0.375f) < 1e-5f);
+    CHECK(!NuTerrPCWallSweep(a, b, above, move, 0.5f, 2, &hit));
+    CHECK(!NuTerrPCWallSweep(a, b, below, move, 0.5f, 2, &hit));
+    CHECK(NuTerrPCWallSweep(a, b, rim, move, 0.5f, 2, &hit) && fabsf(hit.normal[1] - 0.5f) < 1e-5f);
+    CHECK(NuTerrPCWallSweep(a, b, above, descending, 0.5f, 2, &hit) && hit.normal[1] > 0);
+    CHECK(NuTerrPCWallSweep(open, b, below, move, 0.5f, 2, &hit));
+    const float on_wall[] = { 0, 1.5f, 0 };
+    CHECK(NuTerrPCWallSweep(a, b, on_wall, move, 0.5f, 2, &hit) && hit.overlap && hit.normal[0] == 1);
+
+    NUTERRPCPOSE_s pose = { .axis = { { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } } };
+    const float start[] = { 0, 4, 0 }, down[] = { 0, -6, 0 }, miss[] = { 1.51f, 4, 0 };
+    for (uint16_t kind = NUTERRPC_SPHERE; kind <= NUTERRPC_CYLINDER; kind++) {
+        NUTERRPCSHAPE_s shape = { .kind = kind, .size = { 1, kind != NUTERRPC_SPHERE, 1 } };
+        float expected = kind == NUTERRPC_CAPSULE ? 0.25f : 5.0f / 12;
+        CHECK(NuTerrPCShapeSweep(&shape, &pose, start, down, 0.5f, 2, &hit));
+        CHECK(fabsf(hit.time - expected) < 1e-5f && hit.normal[1] > 0.999f);
+        CHECK(!NuTerrPCShapeSweep(&shape, &pose, miss, down, 0.5f, 2, &hit));
+    }
+    /* Affine sweep with a mover whose Y radius differs from X and Z. */
+    const NUTERRPCSHAPE_s ball = { .kind = NUTERRPC_SPHERE, .size = { 1, 0, 0 } };
+    pose.axis[1][1] = 0.5f;
+    CHECK(NuTerrPCShapeSweep(&ball, &pose, start, down, 0.5f, 2, &hit) && fabsf(hit.time - 0.5f) < 1e-5f);
+    const float off_axis[] = { 0.75f, 4, 0 };
+    CHECK(NuTerrPCShapeSweep(&ball, &pose, off_axis, down, 0.5f, 2, &hit));
+    CHECK(hit.time > 0.5f && hit.normal[0] > 0.1f && hit.normal[1] > 0.1f);
+}
+
+static void test_edges(void)
+{
+    for (int paired = 0; paired < 2; paired++) {
+        TerpFixture f = terp_seam_fixture(true, paired);
+        NUCOREPCERROR_s error;
+        NUTERRPC_s *terrain = NuTerrPCLoad(f.bytes, f.size, "EDGE", &error);
+        CHECK(terrain && terrain->edge_masks && terrain->edge_masks[0] == 2 && terrain->edge_masks[1] == 2);
+        if (terrain) {
+            NUTERRPCRECORD_s record;
+            NuTerrPCPieceRecord(terrain, &terrain->pieces[0], 0, &record);
+            CHECK(record.has_edges && record.internal_edges == 2);
+            terrain->pieces[0].matrix[0] = -1;
+            NuTerrPCPieceRecord(terrain, &terrain->pieces[0], 0, &record);
+            CHECK(!record.has_edges);
+        }
+        NuTerrPCFree(terrain);
+        f.bytes[f.size - 1] = 8;
+        terp_seal(&f);
+        terrain = NuTerrPCLoad(f.bytes, f.size, "EDGE", &error);
+        CHECK(!terrain && strstr(error.text, "EDGE row 1"));
+        NuTerrPCFree(terrain);
+    }
+}
+
+static void test_skin(void)
+{
+    TerpFixture f = terp_mesh_fixture(false, true, 1);
+    NUCOREPCERROR_s error;
+    NUTERRPC_s *terrain = NuTerrPCLoad(f.bytes, f.size, "skin", &error);
+    CHECK(terrain && terrain->skin && terrain->pieces[0].kind == NUTERRPC_SKINNED);
+    if (terrain) {
+        CHECK(strcmp(terrain->skin[1].bone[1], "bend") == 0 && terrain->skin[1].weight[1] == 0.5f);
+    }
+    NuTerrPCFree(terrain);
+    TerpFixture bad = f;
+    terp_put32(&bad, 32 + 6 * 16 + 4, 0);
+    terp_seal(&bad);
+    terrain = NuTerrPCLoad(bad.bytes, bad.size, "skin", &error);
+    CHECK(!terrain && strstr(error.text, "must-understand"));
+    NuTerrPCFree(terrain);
+    terp_put32(&f, f.size - 16, 0x3f000000);
+    terp_seal(&f);
+    terrain = NuTerrPCLoad(f.bytes, f.size, "skin", &error);
+    CHECK(!terrain && strstr(error.text, "weights must sum"));
+    NuTerrPCFree(terrain);
 }
 
 /* A rotated fixed piece: points moved, normals worked out again. */
@@ -265,6 +382,16 @@ static void test_refusals(void)
     expect_refused(&f, "version");
 
     build(&f, true);
+    f.data[6] = 0; /* The base blocks alone still require version 1.1. */
+    expect_refused(&f, "TERP version 1.0 is obsolete");
+
+    build(&f, true);
+    f.data[6] = 2;
+    terr = load(&f, &error);
+    CHECK(terr && terr->minor == 2);
+    NuTerrPCFree(terr);
+
+    build(&f, true);
     f.size -= 16;
     expect_refused(&f, "bytes");
 
@@ -284,7 +411,8 @@ static void test_refusals(void)
 
 static void test_surfaces(void)
 {
-    static const char good[] = "; names\nsurface ground 0\nsurface ice 10\nlayer none 0\nlayer water 1\n";
+    static const char good[] = "; names\nsurface ground 0\nsurface ice 10\nlayer none 0\nlayer water 1\n"
+                               ";@ surface_props ground friction 1 flags legacy_08 step 141 142\n";
     NUCOREPCERROR_s error;
     NUTERRPCSURFACES_s *t = NuTerrPCSurfacesLoad(good, sizeof(good) - 1, "surfaces.txt", &error);
     CHECK(t);
@@ -294,10 +422,40 @@ static void test_surfaces(void)
     if (t) {
         CHECK(NuTerrPCSurfaceNumber(t, "ice") == 10 && NuTerrPCSurfaceNumber(t, "mud") == -1);
         CHECK(NuTerrPCLayerNumber(t, "water") == 1 && NuTerrPCLayerNumber(t, "none") == -1);
+        const char edits[] = " ;@ surface_props ground friction 0.4 flags reflect+slide dust 2 3 0.125 1 -1\r\n"
+                             ";@ layer_props water step 45 46 transition 71 -1\n"
+                             ";@ layer_bit mist 31 water\n;@ layer_bit trigger 0\n"
+                             ";@ layer_query ray mist water\n;@ layer_query ray trigger\n"
+                             ";@ layer_query movement none\n";
+        NUTERRPCSURFACES_s *custom = NuTerrPCSurfacesOverlay(edits, sizeof(edits) - 1, "overlay", t, &error);
+        CHECK(custom);
+        if (custom) {
+            const NUTERRPCMATERIAL_s *m = &custom->material[0][0];
+            CHECK(m->friction == 0.4f && m->flags == 0x24 && m->step[0] == 141);
+            CHECK(m->dust == 2 && m->period == 3 && m->dust_height == 0.125f && m->moving == 1);
+            CHECK(custom->material[1][1].step[1] == 46 && custom->material[1][1].exit == -1);
+            CHECK(NuTerrPCSurfaceNumber(custom, "ice") == 10 && NuTerrPCLayerNumber(custom, "water") == 1);
+            CHECK(NuTerrPCLayerNumber(custom, "mist") == 63 && custom->layer_bits[31].profile == 1);
+            CHECK(NuTerrPCLayerMask(custom, "mist") == (UINT64_C(1) << 63));
+            CHECK(NuTerrPCLayerMask(custom, "water") == (UINT64_C(1) << 17));
+            CHECK(custom->queries[NUTERRPC_QUERY_RAY] ==
+                  ((UINT64_C(1) << 63) | (UINT64_C(1) << 32) | (UINT64_C(1) << 17)));
+            CHECK(custom->queries[NUTERRPC_QUERY_MOVEMENT] == 0 &&
+                  (custom->query_present & (1u << NUTERRPC_QUERY_MOVEMENT)));
+        }
+        NuTerrPCSurfacesFree(custom);
         NuTerrPCSurfacesFree(t);
     }
     static const char *const bad[] = { "surface a 0\nsurface b 0\n", "surface a 16\n", "material a 1\n",
-                                       "surface a x\n", "layer a 11\n" };
+                                       "surface a x\n", "layer a 11\n",
+                                       "surface a 0\n;@ surface_props a flags bounce+bounce\n",
+                                       "surface a 0\n;@ surface_props a dust 5 0 0 0 -1\n",
+                                       "surface a 0\n;@ surface_props a friction nan\n",
+                                       "surface a 0\n;@ surface_props a friction 1 friction 2\n",
+                                       "surface a 0\n;@ surface_props a dust 5 1 inf 0 -1\n",
+                                       ";@ layer_bit a 32\n", ";@ layer_bit a 31\n;@ layer_bit b 31\n",
+                                       "layer water 1\n;@ layer_bit water 5\n", ";@ layer_query ray unknown\n",
+                                       ";@ layer_bit a 0 unknown\n" };
     for (size_t k = 0; k < sizeof(bad) / sizeof(*bad); k++) {
         t = NuTerrPCSurfacesLoad(bad[k], strlen(bad[k]), "surfaces.txt", &error);
         CHECK(!t && strstr(error.text, "surfaces.txt:"));
@@ -377,6 +535,10 @@ static void test_folder(const char *dir)
 int main(int argc, char **argv)
 {
     test_read();
+    test_extensions();
+    test_sweeps();
+    test_edges();
+    test_skin();
     test_bytes_freed();
     test_moved();
     test_refusals();

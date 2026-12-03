@@ -19,6 +19,8 @@ NwTerScan nw_terpc_piece_scan(const TerrainSetType *terrain, const s16 *pieces, 
 NwTerScan nw_terpc_cell_scan(const TerrainSetType *terrain, float minx, float minz, float maxx, float maxz);
 NwTerScan nw_terpc_wall_scan(const WallSplineType *wall, float minx, float minz, float maxx, float maxz);
 void nw_terpc_scan_reset(const char *level);
+void nw_terpc_scan_skin_dirty(TerrainSetType *terrain, const TerrainGroupType *cell,
+                              const void *models, const void *models_end);
 int nw_terpc_scan_slot(int available, int wall);
 struct nuvec_s *nw_terpc_wall_points(void);
 bool nw_terpc_wall_add(const struct nuvec_s *segment, int retail_limit);

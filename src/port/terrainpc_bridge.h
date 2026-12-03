@@ -10,7 +10,7 @@
 
 struct nugscn_s;
 
-/* NUWORLD_TERPC: off (the default: only the disc's .TER), on (NOME_PC.TER where there is one), check (both: the game
+/* NUWORLD_TERPC: on (the default: NOME_PC.TER when valid), off (disc .TER), check (both: the game
    plays the .TER and the log says whether NOME_PC.TER gives the same). */
 typedef enum NwTerPCMode {
     NW_TERPC_OFF,
@@ -29,6 +29,11 @@ bool nw_terpc_read(const char *name, s32 situ, short **store, TerrainSetType *te
 
 /* How many NOME_PC.TER the game has loaded in place of a .TER since it started. */
 unsigned nw_terpc_loaded_files(void);
+void nw_terpc_surfaces_init(void);
+
+/* Wall scan candidates keep their vertical interval in the two spare Y coordinates. */
+void nw_terpc_wall_heights(const TerrainSetType *terrain, const struct nuvec_s *segment, float heights[2]);
+
 
 /* Mode check: NOME_PC.TER read aside and compared with what ReadTerrain read from the .TER; one log line. */
 void nw_terpc_check(const char *name, s32 situ, const TerrainSetType *terrset, s32 count);

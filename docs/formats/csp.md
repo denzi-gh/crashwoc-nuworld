@@ -29,8 +29,8 @@ This page is the whole reference: the binary byte by byte, the text
 vocabulary, how the game plays a shot, conversion from `.cut`, the tools and
 what is still open. The container, schema, curves and transforms are the same
 as ANP's and are also described in [README.md](README.md); they are repeated
-here so that this page stands alone. The legacy `.cut` itself is described in
-[../cut-format.md](../cut-format.md) (Italian).
+here so that this page stands alone. See [Converting a .cut](#converting-a-cut)
+for the legacy format.
 
 ## At a glance
 
@@ -146,7 +146,7 @@ the offset of the first byte.
 
 ### Section order
 
-The editor writes `META`, `SCHM`, `STRS`, `CURV`, `XFRM`, `CAMS`, `RIGS`,
+A CSP writer emits `META`, `SCHM`, `STRS`, `CURV`, `XFRM`, `CAMS`, `RIGS`,
 `CHRS`, `LOCS`, `SIGS`, `TRGS`, `BNDS`, `CUT1`. A reader does not depend on
 the order. Below, a `ref` names the table it points into.
 
@@ -452,9 +452,9 @@ give back the original file byte for byte.
 {"cut": 1, "patch": [{"at": ["base"], "set": "0x10f90020"}, {"at": ["rigids", "rigids", 3, "pad"], "set": 7}]}
 ```
 
-The editor's `to-cut` rebuilds the `.cut` and applies the entries in order.
-Each one, at the path `at` in the dictionary the editor's `cut_tool.dump`
-gives, sets a value (`set`), removes a key (`delete`), or in a list replaces
+A round-trip converter rebuilds the `.cut` and applies the entries in order.
+The `at` path points to a field in the decoded `.cut` record tree. An entry
+sets a value (`set`), removes a key (`delete`), or in a list replaces
 `n` items from index `i` with others (`"splice": [i, n, [items]]`). Only PS2
 leftovers go there: exporter addresses, padding, the never-written `dtime` of
 the last key, the key past the last, irregular `key_ixs`, the order of the name
@@ -469,8 +469,6 @@ Files of minor 2 may hold the tables `camera_sample` (in `CAMS`),
 `rigid_sample` (in `RIGS`), and `palette_sample` with `palette_matrix` and a
 skeleton signature (`rig_lo`, `rig_hi`) (in `CHRS`). They are not part of the
 format: readers ignore them and play the curves, and no tool writes them.
-`csp_tool.py fidelity --remove` (or «Togli campioni» in the editor) strips
-them.
 
 ## Evaluating a shot
 
@@ -506,9 +504,8 @@ without values (off).
 
 The C reader is `src/port/nucorepc/txt.c` (lines and blocks) with the
 vocabularies in `src/port/gcutpc/config.c` (the `.TXT`) and
-`src/port/gcutpc/movies.c` (`MOVIES.TXT`); the Python one is the editor's
-`csp_txt.py`. They have the same words in the same order and refuse the same
-things; `config.c` is the exact list of words, value types and ranges.
+`src/port/gcutpc/movies.c` (`MOVIES.TXT`). See `config.c` for the supported
+keywords, value types and ranges.
 
 A real one, the logos up to the title screen (`LEVELS\B\LOGOS\LOGOSR.TXT`,
 comments removed and the `ats` list shortened):
@@ -724,7 +721,7 @@ come from** differs.
 - **Not for the titles when the game's own title menu is on**
   (`nw_profile.title_menu`): that menu reads the logos' `.cut` animations.
 - **A newer `.cut` wins.** If the `.cut` comes from a newer overlay than the
-  `.csp` (a mod's cutscene, or the editor's "play from the game"), the `.cut`
+  `.csp`, the `.cut`
   plays and the log says so (`nw_vfs_slot`, `src/vfs/vfs.h`). An overlay may
   add `NAME.CSP` and `NAME.TXT` beside a disc `NAME.CUT`; without that `.cut`
   they are refused (ctest `vfs`).
@@ -815,8 +812,7 @@ chunks with bit masks, the same family as the `.ani` files
 ([anp.md](anp.md#the-legacy-files)). The record layouts are in
 `decomp/include/gamelib/gcutscn.h` and `decomp/include/nu3d/nuanim.h`; the
 port's loader, `src/port/gcutscn.c`, reads them with bounds checks and is a
-good model for a parser. The full analysis, in Italian, is
-[../cut-format.md](../cut-format.md).
+good model for a parser.
 
 Its limits explain the new format: at most 10 camera ids, locators counted in
 a byte, one scene per cutscene, a camera that is only a matrix, no events,
@@ -824,7 +820,7 @@ audio or subtitles, and characters tied by name to a table in code.
 
 ### The mapping
 
-What the editor's `csp_cut.from_cut` does:
+The converter maps the original records as follows.
 
 - **Mirror.** The game computes camera, rigid, character and locator matrices
   in the exporter's space and then mirrors them on z (it negates `_02`, `_12`,
@@ -860,85 +856,18 @@ What the editor's `csp_cut.from_cut` does:
 From its last frame on, the old engine read an animation 0.01 frame before its
 end. That is the one engine habit that changed a pose visibly, so a CSP made
 from a `.cut` gets it as plain keys, in a second step after the lossless
-conversion: `csp_tool.py end-as-shown file.csp` gives each Hermite curve still
-moving at the end of its animation a key 0.01 frame before the end and a last
-key held at that value. The format and the reader do not change. A CSP for the
-game is made with `csp_tool.py from-cut` then `end-as-shown`.
-
-## Tools
-
-The editor, «Crash WoC Editor» (`C:/_Altro/GitHub/crashWoCEditor`, not in this
-repository; Python standard library only, Italian interface), holds the
-reference writer and evaluator: `csp_schema.py`, `csp_file.py`,
-`csp_format.py` (the records, in one place), `csp_doc.py` (CSP and its JSON
-twin), `csp_txt.py` (the text), `csp_cut.py` (`.cut` to CSP and back),
-`csp_eval.py` (the reference evaluator), `csp_verify.py`.
-
-`csp_tool.py`, the command line:
-
-| Command | What |
-|---|---|
-| `dump file.csp [-o file.json]` | the CSP as its JSON twin |
-| `pack file.json -o file.csp` | the JSON twin as a CSP |
-| `from-cut file.cut -o file.csp` | a `.cut` as a CSP, nothing lost (with `CUT1`) |
-| `to-cut file.csp -o file.cut` | back to the `.cut` it came from |
-| `txt file.txt [--movies]` | a `.TXT` (or `MOVIES.TXT`) checked and written out in order |
-| `check folder` | every `.cut` under the folder through a CSP and back, and the CSP evaluated against the `.cut` |
-| `samples file.csp -o file.samples [--step 0.5]` | reference values for the C reader's test |
-| `fidelity file.csp --remove [-o file.csp]` | an old CSP's exact samples taken out |
-| `bezier file.csp [-o file.csp]` | its Hermite and linear curves as Bézier curves with the same motion, handles to move |
-| `end-as-shown file.csp [-o file.csp]` | the end of each animation as the old engine showed it, as plain keys |
-| `curves file.csp export.json [-o] [--name] [--kind camera\|rigid]` | curves exported from Blender (`blender_csp_curves.py`) put on a camera or an object |
-
-In the editor window (`cut_tool_gui.py`), PC tab, page «Filmati .csp»:
-
-- **«Editor curve…»**, the graphical curve editor (`csp_curve_editor.py`):
-  keys and Bézier handles of cameras and objects, undo, save. Vector curves
-  are shown, not edited.
-- **«Maniglie Bézier»** and **«Curve da Blender…»**: the `bezier` and `curves`
-  commands.
-- **«Esporta glTF…» / «Importa glTF…»** (`csp_gltf.py`): cameras and objects
-  to glTF 2.0 and back, for Blender, 3ds Max or Maya. Back in, a node's
-  translation, rotation (a quaternion) and scale become vector curves key for
-  key; visibility, camera switches and signals travel in glTF `extras`. A node
-  under a moving or unevenly scaled parent is baked, a key every half frame.
-  Characters' bones come through the glTF of the ANP tools, a key a frame,
-  without handles. The Blender add-on is in the editor's `blender/` folder.
-- **«Vedi in 3D»**: the 3D view opens a `.csp` and plays it as its curves
-  make it, with the scene, models, lights and sounds of the `.cut` of the same
-  name (or the scene its `.txt` names). Saved unchanged, the file comes back
-  identical; after an edit it is written again as a CSP (signals and lens
-  kept, `CUT1` and exact samples dropped). Bézier and linear curves are played
-  but edited only in the curve editor, Blender or the JSON. "Play from the
-  game" («Avvia dal gioco») works for `.cut` files only.
-- **«Togli campioni»**: the `fidelity --remove` command.
-
-`blender_csp_curves.py`, run inside Blender, exports an object's F-curves to
-the editor in one of two modes, chosen per object:
-
-| Mode | When | What reaches the CSP | Editable afterwards |
-|---|---|---|---|
-| handles kept | rotation mode XZY Euler, object moved by its own F-curves | Blender's keys and Bézier handles, changed to the game's axes channel by channel (location X Z Y; rotation -X -Z -Y; scale X Z Y; a camera a quarter turn more on `rx`) | yes: handles move in Blender or the JSON |
-| baked | any other rotation mode, a parent, constraints, drivers, or `--bake` | a key every half frame (`--step`) from the matrix Blender shows | no: change it in Blender and export again |
-
-Blender's frame 0 is the shot's frame 1 (`--first-frame` changes it);
-`--axes game` exports without the axis change. A shear (a child turned under
-an unevenly scaled parent) has no form in a cutscene and is refused. Both modes
-match Blender within 1.6e-6 on the half frames the game plays.
-
-The CSPs in use are made with `csp_tool.py from-cut` and `end-as-shown`. CSPs
-made from disc files are game data and are not published; the TXTs are written
-from the decomp's tables and live in the repository.
+conversion. For each Hermite curve still moving at the end, insert a key
+0.01 frame before the end and hold its value through the last key.
 
 ## Verification and accuracy
 
 - **Lossless.** All 22 cuts (the 18 on the disc and the 4 made for the
   opening) go `.cut` to CSP to bytes to CSP to `.cut` and give back the same
-  dictionary and the same bytes (`csp_tool.py check`); a CSP read and written
+  dictionary and the same bytes. A CSP read and written
   again is byte-identical. The check also evaluates each CSP against its
   `.cut` (cameras and rigids at every half frame, within 1e-5).
-- **C reader = Python reference.** `nuworld_test_gcutpc --samples` and
-  `tests/csp_pose_samples.py` compare the C reader with `csp_eval.py` on every
+- **Pose verification.** `nuworld_test_gcutpc --samples` and
+  `tests/csp_pose_samples.py` compare the C reader with reference samples on every
   shot, within 7e-6. ctest `gcutpc`, `gcutpc-txt` and `gcutpc-player` cover
   what the reader, the TXT vocabulary and the player accept and refuse;
   `cut-txt-tables` checks the generated TXTs against `game/cut.c`'s tables;
@@ -946,13 +875,13 @@ from the decomp's tables and live in the repository.
 - **Captures.** A/B captures are compared only on the same GPU and in the same
   run. A change that should not alter the picture must give byte-identical
   captures. CSP against `.cut` differs slightly by design (the old engine
-  stepped angles): after `end-as-shown`, edges move by less than a pixel.
+  stepped angles). With the final poses held, edges move by less than a pixel.
 
 ## Note: a cutscene runtime of the port's own, later
 
 The CSP plays on the game's runtime ([above](#one-runtime-for-cut-and-csp)).
 CSP does not depend on that runtime, so a runtime of the port's own can replace
-it later without changing the format, the reader or the editor:
+it later while keeping the existing format and reader.
 
 - **Already there:** the reader (`src/port/gcutpc`, pure C, knows nothing of
   the game) evaluates any shot at any time; the PC movie player (`movie.c`,

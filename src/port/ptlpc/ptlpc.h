@@ -22,6 +22,8 @@ enum { NW_PTLPC_SOUND_START, NW_PTLPC_SOUND_STOP, NW_PTLPC_SOUND_PARTICLE, NW_PT
 enum { NW_PTLPC_COLOUR, NW_PTLPC_ALPHA_CURVE, NW_PTLPC_WIDTH, NW_PTLPC_HEIGHT, NW_PTLPC_ANGLE, NW_PTLPC_SPHERE,
        NW_PTLPC_COLOUR_VAR, NW_PTLPC_CURVES };
 #define NW_PTLPC_ENVELOPES 5
+#define NW_PTLPC_DEFAULT_SAMPLES 64
+#define NW_PTLPC_MAX_SAMPLES 128
 
 /* The reference camera's scales (docs/formats/ptl.md), the same doubles as tools/ptl_convert.py. */
 #define NW_PTLPC_K_X 0x1.e7c59e18dd2fcp+11 /* 1536 cot(0.375): GS units per game unit, horizontal */
@@ -37,7 +39,7 @@ enum {
     NW_PTLPC_W_FILTER, NW_PTLPC_W_WOBBLE_X, NW_PTLPC_W_WOBBLE_Y, NW_PTLPC_W_SPHERES, NW_PTLPC_W_SPACE,
     NW_PTLPC_W_FLIPBOOK, NW_PTLPC_W_FLIPBOOK_RATE, NW_PTLPC_W_FLIPBOOK_START, NW_PTLPC_W_LIFE_VAR,
     NW_PTLPC_W_SIZE_VAR, NW_PTLPC_W_ROTATION_START, NW_PTLPC_W_SPIN, NW_PTLPC_W_ORDER, NW_PTLPC_W_SOFT,
-    NW_PTLPC_W_LIT, NW_PTLPC_W_TRAIL, NW_PTLPC_W_REPEAT, NW_PTLPC_W_ON_DEATH,
+    NW_PTLPC_W_LIT, NW_PTLPC_W_TRAIL, NW_PTLPC_W_REPEAT, NW_PTLPC_W_ON_DEATH, NW_PTLPC_W_CURVE_SAMPLES,
     NW_PTLPC_W_CURVE /* + the curve's index */
 };
 
@@ -82,6 +84,7 @@ typedef struct NwPtlPCEffect {
     NwPtlPCCurve curves[NW_PTLPC_CURVES];
     int32_t spheres;
     int32_t space; /* mode pc: NW_PTLPC_WORLD (the default) or NW_PTLPC_LOCAL */
+    int32_t curve_samples; /* mode pc visual curves: 64 or 128 */
     /* mode pc: the rect a grid of cols x rows cells, frames of them shown in reading order; at rate frames a
        second, looping, or (rate 0) once over the particle's life; from the first or from a random one. */
     int32_t flipbook[3]; /* cols, rows, frames */
@@ -178,6 +181,7 @@ typedef struct NwPtlPCRetailType {
     const NwPtlPCRetailKey *envelope[NW_PTLPC_ENVELOPES]; /* game units, sampled by the game at the 64 ages */
     uint32_t envelope_count[NW_PTLPC_ENVELOPES];
     bool envelope_smooth[NW_PTLPC_ENVELOPES]; /* mode pc: sampled by NwPtlPCPchip; never in mode retail */
+    int32_t curve_samples;
 } NwPtlPCRetailType;
 
 typedef struct NwPtlPCRetailEmitter {
@@ -209,16 +213,17 @@ double NwPtlPCPchip(const double t[4], const double v[4], double x);
 /* Value v of curve c at age t (0 to 1), straight or smooth as the curve says: the mode pc runtime's and the bridge's. */
 double NwPtlPCCurveAt(const NwPtlPCCurve *c, int v, float t);
 
-/* The PC render path (docs/ptl-analisi.md, strada B; src/gfx/pcptl.c): how an effect looks at the 64 ages the game
-   samples, computed from the file's curves with the PC's own arithmetic (round to nearest, the C library's sin and
+/* The PC render path (docs/formats/ptl.md; src/gfx/pcptl.c): an effect sampled over its life,
+   computed from the file's curves with the PC's own arithmetic (round to nearest, the C library's sin and
    cos), never with the game's. corner: the sprite's three corners as the game's particle program places them, in
    GS units, x already widened by 640/256 (v0 x y, v1 x y, v2 x y); colour: r g b a, 1 the game's 0x80; rules: x 1
    for an effect in mode retail, whose colour and alpha the PC path rounds as the game's renderer does (docs/formats/ptl.md),
    0 otherwise. */
-#define NW_PTLPC_AGES 64
 typedef struct NwPtlPCLook {
-    float corner[NW_PTLPC_AGES][6];
-    float colour[NW_PTLPC_AGES][4];
+    float corner[NW_PTLPC_MAX_SAMPLES][6];
+    float colour[NW_PTLPC_MAX_SAMPLES][4];
+    int32_t curve_samples;
+    uint32_t curve_hash;
     float rules[4];
     float flip[4]; /* mode pc's flipbook: cols, rows, frames (0 none), frames a second (0 once over the life) */
     float own[4];  /* x the id of the effect's own image (src/gfx/pcptl.c, 0 the material's), y 1 nearest, z 1 a random
@@ -229,7 +234,7 @@ typedef struct NwPtlPCLook {
        keeps out of a particle's own turn and size. */
     float vary[8];
     float wobble[4];
-    float colour2[NW_PTLPC_AGES][4];
+    float colour2[NW_PTLPC_MAX_SAMPLES][4];
     float soft[4]; /* x the depth a sprite fades over into the geometry behind it, 0 none */
     /* mode pc: the level's lights on the particles (the bridge's, each frame, for each lit emitter). lit: x how
        much of the light (0 unlit), y the points given, z 1 linear light (the level's tone on), w the exposure as a

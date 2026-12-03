@@ -1,0 +1,12 @@
+--- a/include/game/gametypes.h
++++ b/include/game/gametypes.h
+@@ -703,7 +703,8 @@
+     s32 axis;                           /* 0x2F8 */
+     struct nuvec_s lastnormal;          /* 0x2FC  last ground normal */
+     struct nuvec_s storelastnormal;     /* 0x308 */
+-    char pad_314[0x338 - 0x314];
++    u32 platform_generation;           /* 0x314  host clone lifetime */
++    char pad_318[0x338 - 0x318];
+     s32 onground;                       /* 0x338  ground contact bits */
+     s32 platformid;                     /* 0x33C  platform rolled on, -1 for none */
+     struct nuvec_s platformnormal;      /* 0x340 */

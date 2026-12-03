@@ -173,16 +173,30 @@ static void nw_heap_side_free(size_t i)
     nw_heap_stale = true;
 }
 
-void nw_heap_release(const void *host)
+static size_t nw_heap_side_index(const void *host)
 {
     for (size_t i = 0; i < nw_heap_nlive; i++) {
         const NwHeapSide *side = nw_heap_live[i];
         for (size_t r = 0; r < side->nrecs; r++) {
             if ((uintptr_t)host - (uintptr_t)side->recs[r].host < side->recs[r].size) {
-                nw_heap_side_free(i);
-                return;
+                return i;
             }
         }
+    }
+    return nw_heap_nlive;
+}
+
+NwHeapSide *nw_heap_side_for(const void *host)
+{
+    size_t i = nw_heap_side_index(host);
+    return i < nw_heap_nlive ? nw_heap_live[i] : NULL;
+}
+
+void nw_heap_release(const void *host)
+{
+    size_t i = nw_heap_side_index(host);
+    if (i < nw_heap_nlive) {
+        nw_heap_side_free(i);
     }
 }
 

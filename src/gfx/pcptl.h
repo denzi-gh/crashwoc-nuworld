@@ -1,18 +1,16 @@
-/* NuWorld's own path for particle effects (docs/ptl-analisi.md, strada B): the particle groups of effects read from a
-   PTL 22 file, drawn with native GL shaders, float colours, the hardware's texture filtering, GL blending and the alpha
-   test as discard. Nothing of the VU program's table or of the GS's arithmetic: the effect's look comes from the file's
-   curves (src/port/ptlpc/look.c). The particles themselves are the game's, unchanged. It sits beside the legacy path
-   (vu.c's PTL program), which keeps drawing the groups of effects read from disc files. */
+/* NuWorld's GL renderer for text particle effects (docs/formats/ptl.md). Effects use look data baked from the file's
+   curves (src/port/ptlpc/look.c). Mode retail uses the game's simulation and mode pc uses src/port/ptlpc/sim.c.
+   The legacy renderer still draws groups loaded from the disc's binary files. */
 #ifndef NUWORLD_GFX_PCPTL_H
 #define NUWORLD_GFX_PCPTL_H
 
 #include <stdbool.h>
 #include <stdint.h>
 
-#define NW_PCPTL_AGES 64
+#define NW_PCPTL_MAX_SAMPLES 128
 #define NW_PCPTL_NONE UINT32_MAX /* NwCmd.pcptl of a group the legacy path draws */
 
-/* An effect's look at the game's 64 ages (the layout of src/port/ptlpc's NwPtlPCLook): the sprite's corners v0, v1,
+/* An effect's sampled look (the layout of src/port/ptlpc's NwPtlPCLook): the sprite's corners v0, v1,
    v2 in GS units before the divide, its colour, 1 being the game's 0x80, and its rules: x 1 for an effect in mode
    retail (docs/formats/ptl.md), whose colour and alpha are rounded down to the game's steps, as the game's
    renderer leaves them, before they reach the screen; 0 for the PC's own effects, which keep every value. flip and own:
@@ -24,14 +22,16 @@
    x cycles, y amplitude, y cycles), which a particle's own turn and size leave as it is. soft: fade into the
    geometry behind. lit: lights, set for each lit emitter. */
 typedef struct NwPcPtl {
-    float corner[NW_PCPTL_AGES][6];
-    float colour[NW_PCPTL_AGES][4];
+    float corner[NW_PCPTL_MAX_SAMPLES][6];
+    float colour[NW_PCPTL_MAX_SAMPLES][4];
+    int32_t curve_samples;
+    uint32_t curve_hash; /* fingerprint of the active curve samples */
     float rules[4];
     float flip[4];
     float own[4];
     float vary[8];
     float wobble[4];
-    float colour2[NW_PCPTL_AGES][4];
+    float colour2[NW_PCPTL_MAX_SAMPLES][4];
     float soft[4]; /* x the depth (game units) a sprite fades over into the geometry behind it, 0 none */
     /* the level's lights, as NwPtlPCLook's lit fields say (src/port/ptlpc/ptlpc.h) */
     float lit[4];

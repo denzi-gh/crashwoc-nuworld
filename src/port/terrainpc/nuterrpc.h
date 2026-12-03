@@ -1,4 +1,4 @@
-/* NuTerrPC: a level's collision for the PC, NOME_PC.TER (docs/ter-pc-spec.md, signature TERP).
+/* NuTerrPC: a level's collision for the PC, NOME_PC.TER (docs/formats/ter.md, signature TERP).
 
    file.c reads the file into a NUTERRPC_s and checks everything the specification asks; records.c turns a piece's
    triangles into the records the game's terrain code takes (two triangles sharing a side, with their box and
@@ -16,12 +16,13 @@
 #include "port/nucorepc/nucorepc.h"
 
 #define NUTERRPC_MAJOR 1
-#define NUTERRPC_MINOR 0
+#define NUTERRPC_MINOR 1
 #define NUTERRPC_NONE 0xFFFFFFFFu
 
 enum {
     NUTERRPC_STATIC = 0,
     NUTERRPC_PLATFORM = 1,
+    NUTERRPC_SKINNED = 2,
 };
 
 enum {
@@ -68,7 +69,26 @@ typedef struct NUTERRPCPIECE_s {
 typedef struct NUTERRPCWALL_s {
     const char *name;
     uint32_t first_point, points;
+    float bottom, top;      /* NaN for an open side */
 } NUTERRPCWALL_s;
+
+#define NUTERRPC_SKIN_INFLUENCES 4
+typedef struct NUTERRPCSKINVERT_s {
+    const char *bone[NUTERRPC_SKIN_INFLUENCES];
+    float weight[NUTERRPC_SKIN_INFLUENCES];
+} NUTERRPCSKINVERT_s;
+
+typedef enum {
+    NUTERRPC_SPHERE, NUTERRPC_BOX, NUTERRPC_CAPSULE, NUTERRPC_CYLINDER
+} NUTERRPCSHAPEKIND;
+
+typedef struct NUTERRPCSHAPE_s {
+    uint16_t kind, surface;
+    uint8_t layer;
+    const char *special;    /* NULL for a fixed shape */
+    float matrix[16];       /* local to the special when bound */
+    float size[3];          /* box half-extents, or radius and axial half-length */
+} NUTERRPCSHAPE_s;
 
 typedef struct NUTERRPC_s {
     NUCOREPCARENA_s *arena;
@@ -89,9 +109,13 @@ typedef struct NUTERRPC_s {
     uint32_t wall_count;
     float (*wall_points)[2]; /* x, z */
     uint32_t wall_point_count;
+    NUTERRPCSHAPE_s *shapes;
+    uint32_t shape_count;
     float (*normals)[3];     /* one per triangle, the converted file's originals; NULL when the file has none */
     uint16_t *groups;        /* GRPS; NULL when the file has none */
     uint32_t group_count;
+    uint8_t *edge_masks;    /* EDGE, one suppress mask per triangle */
+    NUTERRPCSKINVERT_s *skin; /* SKIN, one row per VERT */
 } NUTERRPC_s;
 
 /* a < b as IEEE orders them, whatever the calling thread does with tiny numbers: the game's thread treats them as
@@ -120,6 +144,8 @@ typedef struct NUTERRPCRECORD_s {
     uint16_t surface;    /* row of the surface names */
     uint8_t layer;       /* 0 none, else row of the layer names + 1 */
     bool crush;
+    bool has_edges;
+    uint8_t internal_edges; /* AB, BC, CA, BD, DC in the runtime record */
 } NUTERRPCRECORD_s;
 
 bool NuTerrPCTranslationOnly(const float matrix[16]);
@@ -133,11 +159,30 @@ void NuTerrPCNormal(const float a[3], const float b[3], const float c[3], float 
 /* surfaces.c: names to the game's numbers. */
 #define NUTERRPC_SURFACE_MAX 15 /* TerSurface[16] */
 #define NUTERRPC_LAYER_MAX 10   /* TerLayer[11]; layer 0 is "none" */
+#define NUTERRPC_LAYER_BIT_BASE 32
+#define NUTERRPC_LAYER_BITS 32
+
+typedef enum {
+    NUTERRPC_QUERY_MOVEMENT, NUTERRPC_QUERY_RAY, NUTERRPC_QUERY_HANDLE,
+    NUTERRPC_QUERY_SHADOW, NUTERRPC_QUERY_CAMERA, NUTERRPC_QUERY_VEHICLE,
+    NUTERRPC_QUERY_COUNT
+} NUTERRPCQUERY;
+
+typedef struct NUTERRPCLAYERBIT_s {
+    const char *name;
+    int16_t profile; /* legacy layer used for effects, or -1 */
+} NUTERRPCLAYERBIT_s;
 
 typedef struct NUTERRPCNAME_s {
     const char *name;
     int32_t number;
 } NUTERRPCNAME_s;
+
+typedef struct NUTERRPCMATERIAL_s {
+    float friction, dust_height;
+    uint16_t flags;
+    int16_t step[2], enter, exit, bounce, dust, period, moving, excluded_level;
+} NUTERRPCMATERIAL_s;
 
 typedef struct NUTERRPCSURFACES_s {
     NUCOREPCARENA_s *arena;
@@ -145,13 +190,40 @@ typedef struct NUTERRPCSURFACES_s {
     uint32_t surface_count;
     NUTERRPCNAME_s *layers;
     uint32_t layer_count;
+    NUTERRPCMATERIAL_s material[2][NUTERRPC_SURFACE_MAX + 1]; /* surface, layer */
+    NUTERRPCLAYERBIT_s layer_bits[NUTERRPC_LAYER_BITS];
+    uint64_t queries[NUTERRPC_QUERY_COUNT];
+    unsigned query_present;
 } NUTERRPCSURFACES_s;
 
 NUTERRPCSURFACES_s *NuTerrPCSurfacesLoad(const char *text, size_t size, const char *where, NUCOREPCERROR_s *error);
+/* Keep defaults alive while using the result. A file without name rows for a kind inherits those names. */
+NUTERRPCSURFACES_s *NuTerrPCSurfacesOverlay(const char *text, size_t size, const char *where,
+                                          const NUTERRPCSURFACES_s *defaults, NUCOREPCERROR_s *error);
 void NuTerrPCSurfacesFree(NUTERRPCSURFACES_s *table);
 /* The game's number of a name; -1 when the table has none. Layer "none" (0) is never a name a file uses. */
 int32_t NuTerrPCSurfaceNumber(const NUTERRPCSURFACES_s *table, const char *name);
 int32_t NuTerrPCLayerNumber(const NUTERRPCSURFACES_s *table, const char *name);
+/* Named legacy slots are exact, even if their numeric codes share a bit. */
+uint64_t NuTerrPCLayerMask(const NUTERRPCSURFACES_s *table, const char *name);
+
+typedef struct NUTERRPCCONTACT_s {
+    float time, normal[3];
+    bool overlap;
+} NUTERRPCCONTACT_s;
+
+/* A one-sided rectangle with optional open ends in Y. Coordinates are in collision space. */
+bool NuTerrPCWallSweep(const float a[3], const float b[3], const float start[3], const float move[3],
+                      float radius, float before, NUTERRPCCONTACT_s *contact);
+
+typedef struct NUTERRPCPOSE_s {
+    float axis[3][3], origin[3];
+} NUTERRPCPOSE_s;
+
+/* The pose maps shape coordinates into the query's collision space. */
+bool NuTerrPCShapeSweep(const NUTERRPCSHAPE_s *shape, const NUTERRPCPOSE_s *pose, const float start[3],
+                        const float move[3], float radius, float before, NUTERRPCCONTACT_s *contact);
+void NuTerrPCShapeExtent(const NUTERRPCSHAPE_s *shape, const NUTERRPCPOSE_s *pose, float extent[3]);
 
 typedef struct NUTERRPCBOX_s {
     float min[3], max[3];

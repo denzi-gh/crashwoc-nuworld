@@ -354,7 +354,7 @@ static bool nw_vfs_level_collision(const NwVfsMount *disc, const char *key)
 }
 
 /* NAME_PC.PTL or NAME_PC.CPT beside the disc's NAME.PTL or NAME.CPT: particle effects for the PC
-   (docs/ptl-spec.md), of a level, a cutscene or STUFF/GENERAL. */
+   (docs/formats/ptl.md), of a level, a cutscene or STUFF/GENERAL. */
 static bool nw_vfs_particles(const NwVfsMount *disc, const char *key)
 {
     char source[NW_VFS_PATH_MAX];
@@ -401,6 +401,7 @@ static bool nw_vfs_check_overlay(const NwVfs *vfs, void (*conflict)(void *user, 
             /* Only ATS.DAT and CHARS.DAT entries go through NuDat (src/port/nudat.c); NUSOUND reads SFX.DAT itself. */
             ok = SDL_SetError("%s: the sound driver reads SFX.DAT whole; replace SFX.DAT itself", path);
         } else if (!nw_vfs_lookup(&vfs->mounts[NW_VFS_DISC], key) && SDL_strncmp(key, "OPENING/", 8) != 0 &&
+                   SDL_strcmp(key, "TERRAIN/SURFACES.TXT") != 0 &&
                    !nw_vfs_beside_model(&vfs->mounts[NW_VFS_DISC], key) &&
                    !nw_vfs_level_object_data(&vfs->mounts[NW_VFS_DISC], key) &&
                    !nw_vfs_level_lights(&vfs->mounts[NW_VFS_DISC], key) &&

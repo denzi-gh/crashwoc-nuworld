@@ -420,10 +420,21 @@ static void test_pc19(void)
         CHECK(types[0].envelope_smooth[NW_PTLPC_WIDTH] && !types[0].envelope_smooth[NW_PTLPC_HEIGHT]);
         NwPtlPCLook look;
         NwPtlPCBakeLook(&types[0], f.mode, &look);
+        CHECK(look.curve_samples == 64);
         CHECK(look.vary[0] == 1.0f && look.vary[7] == 0.0f); /* the bridge's to fill */
         /* corner v1 (the height edge) is height x cos(angle): constant; v0's x is -width/2 at angle 0 */
         double w16 = NwPtlPCCurveAt(w, 0, 16.0f / 64.0f) * NW_PTLPC_K_X * 0.5 * (640.0 / 256.0);
         CHECK(NEAR(-look.corner[16][0], w16, w16 * 1e-5));
+        NwPtlPCLook dense;
+        types[0].curve_samples = 128;
+        NwPtlPCBakeLook(&types[0], f.mode, &dense);
+        CHECK(dense.curve_samples == 128);
+        for (int i = 0; i < look.curve_samples; i++) {
+            CHECK(memcmp(dense.corner[2 * i], look.corner[i], sizeof(look.corner[i])) == 0);
+            CHECK(memcmp(dense.colour[2 * i], look.colour[i], sizeof(look.colour[i])) == 0);
+        }
+        double w33 = NwPtlPCCurveAt(w, 0, 33.0f / 128.0f) * NW_PTLPC_K_X * 0.5 * (640.0 / 256.0);
+        CHECK(NEAR(-dense.corner[33][0], w33, w33 * 1e-5));
     } else {
         CHECK(!"NwPtlPCRetail");
         fprintf(stderr, "  %s\n", error.text);
@@ -450,6 +461,10 @@ static void test_pc19(void)
 
     const char *pc19 = "PTL 22\nmode pc\n";
     CHECK(takes(pc19, "    life_var 1 1\n    size_var 0 2\n    rotation_start -1 1\n    spin -2 2\n"));
+    CHECK(takes(pc19, "    curve_samples 64\n"));
+    CHECK(takes(pc19, "    curve_samples 128\n"));
+    CHECK(!takes(pc19, "    curve_samples 96\n"));
+    CHECK(!takes("PTL 22\nmode retail\n", "    curve_samples 128\n"));
     CHECK(!takes("PTL 22\nmode retail\n", "    life_var 0.5 2\n"));
     CHECK(!takes("PTL 22\nmode retail\n", "    size_var 1 2\n"));
     CHECK(!takes("PTL 22\nmode retail\n", "    spin 1 2\n"));

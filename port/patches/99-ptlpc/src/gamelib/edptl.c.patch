@@ -1,14 +1,15 @@
 --- a/src/gamelib/edptl.c
 +++ b/src/gamelib/edptl.c
-@@ -260,6 +260,17 @@ static struct nuvec_s entry_position;
+@@ -260,6 +260,18 @@ static struct nuvec_s entry_position;
  
  extern struct edppptl_s edpp_ptls[256];
  extern struct debinfo_s effecttypes[128];
 +#ifdef NW_HOST
-+/* src/port/ptlpcbridge.c: NAME_PC.PTL and NAME_PC.CPT (docs/ptl-spec.md) in place of the disc's files. */
++/* src/port/ptlpcbridge.c: NAME_PC.PTL and NAME_PC.CPT (docs/formats/ptl.md) in place of the disc's files. */
 +int nw_ptlpc_open(const char *disc, int merge, int used);
 +int nw_ptlpc_emitter_count(void);
 +void nw_ptlpc_forget(int first, int last);
++void nw_ptlpc_move(int from, int to);
 +void nw_ptlpc_type(int index, int slot, struct debinfo_s *dt, signed char list);
 +void nw_ptlpc_max(int index, struct debinfo_s *dt);
 +void nw_ptlpc_start_placed(void); /* a mode pc file's emitters, as the loop above starts the disc's */
@@ -18,7 +19,28 @@
  
  extern int edpp_nextalloc;
  extern int edpp_nearest;
-@@ -2705,6 +2716,61 @@ int edppLoadEffects(char *filename, signed char list) {
+@@ -981,7 +993,9 @@ void TidyAllEffects(void) {
+             for (k = 0; k < 256; k++) {
+                 if (edpp_ptls[k].debris != -1 && edpp_ptls[k].type == j) {
+                     edpp_ptls[k].type = i;
+-                    debkeydata[edpp_ptls[k].debris].type = i;
++                    if ((unsigned int)edpp_ptls[k].debris < 256) {
++                        debkeydata[edpp_ptls[k].debris].type = i;
++                    }
+                 }
+             }
+             debtab[i] = &effecttypes[i];
+@@ -993,6 +1007,9 @@ void TidyAllEffects(void) {
+             }
+             *debtab[i] = *debtab[j];
++#ifdef NW_HOST
++            nw_ptlpc_move(j, i);
++#endif
+             *debtab[j] = *debtab[0];
+             debtab[j] = 0;
+         }
+     }
+@@ -2705,6 +2722,61 @@ int edppLoadEffects(char *filename, signed char list) {
      int i;
  
      current_version = 15;
@@ -80,7 +102,7 @@
      EdFileSetMedia(1);
      if (!EdFileOpen(filename, 0)) {
          return 0;
-@@ -2862,6 +2928,9 @@ void edppRestartAllEffectsInLevel(void) {
+@@ -2862,6 +2934,9 @@ void edppRestartAllEffectsInLevel(void) {
              }
          }
      }
@@ -90,7 +112,7 @@
  }
  
  
-@@ -2872,6 +2941,33 @@ int edppMergeEffects(char *filename, signed char list) {
+@@ -2872,6 +2947,33 @@ int edppMergeEffects(char *filename, signed char list) {
      int i;
  
      TidyAllEffects();

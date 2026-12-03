@@ -1,0 +1,12 @@
+--- a/include/gamelib/terrain.h
++++ b/include/gamelib/terrain.h
+@@ -92,6 +92,9 @@
+ 
+ /* The PC bridge owns bounds records with this tag and their analytic geometry. */
+ #define NW_TERPC_SHAPE_RECORD 0xC2
++#define NW_TERPC_EDGE_TAG 0xA0
++#define NW_TERPC_EDGE_MASK 0x1F
++int nw_terpc_has_edges(const TerrainSetType *terrain);
+ 
+ typedef struct NwTerrainExtension {
+     TerrainSetType *owner;

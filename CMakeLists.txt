@@ -210,6 +210,7 @@ endif()
 # The PC collision (src/port/terrainpc, docs/ter-pc-spec.md): NOME_PC.TER and surfaces.txt. Pure C.
 add_library(nuworld_terrainpc STATIC
   src/port/terrainpc/bvh.c
+  src/port/terrainpc/collision.c
   src/port/terrainpc/file.c
   src/port/terrainpc/records.c
   src/port/terrainpc/surfaces.c)

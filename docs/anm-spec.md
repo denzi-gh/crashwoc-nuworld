@@ -109,21 +109,9 @@ single fields, malformed vectors and an invalid choice of sound timing.
 
 ## 3. Import and export ANM
 
-The editor script `crashWoCEditor/anm_txt.py` imports the ANM versions
-accepted by the game through version 4. The
-[editor AMT patch](../tools/editor-patches/amt-extension.patch) supplies
-AMT filenames in the editor and CLI. With the patched editor:
-
-```text
-python anm_txt.py to-txt DROID.ANM -o DROID.AMT
-python anm_txt.py to-anm DROID.AMT -o DROID.ANM
-python anm_txt.py check path/to/retail/files
-```
-
-`to-txt` writes to standard output when `-o` is omitted. `to-anm` writes
-version 4. Use the original retail names and keep the binary's capacities
-when making a file for the original game. The exporter rejects records
-which cannot be represented in that layout.
+The game's ANM reader accepts versions through 4. When exporting AMT to
+version 4 ANM for the original game, use the retail names and validate each
+record against the binary layout and capacity limits.
 
 | Retail ANM field | AMT field |
 |---|---|
@@ -201,7 +189,7 @@ time units and playback rules distinct.
 ## 6. Verification
 
 The PAL 1.03 census covers ten ANM files, eight at version 3 and two at
-version 4, with 35 objects. The editor round-trip preserved their data.
+version 4, with 35 objects. Round-trip conversion preserved their data.
 The C and Python readers agreed on the tested input and eight rejection
 cases. In the runtime comparison, fields matched across the ten files
 when AMT was generated from the same revision bytes that the game loaded.

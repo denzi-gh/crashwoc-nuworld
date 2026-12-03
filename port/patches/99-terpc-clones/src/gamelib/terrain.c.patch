@@ -1,0 +1,423 @@
+--- a/src/gamelib/terrain.c
++++ b/src/gamelib/terrain.c
+@@ -393,6 +393,11 @@
+ short eshadroofhit = 0;
+ s32 terraincnt = 0;
+ s32 situtotal = 0;
++static s32 clone_situ_base;
++static s32 clone_platform_base;
++static s32 clone_free_situ;
++static s32 clone_free_platform;
++static u32 clone_generation;
+ s32 platinrange = 0;
+ void *crashdata = 0;
+ s32 terlistptr = 0;
+@@ -454,6 +459,7 @@
+     }
+     for (c = 0; c < 128; c++) {
+         TerrainPlatforms(terrset)[c].curmtx = 0;
++        TerrainPlatforms(terrset)[c].is_clone = 0;
+         TerrainPlatforms(terrset)[c].plrgrav = 0.0f;
+         TerrainPlatforms(terrset)[c].ypos = 0.0f;
+         TerrainPlatforms(terrset)[c].yvel = 0.0f;
+@@ -713,12 +719,12 @@
+     mbuf = &terrset->terr[c];
+     while (c < situtotal) {
+         if (mbuf->type == 1) {
+-            TerrainPieceList(terrset)[terlistptr++] = c;
+-            terrset->terrgroup[256].count++;
+             if (platid < TerrainPlatformCapacity(terrset)) {
+                 index = mbuf->info;
+                 mbuf->info = platid;
+                 if (gscene && index >= 0 && index < gscene->numinstance) {
++                    TerrainPieceList(terrset)[terlistptr++] = c;
++                    terrset->terrgroup[256].count++;
+                     TerrainPlatforms(terrset)[mbuf->info].status.bit.rotate = mbuf->flags & 1;
+                     if (gscene->instances[index].anim != 0) {
+                         TerrainPlatforms(terrset)[mbuf->info].curmtx = &gscene->instances[index].anim->mtx;
+@@ -750,6 +756,8 @@
+     curSphereter = 0;
+     TerrShapeAdjCnt = 0;
+     curPickInst = 0;
++    clone_situ_base = clone_free_situ = situtotal;
++    clone_platform_base = clone_free_platform = platid;
+     return NW_HEAP_REC(rv, terrset);
+ }
+ 
+@@ -854,7 +862,7 @@
+     ShadPoly = 0;
+     TerrPoly = 0;
+     PlatImpactId = 0;
+-    situtotal = ReadTerrainPickup(name, store, pickup);
++    ReadTerrainPickup(name, store, pickup);
+     c = 0;
+     mbuf = pickup->terr;
+     while (c < 128) {
+@@ -4048,80 +4056,122 @@
+ }
+ 
+ 
++static TerrainPlatformType *ActivePlatInst(s32 id) {
++    if (CurTerr == 0 || id < 0 || id >= TerrainPlatformCapacity(CurTerr)) {
++        return 0;
++    }
++    TerrainPlatformType *platform = &TerrainPlatforms(CurTerr)[id];
++    return platform->curmtx ? platform : 0;
++}
++
+ s32 NewPlatInst(struct numtx_s *mtx, s32 instance) {
+-    s32 orig;
+-    s32 i;
+-    s32 platid;
+-
+-    if (terlistptr >= (TerrainPieceCapacity(CurTerr) > 4096 ? TerrainPieceCapacity(CurTerr) : 4096)) {
++    s32 source = FindPlatInst(instance);
++    if (!mtx || source < 0) {
+         return -1;
+     }
+-    if (situtotal >= TerrainPieceCapacity(CurTerr)) {
++    s32 id = clone_free_platform;
++    while (id < TerrainPlatformCapacity(CurTerr) && TerrainPlatforms(CurTerr)[id].curmtx) {
++        id++;
++    }
++    s32 situ = clone_free_situ;
++    while (situ < situtotal && CurTerr->terr[situ].type != -1) {
++        situ++;
++    }
++    s32 old_capacity = TerrainPieceCapacity(CurTerr);
++    if (!nw_terpc_clone_reserve(CurTerr, situ + 1, id + 1)) {
+         return -1;
+     }
+-    if (mtx == 0) {
+-        return -1;
+-    }
+-    platid = -1;
+-    for (i = 0; i < TerrainPlatformCapacity(CurTerr); i++) {
+-        if (TerrainPlatforms(CurTerr)[i].curmtx == 0) {
+-            platid = i;
+-            break;
+-        }
+-    }
+-    if (platid == -1) {
+-        return -1;
+-    }
+-    orig = -1;
+-    for (i = 0; i < TerrainPlatformCapacity(CurTerr); i++) {
+-        if ((TerrainPlatforms(CurTerr)[i].curmtx != 0) && (TerrainPlatforms(CurTerr)[i].instance == instance)) {
+-            orig = i;
+-            break;
+-        }
+-    }
+-    if (orig == -1) {
+-        return -1;
+-    }
+-    CurTerr->terr[situtotal] = CurTerr->terr[TerrainPlatforms(CurTerr)[orig].terrno];
+-    CurTerr->terr[situtotal].info = platid;
+-    CurTerr->terr[situtotal].type = 1;
+-    TerrainPlatforms(CurTerr)[platid].curmtx = mtx;
+-    TerrainPlatforms(CurTerr)[platid].instance = instance;
+-    TerrainPlatforms(CurTerr)[platid].terrno = situtotal;
+-    TerrainPlatforms(CurTerr)[platid].status.bit.rotate = 0;
+-    TerrainPieceList(CurTerr)[terlistptr++] = situtotal;
+-    TerrainPlatforms(CurTerr)[platid].plrgrav = 0.0f;
+-    TerrainPlatforms(CurTerr)[platid].ypos = 0.0f;
+-    TerrainPlatforms(CurTerr)[platid].yvel = 0.0f;
+-    TerrainPlatforms(CurTerr)[platid].damp = 0.0f;
+-    TerrainPlatforms(CurTerr)[platid].tension = 0.0f;
+-    situtotal++;
++
++    if (TerrPolyObj >= old_capacity && TerrPolyObj < old_capacity + curPickInst) {
++        TerrPolyObj += TerrainPieceCapacity(CurTerr) - old_capacity;
++    }
++
++    TerrainPlatformType *platforms = TerrainPlatforms(CurTerr);
++    TerrainSituType *piece = &CurTerr->terr[situ];
++    *piece = CurTerr->terr[platforms[source].terrno];
++    piece->info = id;
++    piece->type = 1;
++    piece->Location = (struct nuvec_s){mtx->_30, mtx->_31, mtx->_32};
++    if (++clone_generation == 0) {
++        ++clone_generation;
++    }
++    piece->flags = clone_generation;
++    platforms[id] = (TerrainPlatformType){
++        .oldmtx = *mtx, .curmtx = mtx, .terrno = situ, .instance = instance, .is_clone = 1
++    };
++    TerrainPieceList(CurTerr)[terlistptr++] = situ;
+     CurTerr->terrgroup[256].count++;
+-    return platid;
+-}
+-
++    if (situ == situtotal) {
++        situtotal++;
++    }
++    clone_free_platform = id + 1;
++    clone_free_situ = situ + 1;
++    return id;
++}
+ 
+ s32 DeletePlatinst(s32 id) {
+-    s32 i;
+-    s32 slot;
+-
+-    if (id < 0 || id >= TerrainPlatformCapacity(CurTerr) || TerrainPlatforms(CurTerr)[id].curmtx == 0) {
++    TerrainPlatformType *platform = ActivePlatInst(id);
++    if (!platform || !platform->is_clone) {
+         return 0;
+     }
+-    situtotal--;
+-    terlistptr--;
+-    TerrainPlatforms(CurTerr)[CurTerr->terr[situtotal].info].terrno = TerrainPlatforms(CurTerr)[id].terrno;
+-    CurTerr->terr[TerrainPlatforms(CurTerr)[id].terrno] = CurTerr->terr[situtotal];
+-    CurTerr->terr[situtotal].type = -1;
+-    TerrainPlatforms(CurTerr)[id].curmtx = 0;
+-    slot = CurTerr->terrgroup[256].start;
+-    for (i = 0; i < CurTerr->terrgroup[256].count; i++, slot++) {
+-        if (TerrainPieceList(CurTerr)[slot] == situtotal) {
+-            TerrainPieceList(CurTerr)[slot] = TerrainPieceList(CurTerr)[terlistptr];
+-            break;
+-        }
+-    }
+-    CurTerr->terrgroup[256].count--;
++
++    s32 situ = platform->terrno;
++    TerrainGroupType *group = &CurTerr->terrgroup[256];
++    s16 *list = TerrainPieceList(CurTerr);
++    s32 slot = group->start;
++    while (slot < terlistptr && list[slot] != situ) {
++        slot++;
++    }
++    if (slot == terlistptr) {
++        return 0;
++    }
++    --terlistptr;
++    memmove(list + slot, list + slot + 1, (terlistptr - slot) * sizeof(*list));
++    group->count--;
++    CurTerr->terr[situ] = (TerrainSituType){.type = -1};
++    *platform = (TerrainPlatformType){0};
++    if (id < clone_free_platform) clone_free_platform = id;
++    if (situ < clone_free_situ) clone_free_situ = situ;
++    while (situtotal > clone_situ_base && CurTerr->terr[situtotal - 1].type == -1) {
++        situtotal--;
++    }
++
++    for (s32 i = 0; i < 4; i++) {
++        TerrainTrackInfoType *track = &CurTerr->TrackInfo[i];
++        if (track->ptrid && track->platid == id) {
++            *track = (TerrainTrackInfoType){0};
++            if (CurTrackInfo == track) {
++                CurTrackInfo = 0;
++            }
++        }
++    }
++    if (TerrPlatDis == id) TerrPlatDis = -1;
++    if (PlatImpactId == id) PlatImpactId = 0;
++    if (plathitid == id) plathitid = -1;
++    if (TerrPolyObj == situ) {
++        TerrPolyObj = -1;
++        TerrPoly = 0;
++    }
++    if (castnum == situ) {
++        castnum = -1;
++        ShadPoly = 0;
++        shadhit = 0;
++    }
++    if (ecastnum == situ) {
++        ecastnum = -1;
++        EShadPoly = 0;
++        eshadhit = 0;
++    }
++    if (castroofnum == situ) {
++        castroofnum = -1;
++        ShadRoofPoly = 0;
++        shadroofhit = 0;
++    }
++    if (ecastroofnum == situ) {
++        ecastroofnum = -1;
++        EShadRoofPoly = 0;
++        eshadroofhit = 0;
++    }
+     return 1;
+ }
+ 
+@@ -4365,6 +4415,10 @@
+ }
+ 
+ void ShadowDir(struct nuvec_s *dir) {
++    if (!ShadPoly) {
++        *dir = (struct nuvec_s){0};
++        return;
++    }
+     if (ShadPoly->info[3] == NW_TERPC_SHAPE_RECORD && nw_terpc_is_shape(CurTerr, castnum)) {
+         *dir = (struct nuvec_s){ ShadNorm.y, -ShadNorm.x, 0 };
+         return;
+@@ -4392,49 +4446,48 @@
+ }
+ 
+ s32 FindPlatInst(s32 instance) {
+-    s32 i;
+-    s32 found;
+-
+-    if (instance == -1) {
++    if (!CurTerr || instance < 0) {
+         return -1;
+     }
+-    found = -1;
+-    for (i = 0; i < TerrainPlatformCapacity(CurTerr); i++) {
+-        if ((TerrainPlatforms(CurTerr)[i].curmtx != 0) && (TerrainPlatforms(CurTerr)[i].instance == instance)) {
+-            found = i;
+-            break;
+-        }
+-    }
+-    return found;
++    TerrainPlatformType *platforms = TerrainPlatforms(CurTerr);
++    for (s32 i = 0; i < clone_platform_base; i++) {
++        if (platforms[i].curmtx && !platforms[i].is_clone && platforms[i].instance == instance) {
++            return i;
++        }
++    }
++    return -1;
+ }
+ 
+ void UpdatePlatinst(s32 id, struct numtx_s *mtx) {
+-    if ((id >= 0) && (id < TerrainPlatformCapacity(CurTerr))) {
+-        TerrainPlatforms(CurTerr)[id].curmtx = mtx;
++    TerrainPlatformType *platform = ActivePlatInst(id);
++    if (platform && mtx) {
++        platform->curmtx = mtx;
+     }
+ }
+ 
+ void PlatInstRotate(s32 id, s32 rot) {
+-    TerrainPlatforms(CurTerr)[id].status.bit.rotate = rot;
++    TerrainPlatformType *platform = ActivePlatInst(id);
++    if (platform) {
++        platform->status.bit.rotate = rot;
++    }
+ }
+ 
+ void PlatInstBounce(s32 id, f32 plrgrav, f32 tension, f32 damp) {
+-    if ((id >= 0) && (id < TerrainPlatformCapacity(CurTerr))) {
+-        if (TerrainPlatforms(CurTerr)[id].plrgrav == 0.0f) {
+-            TerrainPlatforms(CurTerr)[id].ypos = 0.0f;
+-            TerrainPlatforms(CurTerr)[id].yvel = 0.0f;
+-        }
+-        TerrainPlatforms(CurTerr)[id].plrgrav = plrgrav;
+-        TerrainPlatforms(CurTerr)[id].tension = tension;
+-        TerrainPlatforms(CurTerr)[id].damp = damp;
++    TerrainPlatformType *platform = ActivePlatInst(id);
++    if (platform) {
++        if (platform->plrgrav == 0.0f) {
++            platform->ypos = 0.0f;
++            platform->yvel = 0.0f;
++        }
++        platform->plrgrav = plrgrav;
++        platform->tension = tension;
++        platform->damp = damp;
+     }
+ }
+ 
+ s32 PlatInstGetHit(s32 id) {
+-    if ((id >= 0) && (id < TerrainPlatformCapacity(CurTerr))) {
+-        return TerrainPlatforms(CurTerr)[id].status.bit.hit;
+-    }
+-    return 0;
++    TerrainPlatformType *platform = ActivePlatInst(id);
++    return platform ? platform->status.bit.hit : 0;
+ }
+ 
+ s32 PlatImpactInfo(struct nuvec_s *norm, s32 *info0, s32 *info1) {
+@@ -4451,10 +4504,14 @@
+ }
+ 
+ void TerrainPlatGetMtx(s32 id, struct numtx_s **oldmtx, struct numtx_s **curmtx) {
+-    if (id >= 0) {
+-        *oldmtx = &TerrainPlatforms(CurTerr)[id].oldmtx;
+-        *curmtx = TerrainPlatforms(CurTerr)[id].curmtx;
+-    }
++    TerrainPlatformType *platform = ActivePlatInst(id);
++    *oldmtx = platform ? &platform->oldmtx : 0;
++    *curmtx = platform ? platform->curmtx : 0;
++}
++
++u32 TerrainPlatGeneration(s32 id) {
++    TerrainPlatformType *platform = ActivePlatInst(id);
++    return platform && platform->is_clone ? CurTerr->terr[platform->terrno].flags : 0;
+ }
+ 
+ s32 TerrainPlatId(void) {
+@@ -5064,6 +5121,36 @@
+     }
+     NuScratchRelease();
+     return TerI->hittype;
++}
++
++/* The two spare shorts in each host handle header identify the lifetime of a cloned piece. */
++static u32 ScanCloneGeneration(s32 situ) {
++    if (situ >= clone_situ_base && CurTerr->terr[situ].type == 1) {
++        return CurTerr->terr[situ].flags;
++    }
++    return 0;
++}
++
++static void StampScanHandle(short *header) {
++    if (SCAN_SLOT >= 4) {
++        for (; *header > 0; header += SCAN_SLOT * (1 + *header)) {
++            u32 generation = ScanCloneGeneration(header[1]);
++            header[2] = (u16)generation;
++            header[3] = (u16)(generation >> 16);
++        }
++    }
++}
++
++static int ScanHandlePieceLive(const short *header) {
++    s32 situ = header[1];
++    if (situ < 0 || situ >= situtotal || CurTerr->terr[situ].type == -1) {
++        return 0;
++    }
++    if (SCAN_SLOT >= 4) {
++        u32 generation = (u16)header[2] | ((u32)(u16)header[3] << 16);
++        return generation == ScanCloneGeneration(situ);
++    }
++    return 1;
+ }
+ 
+ short *NewScanHandelFull(struct nuvec_s *vpos, struct nuvec_s *vvel, s32 platscan, u64 extramask,
+@@ -5441,6 +5528,7 @@
+     *HitData = 0;
+     if (!dynamic) TempStackPtr = HitData + 1;
+     TerI->PlatScanStart = platform_start;
++    StampScanHandle(scandata);
+     return scandata;
+ }
+ 
+@@ -5514,6 +5602,10 @@
+     HitCnt = 0;
+     CurData = handel;
+     while (*CurData > 0) {
++        if (!ScanHandlePieceLive(CurData)) {
++            CurData += SCAN_SLOT * (1 + *CurData);
++            continue;
++        }
+         terrid = CurData[1];
+         mbuf2 = &CurTerr->terr[CurData[1]];
+         if ((mbuf2->type == 1) && (TerrainPlatforms(CurTerr)[mbuf2->info].curmtx != 0)) {
+@@ -5656,6 +5748,7 @@
+     }
+     *HitData = 0;
+     if (!dynamic) TempStackPtr = HitData + 1;
++    StampScanHandle(scandata);
+     return scandata;
+ }
+ 
+@@ -5736,6 +5829,10 @@
+     HitCnt = 0;
+     CurData = Handel;
+     while (*CurData > 0) {
++        if (!ScanHandlePieceLive(CurData)) {
++            CurData += SCAN_SLOT * (1 + *CurData);
++            continue;
++        }
+         terrid = CurData[1];
+         mbuf2 = &CurTerr->terr[CurData[1]];
+         curter = (tertype **)(CurData + SCAN_SLOT);

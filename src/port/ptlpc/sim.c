@@ -148,7 +148,7 @@ static void born(NwPtlPCRun *r, double birth, const float at[3], const float emi
         }
     }
     p->birth = (float)birth;
-    /* life_var: this particle's own life, the same 64 ages over it */
+    /* life_var changes the duration. The particle's lifetime clock uses 64 units regardless of curve resolution. */
     float life = has(r->fx, NW_PTLPC_W_LIFE_VAR) ? r->fx->life * within(&r->rng, r->fx->life_var[0], r->fx->life_var[1])
                                                  : r->fx->life;
     p->rate = 64.0f / life;

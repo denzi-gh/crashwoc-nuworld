@@ -102,6 +102,7 @@ EFFECT_WORD(wobble_y, NW_PTLPC_W_WOBBLE_Y, return NuCorePCTxtFloat(txt, &e->wobb
                                          NuCorePCTxtDouble(txt, &e->wobble_amp[1]);)
 EFFECT_WORD(spheres, NW_PTLPC_W_SPHERES, return NuCorePCTxtInt(txt, &e->spheres);)
 EFFECT_WORD(space, NW_PTLPC_W_SPACE, return NuCorePCTxtChoice(txt, space_names, 2, &e->space);)
+EFFECT_WORD(curve_samples, NW_PTLPC_W_CURVE_SAMPLES, return NuCorePCTxtInt(txt, &e->curve_samples);)
 EFFECT_WORD(flipbook, NW_PTLPC_W_FLIPBOOK,
             if (!NuCorePCTxtInt(txt, &e->flipbook[0]) || !NuCorePCTxtInt(txt, &e->flipbook[1])) return false;
             e->flipbook[2] = e->flipbook[0] * e->flipbook[1];
@@ -209,7 +210,7 @@ static const NUCOREPCWORD_s effect_words[] = {
     WORD(start), WORD(velocity), WORD(push), WORD(gravity), WORD(radius), WORD(tilt), WORD(turn), WORD(tilt_spread),
     WORD(turn_spread), WORD(tilt_step), WORD(turn_step), WORD(speed), WORD(axes), WORD(texture), WORD(rect),
     WORD(blend), WORD(depth_test), WORD(depth_write), WORD(filter), WORD(wobble_x), WORD(wobble_y), WORD(spheres),
-    WORD(space), WORD(flipbook), WORD(flipbook_rate), WORD(flipbook_start), WORD(life_var), WORD(size_var),
+    WORD(space), WORD(curve_samples), WORD(flipbook), WORD(flipbook_rate), WORD(flipbook_start), WORD(life_var), WORD(size_var),
     WORD(rotation_start), WORD(spin), WORD(order), WORD(soft), WORD(lit), WORD(trail),
     WORD(repeat), WORD(on_death),
     { .name = "sound", .read = effect_sound, .repeat = true },
@@ -265,6 +266,7 @@ static void *effect_open(NUCOREPCTXT_s *txt, void *target)
         e->emit_range[1] = 25.0f;
         e->axes[0] = e->axes[1] = e->axes[2] = 1.0f;
         e->depth_test = 1; /* on */
+        e->curve_samples = NW_PTLPC_DEFAULT_SAMPLES;
     }
     return e;
 }
@@ -608,6 +610,14 @@ static bool file_check(const Reader *r, NUCOREPCERROR_s *error)
         const NwPtlPCEffect *e = &f->effects[i];
         if ((e->given & GIVEN(NW_PTLPC_W_SPACE)) && f->mode != NW_PTLPC_MODE_PC) {
             return effect_fail(r, error, e, "space is a word of mode pc");
+        }
+        if (e->given & GIVEN(NW_PTLPC_W_CURVE_SAMPLES)) {
+            if (f->mode != NW_PTLPC_MODE_PC) {
+                return effect_fail(r, error, e, "curve_samples is a word of mode pc");
+            }
+            if (e->curve_samples != NW_PTLPC_DEFAULT_SAMPLES && e->curve_samples != NW_PTLPC_MAX_SAMPLES) {
+                return effect_fail(r, error, e, "curve_samples must be 64 or 128");
+            }
         }
         if (f->mode == NW_PTLPC_MODE_PC && (e->shape == NW_PTLPC_BOUNCE_FLOOR || e->shape == NW_PTLPC_BOUNCE_WALL)) {
             return effect_fail(r, error, e, "the bounce shapes are not in mode pc yet");

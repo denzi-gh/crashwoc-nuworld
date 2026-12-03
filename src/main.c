@@ -576,6 +576,8 @@ static void nw_overlay_conflict(void *user, const char *key)
 }
 
 /* The file system stays open for the game. */
+void nw_terpc_surfaces_init(void);
+
 static int nw_boot_prepare(const char *data_dir, NwClockMode mode, bool hardware_speed)
 {
     static NwVfs vfs;
@@ -647,6 +649,7 @@ static int nw_boot_prepare(const char *data_dir, NwClockMode mode, bool hardware
     if (kept) {
         nw_log_info(NW_LOG_GAME, "60 Hz: %d data values are not retail's and stay", kept);
     }
+    nw_terpc_surfaces_init();
     if (!nw_game_init(mode, (unsigned)hz)) {
         nw_log_error(NW_LOG_APP, "no vblank clock: %s", SDL_GetError());
         return 1;

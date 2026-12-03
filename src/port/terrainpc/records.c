@@ -67,6 +67,13 @@ static void record_box(NUTERRPCRECORD_s *out, int points)
     }
 }
 
+static double axis_determinant(const float m[16])
+{
+    return m[0] * ((double)m[5] * m[10] - (double)m[6] * m[9]) -
+           m[1] * ((double)m[4] * m[10] - (double)m[6] * m[8]) +
+           m[2] * ((double)m[4] * m[9] - (double)m[5] * m[8]);
+}
+
 void NuTerrPCPieceRecord(const NUTERRPC_s *terr, const NUTERRPCPIECE_s *piece, uint32_t record,
                          NUTERRPCRECORD_s *out)
 {
@@ -103,5 +110,16 @@ void NuTerrPCPieceRecord(const NUTERRPC_s *terr, const NUTERRPCPIECE_s *piece, u
     out->surface = tri->surface;
     out->layer = tri->layer;
     out->crush = (tri->flags & NUTERRPC_TRI_CRUSH) != 0;
+    if (terr->edge_masks && (!moved || axis_determinant(piece->matrix) > 0)) {
+        out->has_edges = true;
+        out->internal_edges = terr->edge_masks[first];
+        if (pair) {
+            unsigned second = terr->edge_masks[first + 1];
+            out->internal_edges |= ((second & 4) << 1) | ((second & 1) << 4);
+            if (!(second & 2)) {
+                out->internal_edges &= ~2u;
+            }
+        }
+    }
     fesetenv(&saved);
 }

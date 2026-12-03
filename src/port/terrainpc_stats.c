@@ -151,7 +151,7 @@ void nw_terpc_stats_level(const char *name)
         clipped = previous_clipped;                                                                 \
     } while (0)
 
-void ScanTerrain(s32 platscan, s32 extramask)
+void ScanTerrain(s32 platscan, u64 extramask)
 {
     TIMED(ST_SCAN, ScanTerrain__retail(platscan, extramask));
     if (stats.on > 0) {
@@ -159,7 +159,7 @@ void ScanTerrain(s32 platscan, s32 extramask)
     }
 }
 
-void ScanTerrainHandel(s32 extramask, short *Handel)
+void ScanTerrainHandel(u64 extramask, short *Handel)
 {
     TIMED(ST_HANDEL, ScanTerrainHandel__retail(extramask, Handel));
     if (stats.on > 0) {
@@ -167,7 +167,7 @@ void ScanTerrainHandel(s32 extramask, short *Handel)
     }
 }
 
-void ScanTerrainPlatform(s32 msituid, s32 extramask)
+void ScanTerrainPlatform(s32 msituid, u64 extramask)
 {
     TIMED(ST_PLATFORM, ScanTerrainPlatform__retail(msituid, extramask));
     if (stats.on > 0) {
@@ -175,7 +175,7 @@ void ScanTerrainPlatform(s32 msituid, s32 extramask)
     }
 }
 
-void NewScan(struct nuvec_s *ppos, s32 extramask, s32 platscan)
+void NewScan(struct nuvec_s *ppos, u64 extramask, s32 platscan)
 {
     TIMED(ST_NEWSCAN, NewScan__retail(ppos, extramask, platscan));
     if (stats.on > 0) {
@@ -183,7 +183,7 @@ void NewScan(struct nuvec_s *ppos, s32 extramask, s32 platscan)
     }
 }
 
-void NewScanRot(struct nuvec_s *ppos, s32 extramask)
+void NewScanRot(struct nuvec_s *ppos, u64 extramask)
 {
     TIMED(ST_NEWSCANROT, NewScanRot__retail(ppos, extramask));
     if (stats.on > 0) {
@@ -198,7 +198,7 @@ float NewCast(struct nuvec_s *pos, float ytol)
     return y;
 }
 
-short *NewScanHandelFull(struct nuvec_s *vpos, struct nuvec_s *vvel, s32 platscan, s32 extramask, f32 size)
+short *NewScanHandelFull(struct nuvec_s *vpos, struct nuvec_s *vvel, s32 platscan, u64 extramask, f32 size)
 {
     short *h;
     TIMED(ST_HANDEL_FULL, h = NewScanHandelFull__retail(vpos, vvel, platscan, extramask, size));
@@ -208,7 +208,7 @@ short *NewScanHandelFull(struct nuvec_s *vpos, struct nuvec_s *vvel, s32 platsca
     return h;
 }
 
-short *NewScanHandelSubset(short *handel, struct nuvec_s *vpos, struct nuvec_s *vvel, s32 extramask, f32 size)
+short *NewScanHandelSubset(short *handel, struct nuvec_s *vpos, struct nuvec_s *vvel, u64 extramask, f32 size)
 {
     short *h;
     TIMED(ST_HANDEL_SUBSET, h = NewScanHandelSubset__retail(handel, vpos, vvel, extramask, size));

@@ -7,37 +7,28 @@ A `.SUB` file contains all the subtitles for one game language. It stores dialog
 ```text
 ;; A line starting with a semicolon is a comment.
 
-voice ITAIR01.VAG 11569
-      0    4640  "Lo-Lo: So you're Crash Bandicoot? I've heard of you!"
-   4640    7680  "Lo-Lo: Are you the hero I'm supposed to wipe out?"
+voice USAIR01.VAG 11569
+      0    5000  "Lo-Lo: The Crash Bandicoot, eh? Oh, I've heard so much about you."
+   5000    8000  "Lo-Lo: And this is the hero I have to blow away?"
+   8000   11000  "Lo-Lo: HA! Seems like a bunch of hot air to me!"
 
 text 5 "Crash: A line shown in a cutscene."
 ```
 
-The example uses an Italian voice filename and English text to illustrate the syntax. In the actual language file, use that language's audio filenames and translations.
-
-1. `voice ITAIR01.VAG 11569` starts a block for the audio file `ITAIR01.VAG`. The optional `11569` is the recording's duration in milliseconds (11.569 seconds). If you omit the duration, the game uses the end time of the last subtitle in the block.
-2. Each timed line has a start time, an end time, and the text in double quotes. The first line appears from the start of the recording to 4.640 seconds in. The second runs from 4.640 to 7.680 seconds. Keep lines in chronological order and avoid overlaps. One line can start at the exact time the previous line ends.
+1. `voice USAIR01.VAG 11569` starts a block for the audio file `USAIR01.VAG`. The optional `11569` is the recording's duration in milliseconds (11.569 seconds). If you omit the duration, the game uses the end time of the last subtitle in the block.
+2. Each timed line has a start time, an end time, and the text in double quotes. The first line appears from the start of the recording to 5 seconds in. The second runs from 5 to 8 seconds, and the third from 8 to 11 seconds. Keep lines in chronological order and avoid overlaps. One line can start at the exact time the previous line ends.
 3. `text 5` defines a standalone subtitle with ID `5`. A cutscene can display it using `text_id 5`. Its timing comes from the cutscene's `.TXT` file.
 
 The game reads everything between the first and last double quotes on a line, so the subtitle itself can contain double quotes. A prefix like `Lo-Lo:` displays the speaker's name in a separate colour.
 
-Use the voice file's basename, such as `ITAIR01.VAG`, from `SFX\VCE_.\`. Filenames are case-insensitive. Each language has its own voice files, such as `USAIR01.VAG` for English and `ITAIR01.VAG` for Italian.
+Use the voice file's basename, such as `USAIR01.VAG` for English, from `SFX\VCE_.\`. Filenames are case-insensitive. Use the audio filenames and translations for the language you are editing.
 
 Voice subtitle timing follows audio playback. This keeps the text synced with the voice during gameplay, during cutscenes, and after a skip.
 
 ## Find and edit your language file
 
-The six source files are in `assets/subtitles/`.
-
-| File | Language |
-|---|---|
-| `english.sub` | English |
-| `french.sub` | French |
-| `german.sub` | German |
-| `italian.sub` | Italian |
-| `spanish.sub` | Spanish |
-| `dutch.sub` | Dutch |
+The source files are in `assets/subtitles/` and are named by language. The
+English source file is `english.sub`.
 
 - **Change text or timing.** Edit the existing line in the file for your language.
 - **Add a line to an existing voice recording.** Insert a timed line in the right place under its `voice` header.

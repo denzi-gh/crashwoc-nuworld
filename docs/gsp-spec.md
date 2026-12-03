@@ -8,10 +8,6 @@ file layout byte by byte, the meaning of every field, how the game uses a
 scene at run time, how the renderer draws it, how scenes are converted from
 the disc, how they are verified, and which code to carry over.
 
-It replaces the Italian specification and analysis (`docs/gsp-spec.md` before
-December 2026 and `docs/gsc-format.md`). Where this document and the code
-disagree, the code is wrong unless this document says otherwise.
-
 Contents:
 
 1. [What a GSP is](#1-what-a-gsp-is)
@@ -54,9 +50,9 @@ What it does **not** hold, and where that lives instead:
 
 | What | Where |
 |---|---|
-| character and object lights | `NAME_PC.LGT` ([lgt-spec.md](lgt-spec.md)) |
+| character and object lights | `NAME_PC.LGT` ([LGT specification](formats/lgt.md)) |
 | sky and fog | `NAME_PC.SKY` (not specified yet) |
-| collision | `NAME_PC.TER` ([ter-pc-spec.md](ter-pc-spec.md)) |
+| collision | `NAME_PC.TER` ([TER specification](formats/ter.md)) |
 | object behaviour (switches, contacts, sounds, authored paths) | OBT/OBP ([obj-spec.md](obj-spec.md)), AMT ([anm-spec.md](anm-spec.md)) |
 | texture animation programs | ATS scripts ([formats/ats2.md](formats/ats2.md)); the GSP only names the script and the frames |
 | the level's animated water surface | the game's water code (`nuwater`), which drives the GSP's water materials (section 6.5) |
@@ -208,7 +204,7 @@ Tags reserved for later versions (new levels): `DEPS` (dependencies), `LODS`
 One row of 48 bytes:
 
 ```text
-  0x00  4   converter   string: who wrote the file, and its version ("crashWoCEditor gsp_convert 1.1")
+  0x00  4   converter   string reference: name and version of the tool that wrote the file
   0x04  4   source      string: the file it was made from ("LEVELS/A/CASTLE/CASTLE.GSC"), or NONE
   0x08  32  sha256      of the source as the game's file system serves it, or zeros
   0x28  1   origin      0 converted from the disc, 1 authored or exported
@@ -520,8 +516,8 @@ files.
 ```
 
 - **The game sees one instance per node with an object**, in `NODE` order.
-  Game code that counts instances by index (the `.TER` platforms, the
-  visibility, the editor) finds the same numbers as with the `.GSC`. An empty
+  Game code that counts instances by index, such as terrain platforms and
+  visibility, finds the same numbers as with the `.GSC`. An empty
   node is not an instance; the converter puts the empty nodes at the end.
 - A parent may come before or after its child in the table; a cycle is an
   error.
@@ -722,7 +718,7 @@ game, spline 0 from point 0 to point 1, and the converter reports it. The
 
 A grid of light probes over the scene: at any point, the light that reaches a
 surface from every direction (bounced light and sky), as a function of the
-surface's normal. It feeds the PC lighting (`LGT`, [lgt-spec.md](lgt-spec.md))
+surface's normal. It feeds the PC lighting ([LGT specification](formats/lgt.md))
 for meshes drawn with `shading` 5 (lit) and for objects and particles. It is
 written by a bake (`nuworld_irrv_bake`, below), never by hand, and the GSP
 converter does not make it: a converted scene has it only if it was baked
@@ -805,11 +801,9 @@ every probe:
 **The `.irrv` file** the bake writes holds the two blocks one after the other,
 each a 16-byte header (`id[4]`, `u16` version 1, `u16` flags 0, `u64` size)
 followed by the block's bytes, table header included (rows, row size, rows).
-`gsp_tool.py embed-irrv NAME.GSP NAME.irrv [-o OUT.GSP]` checks it with the
-reader's rules and copies the blocks into the GSP as they are, replacing any
-volume there; every other block is kept byte for byte, and the CRC is
-rewritten when the file has one. `--remove` takes the volume out (giving back
-the same bytes as before the embedding).
+Validate the blocks with the reader's rules before copying them into the GSP.
+Replace the existing volume blocks, preserve the other blocks byte for byte
+and recalculate the CRC if present.
 
 ## 5. How the game uses a GSP (the bridge)
 
@@ -1110,22 +1104,16 @@ on by the player.
 
 ## 8. Converting the disc's scenes
 
-The converter lives in the editor repository (`crashWoCEditor`, standard
-library only): `gsp_format.py` (read/write with every check), `gsp_convert.py`
-(from `.GSC` + `.VIS`), `gsp_tool.py` (command line). It builds on the
-editor's PS2 decoders (`gsc_scene.py`, `gsc_tex.py`, `anp_ani.py`).
-
 ### 8.1 Which bytes
 
 The converter reads the `.GSC` **as the game's file system serves it**, not
 the raw disc file: the "late" revision the game usually plays changes 11
 scenes of the PAL 1.03 disc (for example `CASTLE`'s cameras), adds one
-(`FIREBALL/FIRE.GSC`) and changes 4 `.VIS`. Export the revision's files with
-the port's tool, then convert and verify them:
+(`FIREBALL/FIRE.GSC`) and changes 4 `.VIS`. Export the target revision's
+files as conversion input:
 
 ```text
 build/<dir>/nuworld_vfs_export.exe <data dir> <1.03 | late> <out> GSC VIS
-python gsp_tool.py verify <out> --out <gsp folder>
 ```
 
 `nuworld_vfs_export` (`tools/vfs_export.c`) applies the same SHA-256 checks as
@@ -1175,7 +1163,7 @@ scenes without geometry and a note.
 
 Three levels of verification, all repeatable.
 
-### 9.1 The data, to the byte (`gsp_tool.py verify`)
+### 9.1 Conversion parity
 
 On every scene of the served revision (67 in "late"): two conversions give the
 same bytes; the file read back is the document written; every triangle, texel,
@@ -1286,16 +1274,6 @@ deviation where the legacy path is up to 6/255 darker (the GS's truncation).
 
 ## 10. Tools and commands
 
-**Editor** (`crashWoCEditor`, portable Python in `python/`):
-
-```text
-python gsp_tool.py dump NAME.GSP [--nodes]     # summary; --nodes lists nodes and specials by name (for OBT)
-python gsp_tool.py convert NAME.GSC [-o NAME.GSP] [--vis NAME.VIS] [--no-crc]
-python gsp_tool.py verify <folder | NAME.GSC ...> [--out <folder>]
-python gsp_tool.py embed-irrv NAME.GSP NAME.irrv [-o OUT.GSP]   # or --remove: the irradiance volume (section 4)
-python -m unittest tests.test_gsp
-```
-
 **Port** (built with the project's CMake; on Windows with clang64 on `PATH`):
 
 ```text
@@ -1333,7 +1311,7 @@ runs above. For headless test runs also set `SDL_AUDIODRIVER=dummy`.
 | file system | `src/vfs/vfs.c` | an overlay may add `.GSP` beside an existing `.GSC` |
 | repository guard | `tools/deny_gamedata.py` | `GSP0` files are game-derived: never committed |
 | revision export | `tools/vfs_export.c` | |
-| tests | `tests/c/test_gsp.c`; editor `tests/test_gsp.py` | |
+| tests | `tests/c/test_gsp.c` | |
 
 The design keeps the new system apart from the legacy one: the GSP library
 knows nothing of the game; the bridge is the only crossing; the game's code
@@ -1346,8 +1324,8 @@ series and unit table).
    replace their few uses: error reporting, an arena allocator, hermite
    curves, the rigid transform). It builds as plain C with no other
    dependency. Run `nuworld_test_gsp` on a folder of converted scenes.
-2. **The data**: convert the target revision's scenes with the editor
-   (section 8) and verify them. Check `INFO.sha256` against the `.GSC` your
+2. **The data**: convert the target revision's scenes (section 8) and verify
+   them. Check `INFO.sha256` against the `.GSC` your
    loader serves; a different revision needs its own conversion.
 3. **The bridge**: port `gscnpc_bridge.c` to your scene structure. Keep its
    rules: one instance per node with an object, in node order; animated
@@ -1370,7 +1348,7 @@ water, glass, sorted meshes, texture animations); OBT name binding and the
 removal of the `GSCP` stub; the checks of all levels and the benchmark.
 
 Also done: the shared `STUFF/` scenes load as GSP too; indirect light end
-to end (the reader's checks, the bridge's hand-off, `gsp_tool embed-irrv`,
+to end (the reader's checks, the bridge's hand-off, embedding the irradiance volume,
 the LGT bake and lighting; tried on `WESTERN`: 139 × 12 × 142 probes baked
 in 2.4 s, 15 MB); `shading` 5 drawn per pixel (kind 9 `lit`); the PC
 shadows cast and received by PC scenes, and the game's objects of a PC scene
@@ -1380,9 +1358,7 @@ on the enhanced water.
 
 Still to do:
 
-- **Installation**: convert at install time, as ANP and CSP do (today the
-  scenes are converted by hand with the editor).
-- **Editor and Blender**: a glTF bridge for GSP, as for CSP/ANP.
+- **Installation**: convert scenes at install time, as ANP and CSP do.
 - **New-level blocks** (reserved tags, section 4), normals and tangents from
   the user's optional Xbox ISO, normal maps and the other `MATL` maps in the
   `lit` shading (today the base texture only).
@@ -1404,7 +1380,7 @@ Decisions closed in December 2026:
   the header says it is present; a file without one is accepted, so a file
   edited by hand still loads. Cost measured: the reader loads 340 MB of GSP,
   CRC included, in 1.1 s; the largest level (`WESTERN`, 13.5 MB) spends about
-  45 ms on it, once, at load. `gsp_tool convert --no-crc` is for tests only.
+  45 ms on it, once, at load.
 - **Texture and UV animations at 50 or 60 Hz**: nothing in the file depends
   on it. Times are in game frames, and the counter that drives them (ATS and
   `NuMtlAnimate`) is the game's own, so a GSP animates at whatever rate the

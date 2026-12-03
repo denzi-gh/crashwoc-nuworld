@@ -1,6 +1,7 @@
-/* NOME_PC.TER read into a NUTERRPC_s (docs/ter-pc-spec.md, paragraphs 3 and 4), with every check the specification
+/* NAME_PC.TER read into a NUTERRPC_s (docs/formats/ter.md), with every check the specification
    asks: the container, the tables, the references, the pairs, the groups, nothing left over. The editor's
    ter_format.py does the same in Python. */
+#include <math.h>
 #include <stdlib.h>
 
 #include "port/terrainpc/nuterrpc.h"
@@ -12,8 +13,9 @@
 #define HAS_CRC 0x1u
 #define MUST_UNDERSTAND 0x1u
 
-/* The blocks of version 1.0, their row sizes and whether a file must have them. */
-typedef enum BlockId { STRS, VERT, TRIS, MESH, PIEC, SURF, LAYR, WALL, WPTS, NORM, GRPS, BLOCK_IDS } BlockId;
+typedef enum BlockId {
+    STRS, VERT, TRIS, MESH, PIEC, SURF, LAYR, WALL, WPTS, NORM, GRPS, WHGT, SHAP, EDGE, SKIN, BLOCK_IDS
+} BlockId;
 
 static const struct {
     char id[5];
@@ -24,6 +26,9 @@ static const struct {
     [MESH] = { "MESH", 24, true }, [PIEC] = { "PIEC", 80, true }, [SURF] = { "SURF", 4, true },
     [LAYR] = { "LAYR", 4, false }, [WALL] = { "WALL", 12, false }, [WPTS] = { "WPTS", 8, false },
     [NORM] = { "NORM", 12, false }, [GRPS] = { "GRPS", 2, false },
+    [WHGT] = { "WHGT", 8, false }, [SHAP] = { "SHAP", 88, false },
+    [EDGE] = { "EDGE", 1, false },
+    [SKIN] = { "SKIN", 32, false },
 };
 
 typedef struct Block {
@@ -80,13 +85,17 @@ static bool read_header(Reader *r, uint32_t *block_count)
 {
     const uint8_t *p = r->bytes;
     if (r->size < HEADER_SIZE || !NuTerrPCIsFile(p, r->size)) {
-        return fail(r, "not a NOME_PC.TER (no TERP signature)");
+        return fail(r, "not a NAME_PC.TER (no TERP signature)");
     }
     uint16_t major = NuCorePCRead16(p + 4), minor = NuCorePCRead16(p + 6);
     uint32_t flags = NuCorePCRead32(p + 12), size = NuCorePCRead32(p + 16), crc = NuCorePCRead32(p + 20);
     if (major != NUTERRPC_MAJOR) {
-        return NuCorePCFail(r->error, "%s: version %u.%u, this reader knows %u.x", r->where, major, minor,
-                            NUTERRPC_MAJOR);
+        return NuCorePCFail(r->error, "%s: unsupported TERP version %u.%u (requires %u.%u or later in major %u)",
+                            r->where, major, minor, NUTERRPC_MAJOR, NUTERRPC_MINOR, NUTERRPC_MAJOR);
+    }
+    if (minor < NUTERRPC_MINOR) {
+        return NuCorePCFail(r->error, "%s: TERP version %u.%u is obsolete; requires at least %u.%u", r->where,
+                            major, minor, NUTERRPC_MAJOR, NUTERRPC_MINOR);
     }
     if (size != r->size) {
         return NuCorePCFail(r->error, "%s: the header says %u bytes, the file has %zu", r->where, size, r->size);
@@ -95,7 +104,7 @@ static bool read_header(Reader *r, uint32_t *block_count)
         return NuCorePCFail(r->error, "%s: header flags 0x%x this reader does not know", r->where, flags);
     }
     if (!(flags & HAS_CRC)) {
-        return fail(r, "no CRC32: a NOME_PC.TER must carry one (write it again with the tools)");
+        return fail(r, "no CRC32: a NAME_PC.TER must carry one (write it again with the tools)");
     }
     if (crc32_of(p + HEADER_SIZE, r->size - HEADER_SIZE) != crc) {
         return fail(r, "CRC32 does not match: the file is damaged");
@@ -147,6 +156,12 @@ static bool read_blocks(Reader *r, uint32_t count)
                                     r->where, id);
             }
             continue;
+        }
+        if ((index == WHGT || index == SHAP || index == SKIN) && flags != MUST_UNDERSTAND) {
+            return NuCorePCFail(r->error, "%s: %s requires the must-understand flag", r->where, id);
+        }
+        if (index == EDGE && flags != 0) {
+            return fail(r, "EDGE requires zero block flags");
         }
         r->blocks[index] = (Block){ r->bytes + off, size, true };
     }
@@ -319,12 +334,15 @@ static bool read_names(Reader *r, BlockId id, const char ***out, uint32_t *count
 
 static bool read_walls(Reader *r)
 {
-    Table walls, points;
+    Table walls, points, heights;
     NUTERRPC_s *terr = r->terr;
-    if (!table_of(r, WALL, &walls) || !table_of(r, WPTS, &points) ||
+    if (!table_of(r, WALL, &walls) || !table_of(r, WPTS, &points) || !table_of(r, WHGT, &heights) ||
         !(terr->walls = take(r, walls.count, sizeof(*terr->walls))) ||
         !(terr->wall_points = take(r, points.count, sizeof(*terr->wall_points)))) {
         return false;
+    }
+    if (r->blocks[WHGT].present && (!walls.count || heights.count != walls.count)) {
+        return fail(r, "WHGT must have one row per wall");
     }
     terr->wall_count = walls.count;
     terr->wall_point_count = points.count;
@@ -336,10 +354,159 @@ static bool read_walls(Reader *r)
         }
         w->first_point = NuCorePCRead32(p + 4);
         w->points = NuCorePCRead32(p + 8);
+        w->bottom = w->top = NAN;
+        if (heights.count) {
+            const uint8_t *height = row_of(&heights, k);
+            uint32_t bottom = NuCorePCRead32(height) & 0x7FFFFFFFu;
+            uint32_t top = NuCorePCRead32(height + 4) & 0x7FFFFFFFu;
+            w->bottom = bottom > 0x7F800000u ? NAN : NuCorePCReadF32(height);
+            w->top = top > 0x7F800000u ? NAN : NuCorePCReadF32(height + 4);
+            if (bottom == 0x7F800000u || top == 0x7F800000u ||
+                (!isnan(w->bottom) && !isnan(w->top) && w->bottom > w->top)) {
+                return NuCorePCFail(r->error, "%s: WHGT wall %u: invalid bottom or top", r->where, k);
+            }
+        }
     }
     for (uint32_t k = 0; k < points.count; k++) {
         terr->wall_points[k][0] = NuCorePCReadF32(row_of(&points, k));
         terr->wall_points[k][1] = NuCorePCReadF32(row_of(&points, k) + 4);
+    }
+    return true;
+}
+
+static bool rigid_matrix(const float m[16])
+{
+    for (int i = 0; i < 16; i++) {
+        if (!isfinite(m[i])) {
+            return false;
+        }
+    }
+    if (m[3] != 0 || m[7] != 0 || m[11] != 0 || m[15] != 1) {
+        return false;
+    }
+    for (int row = 0; row < 3; row++) {
+        const float *a = m + row * 4;
+        if (fabsf(a[0]) > 1.0001f || fabsf(a[1]) > 1.0001f || fabsf(a[2]) > 1.0001f) {
+            return false;
+        }
+    }
+    for (int row = 0; row < 3; row++) {
+        for (int other = row; other < 3; other++) {
+            const float *a = m + row * 4, *b = m + other * 4;
+            float dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            if (fabsf(dot - (row == other)) > 1e-4f) {
+                return false;
+            }
+        }
+    }
+    float det = m[0] * (m[5] * m[10] - m[6] * m[9]) -
+                m[1] * (m[4] * m[10] - m[6] * m[8]) +
+                m[2] * (m[4] * m[9] - m[5] * m[8]);
+    return fabsf(det - 1) <= 2e-4f;
+}
+
+static bool read_shapes(Reader *r)
+{
+    NUTERRPC_s *terr = r->terr;
+    Table shapes;
+    if (!table_of(r, SHAP, &shapes) ||
+        !(terr->shapes = take(r, shapes.count, sizeof(*terr->shapes)))) {
+        return false;
+    }
+    terr->shape_count = shapes.count;
+    for (uint32_t k = 0; k < shapes.count; k++) {
+        const uint8_t *p = row_of(&shapes, k);
+        NUTERRPCSHAPE_s *s = &terr->shapes[k];
+        s->kind = NuCorePCRead16(p);
+        uint16_t binding = NuCorePCRead16(p + 2);
+        uint32_t special = NuCorePCRead32(p + 4);
+        s->surface = NuCorePCRead16(p + 8);
+        s->layer = p[10];
+        if (s->kind > NUTERRPC_CYLINDER || binding > 1 || (binding == 0) != (special == NUTERRPC_NONE) ||
+            s->surface >= terr->surface_count || s->layer > terr->layer_count || p[11] != 0) {
+            return NuCorePCFail(r->error, "%s: SHAP row %u: invalid kind, binding, surface or layer", r->where, k);
+        }
+        if (binding && (!string_at(r, special, &s->special, "SHAP") || !s->special[0])) {
+            return NuCorePCFail(r->error, "%s: SHAP row %u: invalid special name", r->where, k);
+        }
+        for (int i = 0; i < 16; i++) {
+            s->matrix[i] = NuCorePCReadF32(p + 12 + i * 4);
+        }
+        int dimensions = s->kind == NUTERRPC_BOX ? 3 : s->kind == NUTERRPC_SPHERE ? 1 : 2;
+        for (int i = 0; i < 3; i++) {
+            float n = s->size[i] = NuCorePCReadF32(p + 76 + i * 4);
+            if (!isfinite(n) || (i < dimensions ? n <= 0 : n != 0)) {
+                return NuCorePCFail(r->error, "%s: SHAP row %u: invalid size", r->where, k);
+            }
+        }
+        if (!rigid_matrix(s->matrix)) {
+            return NuCorePCFail(r->error, "%s: SHAP row %u: matrix is not a rigid transform", r->where, k);
+        }
+    }
+    return true;
+}
+
+static bool read_skin(Reader *r)
+{
+    if (!r->blocks[SKIN].present) {
+        return true;
+    }
+    Table rows;
+    NUTERRPC_s *terr = r->terr;
+    if (!table_of(r, SKIN, &rows)) {
+        return false;
+    }
+    if (rows.count != terr->vertex_count) {
+        return fail(r, "SKIN must have one row per vertex");
+    }
+    if (!(terr->skin = take(r, rows.count, sizeof(*terr->skin)))) {
+        return false;
+    }
+    for (uint32_t k = 0; k < rows.count; k++) {
+        const uint8_t *row = row_of(&rows, k);
+        NUTERRPCSKINVERT_s *v = &terr->skin[k];
+        double sum = 0;
+        for (int j = 0; j < NUTERRPC_SKIN_INFLUENCES; j++) {
+            uint32_t ref = NuCorePCRead32(row + 4 * j);
+            float w = NuCorePCReadF32(row + 16 + 4 * j);
+            if (!isfinite(w) || w < 0 || w > 1 || ((ref == NUTERRPC_NONE) != (w == 0))) {
+                return NuCorePCFail(r->error, "%s: SKIN vertex %u: invalid influence", r->where, k);
+            }
+            if (ref != NUTERRPC_NONE && (!string_at(r, ref, &v->bone[j], "SKIN") || !v->bone[j][0])) {
+                return NuCorePCFail(r->error, "%s: SKIN vertex %u: invalid bone name", r->where, k);
+            }
+            sum += w;
+            v->weight[j] = w;
+        }
+        if (sum != 0 && fabs(sum - 1) > 1e-5) {
+            return NuCorePCFail(r->error, "%s: SKIN vertex %u: weights must sum to one", r->where, k);
+        }
+    }
+    return true;
+}
+
+static bool read_edges(Reader *r)
+{
+    if (!r->blocks[EDGE].present) {
+        return true;
+    }
+    Table edges;
+    NUTERRPC_s *terr = r->terr;
+    if (!table_of(r, EDGE, &edges)) {
+        return false;
+    }
+    if (edges.count != terr->triangle_count) {
+        return fail(r, "EDGE must have one row per triangle");
+    }
+    if (!(terr->edge_masks = take(r, edges.count, sizeof(*terr->edge_masks)))) {
+        return false;
+    }
+    for (uint32_t k = 0; k < edges.count; k++) {
+        unsigned mask = row_of(&edges, k)[0];
+        if (mask & ~7u) {
+            return NuCorePCFail(r->error, "%s: EDGE row %u: unknown bits", r->where, k);
+        }
+        terr->edge_masks[k] = (uint8_t)mask;
     }
     return true;
 }
@@ -567,7 +734,8 @@ static bool check_pieces(Reader *r)
     for (uint32_t k = 0; k < terr->piece_count; k++) {
         const NUTERRPCPIECE_s *p = &terr->pieces[k];
         const char *name = p->name ? p->name : "";
-        if ((p->kind != NUTERRPC_STATIC && p->kind != NUTERRPC_PLATFORM) || (p->flags & ~NUTERRPC_PIECE_ROTATES)) {
+        if (p->kind > NUTERRPC_SKINNED || (p->flags & ~NUTERRPC_PIECE_ROTATES) ||
+            (p->kind == NUTERRPC_SKINNED && p->flags)) {
             return NuCorePCFail(r->error, "%s: piece %u '%s': unknown kind or flags", r->where, k, name);
         }
         if (p->mesh >= terr->mesh_count) {
@@ -584,11 +752,47 @@ static bool check_pieces(Reader *r)
         if (p->kind == NUTERRPC_STATIC && p->special) {
             return NuCorePCFail(r->error, "%s: piece %u '%s': a fixed piece follows no special", r->where, k, name);
         }
+        if (p->kind == NUTERRPC_SKINNED) {
+            if (!terr->skin || !p->special || !p->special[0]) {
+                return fail(r, "a skinned piece requires SKIN and a rig name");
+            }
+            for (int j = 0; j < 16; j++) {
+                if (!isfinite(p->matrix[j]) || fabsf(p->matrix[j]) >= 2e8f) {
+                    return fail(r, "SKIN piece matrix is outside the terrain coordinate range");
+                }
+            }
+            if (p->matrix[3] || p->matrix[7] || p->matrix[11] || p->matrix[15] != 1) {
+                return fail(r, "SKIN piece matrix must be affine");
+            }
+            const NUTERRPCMESH_s *mesh = &terr->meshes[p->mesh];
+            if (!mesh->triangles) {
+                return fail(r, "SKIN piece needs a mesh with triangles");
+            }
+            for (uint32_t j = 0; j < mesh->vertices; j++) {
+                uint32_t index = mesh->first_vertex + j;
+                const NUTERRPCSKINVERT_s *v = &terr->skin[index];
+                const float *point = terr->vertices[index];
+                if ((!v->bone[0] && !v->bone[1] && !v->bone[2] && !v->bone[3]) ||
+                    !isfinite(point[0]) || !isfinite(point[1]) || !isfinite(point[2]) ||
+                    fabsf(point[0]) >= 2e8f || fabsf(point[1]) >= 2e8f || fabsf(point[2]) >= 2e8f) {
+                    return NuCorePCFail(r->error, "%s: SKIN vertex %u: missing weights or invalid position", r->where,
+                                        index);
+                }
+            }
+        }
     }
     for (uint32_t k = 0; k < terr->wall_count; k++) {
         const NUTERRPCWALL_s *w = &terr->walls[k];
         if (w->points < 2 || (uint64_t)w->first_point + w->points > terr->wall_point_count) {
             return NuCorePCFail(r->error, "%s: wall %u: needs at least 2 points inside WPTS", r->where, k);
+        }
+        if (!isnan(w->bottom) || !isnan(w->top)) {
+            for (uint32_t i = 0; i < w->points; i++) {
+                const float *point = terr->wall_points[w->first_point + i];
+                if (!isfinite(point[0]) || !isfinite(point[1])) {
+                    return NuCorePCFail(r->error, "%s: WHGT wall %u: nonfinite wall point", r->where, k);
+                }
+            }
         }
     }
     return true;
@@ -624,7 +828,8 @@ NUTERRPC_s *NuTerrPCLoad(const void *bytes, size_t size, const char *where, NUCO
     NUTERRPC_s *terr = r.terr;
     ok = ok && read_vertices(&r) && read_triangles(&r) && read_meshes(&r) && read_pieces(&r) &&
          read_names(&r, SURF, &terr->surfaces, &terr->surface_count) &&
-         read_names(&r, LAYR, &terr->layers, &terr->layer_count) && read_walls(&r) && read_parity(&r) &&
+         read_names(&r, LAYR, &terr->layers, &terr->layer_count) && read_walls(&r) && read_shapes(&r) &&
+         read_edges(&r) && read_skin(&r) && read_parity(&r) &&
          check_meshes(&r) && check_cover(&r) && check_pieces(&r);
     if (!ok) {
         if (!error->text[0]) {

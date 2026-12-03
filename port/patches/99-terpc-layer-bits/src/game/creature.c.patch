@@ -1,0 +1,7 @@
+--- a/src/game/creature.c
++++ b/src/game/creature.c
+@@ -4077,3 +4077,3 @@
+ terrain:
+-        y = NewShadowMaskPlatRot(&c->obj.pos, 0.0f, -1);
++        y = NewShadowMaskPlatRot(&c->obj.pos, 0.0f, nw_terpc_query_mask(NW_TERPC_QUERY_SHADOW, (u64)-1));
+         if (y == 2000000.0f && c->obj.transporting == 0) {

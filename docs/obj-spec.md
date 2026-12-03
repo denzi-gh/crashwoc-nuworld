@@ -182,9 +182,9 @@ the preceding interpolation and uses the held pose at the endpoint.
 
 ## 4. Author and install a level
 
-1. Find the names of the nodes or specials to move: `gsp_tool.py dump` in
-   the editor lists a GSP's nodes and specials; in an authored scene, name
-   the nodes yourself.
+1. Identify the scene nodes or specials to move. Match their names in the
+   GSP's `NODE` and `SPEC` tables. Give the nodes explicit names when
+   authoring a scene.
 2. Write `NAME.OBT` with `obj 2` and refer to those names. Put any path in
    a JSON document and compile it to OBP with the command below.
 3. Put the files beside the matching level in your overlay. Load the level

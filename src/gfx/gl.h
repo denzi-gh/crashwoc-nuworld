@@ -24,6 +24,7 @@ typedef char GLchar;
 typedef short GLshort;
 typedef unsigned short GLushort;
 typedef ptrdiff_t GLsizeiptr;
+typedef ptrdiff_t GLintptr;
 
 #define GL_FALSE 0
 #define GL_TRUE 1
@@ -95,6 +96,7 @@ typedef ptrdiff_t GLsizeiptr;
 #define GL_POLYGON_OFFSET_FILL 0x8037
 #define GL_NONE 0
 #define GL_FRAMEBUFFER_BINDING 0x8CA6
+#define GL_READ_FRAMEBUFFER_BINDING 0x8CAA
 #define GL_ACTIVE_TEXTURE 0x84E0
 #define GL_TEXTURE_BINDING_2D 0x8069
 #define GL_MAX_ARRAY_TEXTURE_LAYERS 0x88FF
@@ -108,6 +110,7 @@ typedef ptrdiff_t GLsizeiptr;
 #define GL_R8UI 0x8232
 #define GL_TEXTURE0 0x84C0
 #define GL_ARRAY_BUFFER 0x8892
+#define GL_ARRAY_BUFFER_BINDING 0x8894
 #define GL_ELEMENT_ARRAY_BUFFER 0x8893
 #define GL_STREAM_DRAW 0x88E0
 #define GL_STATIC_DRAW 0x88E4
@@ -132,6 +135,7 @@ typedef ptrdiff_t GLsizeiptr;
 #define GL_RED_INTEGER 0x8D94
 #define GL_RGBA_INTEGER 0x8D99
 #define GL_TEXTURE_BUFFER 0x8C2A
+#define GL_TEXTURE_BINDING_BUFFER 0x8C2C
 #define GL_RGBA32F 0x8814
 #define GL_R32F 0x822E
 
@@ -173,6 +177,7 @@ typedef ptrdiff_t GLsizeiptr;
     X(void, glDeleteBuffers, (GLsizei n, const GLuint *buffers)) \
     X(void, glBindBuffer, (GLenum target, GLuint buffer)) \
     X(void, glBufferData, (GLenum target, GLsizeiptr size, const void *data, GLenum usage)) \
+    X(void, glBufferSubData, (GLenum target, GLintptr offset, GLsizeiptr size, const void *data)) \
     X(void, glTexBuffer, (GLenum target, GLenum internalformat, GLuint buffer)) \
     X(void, glGenVertexArrays, (GLsizei n, GLuint *arrays)) \
     X(void, glDeleteVertexArrays, (GLsizei n, const GLuint *arrays)) \
@@ -282,6 +287,7 @@ NW_GL_FUNCTIONS(NW_GL_DECLARE)
 #define glDeleteBuffers nw_glDeleteBuffers
 #define glBindBuffer nw_glBindBuffer
 #define glBufferData nw_glBufferData
+#define glBufferSubData nw_glBufferSubData
 #define glTexBuffer nw_glTexBuffer
 #define glGenVertexArrays nw_glGenVertexArrays
 #define glDeleteVertexArrays nw_glDeleteVertexArrays

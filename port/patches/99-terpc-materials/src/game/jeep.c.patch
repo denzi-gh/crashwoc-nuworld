@@ -1,0 +1,12 @@
+--- a/src/game/jeep.c
++++ b/src/game/jeep.c
+@@ -546,3 +546,3 @@
+     if (ProcessTimer(&Jeep->BoostTimer) != 0) {
+-        if (Jeep->TerrainType == 0xB && Jeep->Move.ActualPosition.z > 10.0f) {
++        if ((nw_terpc_material_flags(0, Jeep->TerrainType) & NW_TERPC_MAT_BOOST) && Jeep->Move.ActualPosition.z > 10.0f) {
+             Jeep->BoostOnTimer = 1.0f;
+@@ -1062,3 +1062,3 @@
+         Target = Jeep->MaxSpeed * Jeep->Accelerator * Jeep->Traction * Grip;
+-        if (Jeep->TerrainType == 10 && Level != 0x16) {
++        if ((nw_terpc_material_flags(0, Jeep->TerrainType) & NW_TERPC_MAT_ICE) && Level != 0x16) {
+             Target *= 0.5f;

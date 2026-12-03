@@ -6,6 +6,7 @@
 #include <SDL3/SDL.h>
 
 #include "port/terrainpc/nuterrpc.h"
+#include "port/terrainpc_bridge.h"
 
 enum { CACHE_SIZE = 4096, INLINE_SLOTS = 512, RETAIL_WRITE_END = 1 + 0x1FC };
 
@@ -35,6 +36,7 @@ static HitList *handles, **next_handle = &handles, *building_handle;
 static bool reported_storage_failure;
 extern struct nuvec_s WallSplList[128];
 extern s32 WallSplCount;
+extern TerrainSetType *CurTerr;
 static struct nuvec_s *wall_points;
 static size_t wall_capacity;
 
@@ -281,6 +283,10 @@ bool nw_terpc_wall_add(const struct nuvec_s *segment, int retail_limit)
     struct nuvec_s *points = nw_terpc_wall_points();
     points[count] = segment[0];
     points[count + 1] = segment[1];
+    float heights[2];
+    nw_terpc_wall_heights(CurTerr, segment, heights);
+    points[count].y = heights[0];
+    points[count + 1].y = heights[1];
     WallSplCount += 2;
     return true;
 }
@@ -318,6 +324,24 @@ static NUTERRPCBOX_s cell_box(const void *items, const TerrainSetType *terrain, 
     (void)items;
     const float *bounds = terrain->terrgroup[i].bounds;
     return (NUTERRPCBOX_s){ {bounds[0], -FLT_MAX, bounds[1]}, {bounds[2], FLT_MAX, bounds[3]} };
+}
+
+void nw_terpc_scan_skin_dirty(TerrainSetType *terrain, const TerrainGroupType *cell,
+                              const void *models, const void *models_end)
+{
+    const void *pieces = TerrainPieceList(terrain) + cell->start;
+    for (size_t i = 0; i < SDL_arraysize(cache); i++) {
+        ScanIndex *entry = &cache[i];
+        uintptr_t address = (uintptr_t)entry->items;
+        if (entry->items == terrain->terrgroup || entry->items == pieces ||
+            (address >= (uintptr_t)models && address < (uintptr_t)models_end)) {
+            NuTerrPCBvhFree(entry->tree);
+            SDL_zerop(entry);
+        }
+    }
+    for (size_t i = 0; i < SDL_arraysize(terrain->pollist); i++) {
+        terrain->pollist[i].timer = 0;
+    }
 }
 
 static bool valid_box(const NUTERRPCBOX_s *box)
@@ -430,7 +454,11 @@ void nw_terpc_scan_reset(const char *name)
 {
     if (mode < 0) {
         const char *value = SDL_getenv("NUWORLD_TERPC_BROADPHASE");
-        mode = value && !SDL_strcmp(value, "bvh") ? 1 : value && !SDL_strcmp(value, "check") ? 2 : 0;
+        if (!value || !*value || !SDL_strcmp(value, "bvh")) {
+            mode = 1;
+        } else {
+            mode = !SDL_strcmp(value, "check") ? 2 : 0;
+        }
         if (mode == 2) {
             atexit(report);
         }

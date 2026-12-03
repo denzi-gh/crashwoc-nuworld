@@ -226,12 +226,39 @@ int nw_ptlpc_emitter_count(void)
 /* Retail's slots from first to last no longer hold PC types (a disc file or a copy of effecttypes[0] went there). */
 void nw_ptlpc_forget(int first, int last)
 {
+    for (uint32_t i = 0; i < pc.sim.nruns; i++) {
+        NwPtlPCRun *r = &pc.sim.runs[i];
+        if (r->used && r->tag >= first && r->tag <= last) {
+            NwPtlPCSimFree(&pc.sim, r);
+        }
+    }
     for (int i = SDL_max(first, 0); i <= last && i < 128; i++) {
         ptl.slot[i] = NULL;
+        ptl.mode[i] = 0;
         ptl.baked[i] = false;
         ptl.fx[i] = NULL;
         ptl.image[i] = 0;
+        pc.burst[i] = 0;
     }
+}
+
+/* TidyAllEffects fills a vacant slot by moving an effect and its live emitters. */
+void nw_ptlpc_move(int from, int to)
+{
+    nw_ptlpc_forget(to, to);
+    ptl.slot[to] = ptl.slot[from];
+    ptl.mode[to] = ptl.mode[from];
+    ptl.baked[to] = false;
+    ptl.fx[to] = ptl.fx[from];
+    ptl.image[to] = ptl.image[from];
+    pc.burst[to] = pc.burst[from];
+    for (uint32_t i = 0; i < pc.sim.nruns; i++) {
+        NwPtlPCRun *r = &pc.sim.runs[i];
+        if (r->used && r->tag == from) {
+            r->tag = to;
+        }
+    }
+    nw_ptlpc_forget(from, from);
 }
 
 /* effecttypes[slot] from the file's effect index, as FileLoadSingleEffectType fills it from a disc file. */
@@ -350,8 +377,10 @@ void nw_ptlpc_sample(const void *type, int curve, float t, float out[3])
 
 /* The look of the effect a particle group's list belongs to, for the PC render path; NULL when its effect came from a
    disc file (the legacy path draws it). Game thread: NuRndrParticleGroup. */
-_Static_assert(sizeof(NwPtlPCLook) == sizeof(NwPcPtl) && NW_PTLPC_AGES == NW_PCPTL_AGES &&
+_Static_assert(sizeof(NwPtlPCLook) == sizeof(NwPcPtl) && NW_PTLPC_MAX_SAMPLES == NW_PCPTL_MAX_SAMPLES &&
                    offsetof(NwPtlPCLook, colour) == offsetof(NwPcPtl, colour) &&
+                   offsetof(NwPtlPCLook, curve_samples) == offsetof(NwPcPtl, curve_samples) &&
+                   offsetof(NwPtlPCLook, curve_hash) == offsetof(NwPcPtl, curve_hash) &&
                    offsetof(NwPtlPCLook, rules) == offsetof(NwPcPtl, rules) &&
                    offsetof(NwPtlPCLook, flip) == offsetof(NwPcPtl, flip) &&
                    offsetof(NwPtlPCLook, own) == offsetof(NwPcPtl, own) &&
@@ -388,9 +417,9 @@ static void pc19_look(const NwPtlPCEffect *e, const NwPtlPCRetailType *t, NwPtlP
     look->wobble[1] = t->jibxfreq;
     look->wobble[2] = t->jibyamp;
     look->wobble[3] = t->jibyfreq;
-    for (int i = 0; c2->given && i < NW_PTLPC_AGES; i++) {
+    for (int i = 0; c2->given && i < look->curve_samples; i++) {
         for (int ch = 0; ch < 3; ch++) {
-            double v = NwPtlPCCurveAt(c2, ch, (float)i / (float)NW_PTLPC_AGES);
+            double v = NwPtlPCCurveAt(c2, ch, (float)i / (float)look->curve_samples);
             look->colour2[i][ch] = (float)SDL_clamp(v, 0.0, 255.0 / 128.0); /* 1 the game's 0x80, as colour */
         }
         look->colour2[i][3] = look->colour[i][3];
@@ -429,6 +458,12 @@ static const NwPcPtl *look_of(int slot)
             look->repeat[1] = e->repeat[1];
             look->repeat[2] = e->repeat[2];
             look->repeat[3] = 1.0f;
+        }
+        const size_t samples = (size_t)look->curve_samples;
+        look->curve_hash = SDL_crc32(0, look->corner, samples * sizeof(look->corner[0]));
+        look->curve_hash = SDL_crc32(look->curve_hash, look->colour, samples * sizeof(look->colour[0]));
+        if (look->vary[7] > 1.0f) {
+            look->curve_hash = SDL_crc32(look->curve_hash, look->colour2, samples * sizeof(look->colour2[0]));
         }
         ptl.baked[slot] = true;
     }

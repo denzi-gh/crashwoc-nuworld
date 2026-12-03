@@ -1,0 +1,11 @@
+--- a/src/game/move.c
++++ b/src/game/move.c
+@@ -60,2 +60,3 @@
+ #include "game/gametypes.h"
++#include "gamelib/terrain.h"
+ #include "game/creature.h"
+@@ -2728,3 +2729,3 @@
+     }
+-    if (plr->obj.ground != 0 && plr->obj.surface_type == 0xB) {
++    if (plr->obj.ground != 0 && (nw_terpc_material_flags(0, plr->obj.surface_type) & NW_TERPC_MAT_BOOST)) {
+         if (plr->fire == 0) {

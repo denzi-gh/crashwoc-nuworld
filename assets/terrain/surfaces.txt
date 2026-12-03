@@ -3,11 +3,10 @@
 ; A NOME_PC.TER names the surface and the layer of every triangle; the game still works with the numbers of its
 ; tables (TerSurface[16], TerLayer[11] in game_obj.c) and of the code that tests them, so each name stands for one
 ; number here. Renaming one makes the NOME_PC.TER files that use the old name unreadable until they are converted
-; again. A loose TERRAIN/SURFACES.TXT in the data folder replaces this file.
+; again. A loose TERRAIN/SURFACES.TXT in the data folder can override this table.
 ;
-; Why each name: the behaviour the game's code gives the number (flags of TerSurface: 0x01 kills, 0x02 bounces,
-; 0x04 reflects, 0x10 can be hung from, 0x20 slides; friction 0.15 for the slides). "Not confirmed" means the code
-; shows no more than the name says.
+; The ;@ property lines at the end are read by NuWorld. Legacy tools see the
+; same name mappings and can continue to convert the original levels.
 
 ;       name            number
 surface ground          0    ; most of every level
@@ -39,3 +38,35 @@ layer   layer7          7
 layer   layer8          8
 layer   layer9          9
 layer   layer10         10
+
+
+; Default gameplay properties. Numbers in step, transition and bounce_sound
+; are game sound slots. Dust is a GameDeb slot, tick period, Y offset, moving
+; only (0 or 1), and an excluded level (-1 means any level).
+;@ surface_props ground friction 1 flags legacy_08 step 141 142 transition 27 28 bounce_sound 2
+;@ surface_props slide friction 0.15 flags legacy_08+slide step 31 32 transition 27 28 bounce_sound 2 dust 2 2 0 1 -1
+;@ surface_props snow friction 1 flags legacy_08 step 141 142 transition 27 28 bounce_sound 2 dust 1 2 0.03 1 -1
+;@ surface_props deadly friction 1 flags kill step 141 142 transition 27 28 bounce_sound 2
+;@ surface_props bounce friction 1 flags bounce step 141 142 transition 27 28 bounce_sound 2
+;@ surface_props mirror friction 1 flags reflect step 31 32 transition 27 28 bounce_sound 2
+;@ surface_props conveyor friction 1 flags conveyor step 31 32 transition 27 28 bounce_sound 2
+;@ surface_props deadly_special friction 1 flags kill+special_death step 141 142 transition 27 28 bounce_sound 2
+;@ surface_props sand friction 1 flags legacy_08 step 141 142 transition 27 28 bounce_sound 2 dust 4 4 0.03 1 3
+;@ surface_props hang friction 1 flags hang step 141 142 transition 27 28 bounce_sound 2
+;@ surface_props ice friction 1 flags ice step 141 142 transition 27 28 bounce_sound 2
+;@ surface_props boost friction 1 flags boost step 141 142 transition 27 28 bounce_sound 2
+;@ surface_props slide_b friction 0.15 flags legacy_08+slide step 141 142 transition 27 28 bounce_sound 2 dust 2 2 0 1 -1
+;@ surface_props slide_mirror friction 0.15 flags legacy_08+slide+reflect step 31 32 transition 27 28 bounce_sound 2 dust 2 2 0 1 -1
+;@ surface_props mirror_b friction 1 flags reflect step 31 32 transition 27 28 bounce_sound 2
+;@ surface_props unused friction 1 flags - step 31 32 transition 27 28 bounce_sound 2
+;@ layer_props none friction 1 flags -
+;@ layer_props water friction 2 flags ripple step 45 46 transition 71 71
+;@ layer_props layer2 friction 1 flags - dust 1 1 0 0 -1
+;@ layer_props layer3 friction 3 flags - dust 1 1 0 0 -1
+;@ layer_props deep_snow friction 3 flags legacy_08 dust 1 2 0.03 1 -1
+;@ layer_props layer5 friction 1 flags ignore_layer
+;@ layer_props layer6 friction 1 flags ignore_layer
+;@ layer_props layer7 friction 1 flags ignore_layer
+;@ layer_props layer8 friction 1 flags ignore_layer
+;@ layer_props layer9 friction 1 flags ignore_layer
+;@ layer_props layer10 friction 1 flags ignore_layer

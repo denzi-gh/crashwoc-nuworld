@@ -1,0 +1,12 @@
+--- a/src/game/game_obj.c
++++ b/src/game/game_obj.c
+@@ -1645,3 +1645,3 @@
+             if ((obj->flags & 1) && obj->ground != 0 && mode >= 2) {
+-                if (obj->surface_type == 6) {
++                if (nw_terpc_material_flags(0, obj->surface_type) & NW_TERPC_MAT_CONVEYOR) {
+                     ShadowDir(&dir);
+@@ -1651,3 +1651,3 @@
+                     NuVecSub(&plr_conveyor_mom, &obj->pos, &obj->oldpos);
+-                } else if (old_surface == 6) {
++                } else if (nw_terpc_material_flags(0, old_surface) & NW_TERPC_MAT_CONVEYOR) {
+                     yrot = NuAtan2D(plr_conveyor_mom.x, plr_conveyor_mom.z);

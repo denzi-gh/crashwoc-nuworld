@@ -14,21 +14,32 @@
 #include "gfx/vu.h"
 #include "platform/log.h"
 
-enum { UNIT_TEX = 12, UNIT_DEPTH = 16, UNIT_LIT = 17 }; /* 16 on: past every unit the other paths keep bound */
+enum { UNIT_TEX = 12, UNIT_DEPTH = 16, UNIT_LIT = 17, UNIT_CURVES = 18 };
 /* lit's lights in a buffer texture, from NwPcPtl.lit_frame on: frame 4, ambient 1, sun and zones 3 + 3, points 16,
-   cones 8 texels. The vertex shader's uniforms are full: a buffer texture has room. */
+   cones 8 texels. */
 enum { LIT_TEXELS = 4 + 1 + 3 + 3 + 16 + 8 };
+
+/* One slot per level effect, with room for both colours at the highest resolution.
+   The whole cache uses 57,344 RGBA32F texels, within the OpenGL 3.3 minimum. */
+enum { CURVE_SLOTS = 128, CURVE_FLOATS = NW_PCPTL_MAX_SAMPLES * (6 + 4 + 4) };
+typedef struct NwPcPtlCurveSlot {
+    uint32_t hash;
+    int32_t samples;
+    bool alternate;
+    float data[CURVE_FLOATS];
+} NwPcPtlCurveSlot;
 
 static struct {
     GLuint prog;
     GLuint sampler; /* the game's particle program's sampling: bilinear, first level, repeating */
     bool tried;
     GLuint own_linear, own_nearest; /* an effect's own image: mipmapped and clamped, or nearest */
-    GLint lv, sprite, head, uv, corner, colour, rules, flip, vary, wobble, colour2, tex, texmode, atest, soft, depthab;
-    GLint lit, trail, repeat;
+    GLint lv, sprite, head, uv, rules, flip, vary, wobble, tex, texmode, atest, soft, depthab;
+    GLint lit, trail, repeat, curve_table_uniform;
     GLuint lit_buf, lit_tex; /* the lights of the lit group being drawn */
-    bool loaded;    /* look holds the corners and colours the program has */
-    NwPcPtl look;
+    GLuint curve_buf, curve_tex;
+    int curve_count, curve_next, curve_bound;
+    NwPcPtlCurveSlot curves[CURVE_SLOTS];
 } pc;
 
 /* soft sprites: the frame's depth as the first soft group of a run finds it (the viewport's, resolved if
@@ -50,9 +61,10 @@ static bool depth_copy(void)
         return depth.ok && depth.tex;
     }
     depth.made = true;
-    GLint vp[4], fbo = 0;
+    GLint vp[4], draw_fbo = 0, read_fbo = 0;
     glGetIntegerv(GL_VIEWPORT, vp);
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &draw_fbo);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &read_fbo);
     if (vp[2] <= 0 || vp[3] <= 0) {
         return false;
     }
@@ -62,20 +74,20 @@ static bool depth_copy(void)
             glGenFramebuffers(1, &depth.fbo);
         }
         depth.ok = true;
-        glActiveTexture(GL_TEXTURE0 + UNIT_DEPTH);
         glBindTexture(GL_TEXTURE_2D, depth.tex);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, vp[2], vp[3], 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8,
                      NULL);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        glActiveTexture(GL_TEXTURE0);
-        glBindFramebuffer(GL_FRAMEBUFFER, depth.fbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, depth.tex, 0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, depth.fbo);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, depth.tex, 0);
         glDrawBuffer(GL_NONE);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, depth.fbo);
         glReadBuffer(GL_NONE);
-        depth.ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-        glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)fbo);
+        depth.ok = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)read_fbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)draw_fbo);
         depth.w = vp[2];
         depth.h = vp[3];
     }
@@ -84,7 +96,7 @@ static bool depth_copy(void)
     }
     while (glGetError() != GL_NO_ERROR) {
     }
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)fbo);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)draw_fbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, depth.fbo);
     GLint scissor = 0; /* a blit is cut by the scissor: the copy is whole */
     glGetIntegerv(GL_SCISSOR_TEST, &scissor);
@@ -95,7 +107,8 @@ static bool depth_copy(void)
     if (scissor) {
         glEnable(GL_SCISSOR_TEST);
     }
-    glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)fbo);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint)read_fbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, (GLuint)draw_fbo);
     if (glGetError() != GL_NO_ERROR) {
         depth.ok = false; /* a depth of another format: hard sprites until the surface changes */
         nw_log_warn(NW_LOG_GFX, "pcptl: the frame's depth cannot be copied; soft sprites drawn hard");
@@ -205,13 +218,10 @@ static bool pcptl_program(void)
     pc.sprite = glGetUniformLocation(prog, "u_sprite");
     pc.head = glGetUniformLocation(prog, "u_head");
     pc.uv = glGetUniformLocation(prog, "u_uv");
-    pc.corner = glGetUniformLocation(prog, "u_corner");
-    pc.colour = glGetUniformLocation(prog, "u_colour");
     pc.rules = glGetUniformLocation(prog, "u_rules");
     pc.flip = glGetUniformLocation(prog, "u_flip");
     pc.vary = glGetUniformLocation(prog, "u_vary");
     pc.wobble = glGetUniformLocation(prog, "u_wobble");
-    pc.colour2 = glGetUniformLocation(prog, "u_colour2");
     pc.tex = glGetUniformLocation(prog, "u_tex");
     pc.texmode = glGetUniformLocation(prog, "u_texmode");
     pc.atest = glGetUniformLocation(prog, "u_atest");
@@ -224,6 +234,9 @@ static bool pcptl_program(void)
     glUniform1i(pc.tex, UNIT_TEX);
     glUniform1i(glGetUniformLocation(prog, "u_depth"), UNIT_DEPTH);
     glUniform1i(glGetUniformLocation(prog, "u_lit_lights"), UNIT_LIT);
+    glUniform1i(glGetUniformLocation(prog, "u_curves"), UNIT_CURVES);
+    pc.curve_table_uniform = glGetUniformLocation(prog, "u_curve_table");
+    pc.curve_bound = -1;
     glGenSamplers(1, &pc.sampler);
     glSamplerParameteri(pc.sampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glSamplerParameteri(pc.sampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
@@ -256,6 +269,76 @@ static bool pcptl_any(const NwPtl *parts, uint32_t n, float now, float tail)
         }
     }
     return false;
+}
+
+static bool pcptl_curve_matches(const NwPcPtlCurveSlot *slot, const NwPcPtl *look)
+{
+    const bool alternate = look->vary[7] > 1.0f;
+    if (slot->hash != look->curve_hash || slot->samples != look->curve_samples || slot->alternate != alternate) {
+        return false;
+    }
+    const size_t samples = (size_t)look->curve_samples;
+    const size_t corner_size = samples * sizeof(look->corner[0]);
+    const size_t colour_size = samples * sizeof(look->colour[0]);
+    return !SDL_memcmp(slot->data, look->corner, corner_size) &&
+           !SDL_memcmp(slot->data + samples * 6, look->colour, colour_size) &&
+           (!alternate || !SDL_memcmp(slot->data + samples * 10, look->colour2, colour_size));
+}
+
+/* UNIT_CURVES is active. A miss replaces the oldest table once the cache is full. */
+static int pcptl_upload_curves(const NwPcPtl *look)
+{
+    const int index = pc.curve_next;
+    pc.curve_next = (index + 1) % CURVE_SLOTS;
+    if (pc.curve_count < CURVE_SLOTS) {
+        pc.curve_count++;
+    }
+    NwPcPtlCurveSlot *slot = &pc.curves[index];
+    slot->hash = look->curve_hash;
+    slot->samples = look->curve_samples;
+    slot->alternate = look->vary[7] > 1.0f;
+    const size_t samples = (size_t)slot->samples;
+    const size_t corner_size = samples * sizeof(look->corner[0]);
+    const size_t colour_size = samples * sizeof(look->colour[0]);
+    SDL_memcpy(slot->data, look->corner, corner_size);
+    SDL_memcpy(slot->data + samples * 6, look->colour, colour_size);
+    if (slot->alternate) {
+        SDL_memcpy(slot->data + samples * 10, look->colour2, colour_size);
+    }
+    GLint array_buffer = 0;
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &array_buffer);
+    if (!pc.curve_buf) {
+        glGenBuffers(1, &pc.curve_buf);
+        glGenTextures(1, &pc.curve_tex);
+        glBindBuffer(GL_ARRAY_BUFFER, pc.curve_buf);
+        glBufferData(GL_ARRAY_BUFFER, CURVE_SLOTS * sizeof(slot->data), NULL, GL_STATIC_DRAW);
+        glBindTexture(GL_TEXTURE_BUFFER, pc.curve_tex);
+        glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, pc.curve_buf);
+    } else {
+        glBindBuffer(GL_ARRAY_BUFFER, pc.curve_buf);
+    }
+    const size_t size = corner_size + colour_size * (slot->alternate ? 2 : 1);
+    glBufferSubData(GL_ARRAY_BUFFER, (GLintptr)((size_t)index * sizeof(slot->data)), (GLsizeiptr)size, slot->data);
+    glBindBuffer(GL_ARRAY_BUFFER, (GLuint)array_buffer);
+    return index;
+}
+
+static void pcptl_bind_curves(const NwPcPtl *look)
+{
+    if (pc.curve_bound >= 0 && pcptl_curve_matches(&pc.curves[pc.curve_bound], look)) {
+        glBindTexture(GL_TEXTURE_BUFFER, pc.curve_tex);
+        return;
+    }
+    int index = 0;
+    while (index < pc.curve_count && !pcptl_curve_matches(&pc.curves[index], look)) {
+        index++;
+    }
+    if (index == pc.curve_count) {
+        index = pcptl_upload_curves(look);
+    }
+    glBindTexture(GL_TEXTURE_BUFFER, pc.curve_tex);
+    glUniform2i(pc.curve_table_uniform, index * (CURVE_FLOATS / 4), look->curve_samples);
+    pc.curve_bound = index;
 }
 
 bool nw_pcptl_draw(const NwPacket *p, const NwCmd *c, const float lv[16], const float sprite[4],
@@ -296,23 +379,8 @@ bool nw_pcptl_draw(const NwPacket *p, const NwCmd *c, const float lv[16], const 
     glUniform4fv(pc.flip, 1, look->flip);
     glUniform4fv(pc.vary, 2, look->vary);
     glUniform4fv(pc.wobble, 1, look->wobble);
-    /* second colour: 1 KB more, only for the effects that have one */
-    if (look->vary[7] == 2.0f && (!pc.loaded || pc.look.vary[7] != 2.0f ||
-                                  SDL_memcmp(pc.look.colour2, look->colour2, sizeof(look->colour2)))) {
-        glUniform4fv(pc.colour2, NW_PCPTL_AGES, look->colour2[0]);
-        SDL_memcpy(pc.look.colour2, look->colour2, sizeof(look->colour2));
-        pc.look.vary[7] = 2.0f;
-    }
     glUniform4fv(pc.head, 1, l->head);
     glUniform4uiv(pc.uv, 2, (const GLuint *)l->uv);
-    /* the 2.5 KB of the look only when it changes: groups of one effect come one after the other */
-    if (!pc.loaded || SDL_memcmp(pc.look.corner, look->corner, sizeof(look->corner)) ||
-        SDL_memcmp(pc.look.colour, look->colour, sizeof(look->colour))) {
-        glUniform4fv(pc.corner, NW_PCPTL_AGES * 6 / 4, look->corner[0]);
-        glUniform4fv(pc.colour, NW_PCPTL_AGES, look->colour[0]);
-        pc.look = *look;
-        pc.loaded = true;
-    }
     /* z a random first frame, w the image's coordinates on 16 bits (an image of its own, up to 4096 texels) */
     float rules[4] = { look->rules[0], 0.0f, look->own[2], mine ? 1.0f : 0.0f };
     glUniform4i(pc.texmode, texture != 0, texture && (mine || m->tex->tcc), texture && (mine || m->tex->rgba8), 0);
@@ -346,7 +414,13 @@ bool nw_pcptl_draw(const NwPacket *p, const NwCmd *c, const float lv[16], const 
     glUniform4fv(pc.rules, 1, rules);
     /* soft sprites: the frame's depth, and how a depth reads back as a distance (clip z = a w + b) */
     float soft[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-    if (look->soft[0] > 0.0f && depth_copy()) {
+    const bool soft_requested = look->soft[0] > 0.0f;
+    GLint previous_depth = 0;
+    if (soft_requested) {
+        glActiveTexture(GL_TEXTURE0 + UNIT_DEPTH);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &previous_depth);
+    }
+    if (soft_requested && depth_copy()) {
         int k = 0;
         for (int j = 1; j < 3; j++) {
             k = SDL_fabsf(lv[j * 4 + 3]) > SDL_fabsf(lv[k * 4 + 3]) ? j : k;
@@ -356,16 +430,16 @@ bool nw_pcptl_draw(const NwPacket *p, const NwCmd *c, const float lv[16], const 
         soft[0] = look->soft[0];
         soft[2] = (float)depth.vp[0];
         soft[3] = (float)depth.vp[1];
-        glActiveTexture(GL_TEXTURE0 + UNIT_DEPTH);
         glBindTexture(GL_TEXTURE_2D, depth.tex);
-        glActiveTexture(GL_TEXTURE0);
     }
     glUniform4fv(pc.soft, 1, soft);
     /* the level's lights where the group is (its own copy of the look, made by the bridge each frame) */
     glUniform4fv(pc.lit, 1, look->lit);
     glUniform4fv(pc.trail, 1, look->trail);
     glUniform4fv(pc.repeat, 1, look->repeat);
-    if (look->lit[0] > 0.0f) {
+    const bool lit = look->lit[0] > 0.0f;
+    GLint previous_lights = 0;
+    if (lit) {
         _Static_assert(sizeof(look->lit_frame) + sizeof(look->lit_ambient) + sizeof(look->lit_dir) +
                                sizeof(look->lit_col) + sizeof(look->lit_point) + sizeof(look->lit_cone) ==
                            LIT_TEXELS * 16 &&
@@ -376,14 +450,21 @@ bool nw_pcptl_draw(const NwPacket *p, const NwCmd *c, const float lv[16], const 
             glGenBuffers(1, &pc.lit_buf);
             glGenTextures(1, &pc.lit_tex);
         }
-        glBindBuffer(GL_TEXTURE_BUFFER, pc.lit_buf);
-        glBufferData(GL_TEXTURE_BUFFER, LIT_TEXELS * 16, look->lit_frame, GL_STREAM_DRAW);
+        GLint array_buffer = 0;
+        glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &array_buffer);
+        glBindBuffer(GL_ARRAY_BUFFER, pc.lit_buf);
+        glBufferData(GL_ARRAY_BUFFER, LIT_TEXELS * 16, look->lit_frame, GL_STREAM_DRAW);
+        glBindBuffer(GL_ARRAY_BUFFER, (GLuint)array_buffer);
         glActiveTexture(GL_TEXTURE0 + UNIT_LIT);
+        glGetIntegerv(GL_TEXTURE_BINDING_BUFFER, &previous_lights);
         glBindTexture(GL_TEXTURE_BUFFER, pc.lit_tex);
         glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32F, pc.lit_buf);
-        glActiveTexture(GL_TEXTURE0);
-        glBindBuffer(GL_TEXTURE_BUFFER, 0);
     }
+    GLint previous_unit = 0, previous_curves = 0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &previous_unit);
+    glActiveTexture(GL_TEXTURE0 + UNIT_CURVES);
+    glGetIntegerv(GL_TEXTURE_BINDING_BUFFER, &previous_curves);
+    pcptl_bind_curves(look);
     /* trail: each particle's attributes held for its copies, the instance's place among them its copy */
     const GLuint copies = 1u + (GLuint)look->trail[0];
     if (copies > 1) {
@@ -400,9 +481,22 @@ bool nw_pcptl_draw(const NwPacket *p, const NwCmd *c, const float lv[16], const 
         glDepthMask(pass[k].z);
         glDrawArraysInstanced(GL_TRIANGLES, 0, 6, (GLsizei)c->count * copies);
     }
+    glBindTexture(GL_TEXTURE_BUFFER, (GLuint)previous_curves);
+    glActiveTexture((GLenum)previous_unit);
     if (copies > 1) {
+        /* nw_vu_ptl_attribs sets both divisors to 1 on the backend's particle VAO before this draw. */
         glVertexAttribDivisor(0, 1);
         glVertexAttribDivisor(1, 1);
+    }
+    if (lit) {
+        glBindTexture(GL_TEXTURE_BUFFER, (GLuint)previous_lights);
+    }
+    if (soft_requested) {
+        glActiveTexture(GL_TEXTURE0 + UNIT_DEPTH);
+        glBindTexture(GL_TEXTURE_2D, (GLuint)previous_depth);
+    }
+    if (lit || soft_requested) {
+        glActiveTexture(GL_TEXTURE0);
     }
     glBindSampler(UNIT_TEX, 0); /* the unit's textures keep their own sampling for the other paths */
     return true;
@@ -420,6 +514,10 @@ void nw_pcptl_shutdown(void)
     if (pc.lit_buf) {
         glDeleteBuffers(1, &pc.lit_buf);
         glDeleteTextures(1, &pc.lit_tex);
+    }
+    if (pc.curve_buf) {
+        glDeleteBuffers(1, &pc.curve_buf);
+        glDeleteTextures(1, &pc.curve_tex);
     }
     SDL_zero(pc);
     /* the images stay, their GL textures made again by the next context */

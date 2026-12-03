@@ -5,7 +5,7 @@
  void edbitsSoundPlay(struct nuvec_s *pos, s32 id);
  void GenericDebinfoDmaTypeUpdate(struct debinfo_s *info);
 +#ifdef NW_HOST
-+/* src/port/ptlpcbridge.c: the curves of an effect read from a PTL 16 file (docs/ptl-spec.md), sampled at age t. */
++/* src/port/ptlpcbridge.c: sample the curves of a PTL 22 effect at age t (docs/formats/ptl.md). */
 +const void *nw_ptlpc_envelopes(const struct debinfo_s *info);
 +void nw_ptlpc_sample(const void *type, int curve, float t, float out[3]);
 +#endif

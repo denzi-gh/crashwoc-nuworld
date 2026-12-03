@@ -155,6 +155,7 @@ static bool effect_retail(const Out *o, NUCOREPCARENA_s *arena, const NwPtlPCEff
     if (n <= 16) {
         memcpy(t->id, e->name, n); /* a longer name of mode pc: the game's code never asks for it */
     }
+    t->curve_samples = pc ? e->curve_samples : NW_PTLPC_DEFAULT_SAMPLES;
     if (pc) {
         t->generate = 1;
         t->ival_on = 1;

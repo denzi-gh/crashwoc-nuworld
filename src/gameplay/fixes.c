@@ -130,7 +130,7 @@ static const struct nuvec_s nw_fix_space_old[] = {
     { -15.846087f, 0.0f, -26.554375f },
     { 32.109058f, 0.0f, -0.205634f },
 };
-static TerrainSituType *nw_fix_space_hidden[16];
+static int nw_fix_space_hidden[16];
 static int nw_fix_space_nhidden;
 
 static bool nw_fix_space_old_station(const struct nuvec_s *at)
@@ -155,7 +155,7 @@ void nw_fix_space_stations_before(void)
         if (t->type == 0 && nw_fix_space_old_station(&t->Location)) {
             NW_DEVIATION(bug_fixes);
             t->type = -1;
-            nw_fix_space_hidden[nw_fix_space_nhidden++] = t;
+            nw_fix_space_hidden[nw_fix_space_nhidden++] = i;
         }
     }
 }
@@ -163,7 +163,7 @@ void nw_fix_space_stations_before(void)
 void nw_fix_space_stations_after(void)
 {
     for (int i = 0; i < nw_fix_space_nhidden; i++) {
-        nw_fix_space_hidden[i]->type = 0;
+        CurTerr->terr[nw_fix_space_hidden[i]].type = 0;
     }
     nw_fix_space_nhidden = 0;
 }

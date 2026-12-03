@@ -1,0 +1,29 @@
+--- a/src/gamelib/terrain.c
++++ b/src/gamelib/terrain.c
+@@ -127,6 +127,8 @@
+                                     float minx, float miny, float minz, float maxx, float maxy, float maxz);
+ extern NwTerScan nw_terpc_wall_scan(const WallSplineType *wall, float minx, float minz, float maxx, float maxz);
+ extern struct nuvec_s *nw_terpc_wall_points(void);
++extern int nw_terpc_wall_hit(const struct nuvec_s *wall, const struct nuvec_s *pos, const struct nuvec_s *vel,
++                             float inv_y, float radius, float *time, struct nuvec_s *normal);
+ extern _Bool nw_terpc_wall_add(const struct nuvec_s *segment, int retail_limit);
+ extern tertype **nw_terpc_hit_list(tertype **inline_data, tertype ***limit);
+ extern _Bool nw_terpc_hit_room(tertype **inline_data, tertype ***write, short **header, tertype ***limit);
+@@ -2762,6 +2764,17 @@
+     }
+     hit = 0.0f;
+     for (lp = 0; lp < WallSplCount; lp += 2) {
++        const struct nuvec_s *wall = &wall_points[lp];
++        if (!__builtin_isnan(wall[0].y) || !__builtin_isnan(wall[1].y)) {
++            int type = nw_terpc_wall_hit(wall, &TerI->curpos, &TerI->curvel, TerI->inyscale,
++                                        TerI->size, &TerI->hittime, &TerI->hitnorm);
++            if (type) {
++                TerI->hittype = type;
++                TerI->hitterrno = -1;
++                hit = 1.0f;
++            }
++            continue;
++        }
+         if (NW_REV(DABS(TerI->curpos.x - wall_points[lp].x) < 64.0, NuFabs(TerI->curpos.x - wall_points[lp].x) < 64.0f) &&
+             NW_REV(DABS(TerI->curpos.z - wall_points[lp].z) < 64.0, NuFabs(TerI->curpos.z - wall_points[lp].z) < 64.0f)) {
+             norm.x = wall_points[lp + 1].z - wall_points[lp].z;

@@ -1,0 +1,44 @@
+--- a/src/game/game_deb.c
++++ b/src/game/game_deb.c
+@@ -681,38 +681,5 @@
+             sfx = adeb->sfx;
+-            if (sfx == 0x400) {
+-                sfx = 0x8D;
+-                if (obj != 0) {
+-                    if (obj->layer_type == 1) {
+-                        sfx = 0x2D;
+-                    } else {
+-                        switch (obj->surface_type) {
+-                        case 1:
+-                        case 5:
+-                        case 6:
+-                        case 13:
+-                        case 14:
+-                        case 15:
+-                            sfx = 0x1F;
+-                            break;
+-                        }
+-                    }
+-                }
+-            } else if (sfx == 0x401) {
+-                sfx = 0x8E;
+-                if (obj != 0) {
+-                    if (obj->layer_type == 1) {
+-                        sfx = 0x2E;
+-                    } else {
+-                        switch (obj->surface_type) {
+-                        case 1:
+-                        case 5:
+-                        case 6:
+-                        case 13:
+-                        case 14:
+-                        case 15:
+-                            sfx = 0x20;
+-                            break;
+-                        }
+-                    }
+-                }
++            if (sfx == 0x400 || sfx == 0x401) {
++                sfx = nw_terpc_footstep(obj ? obj->surface_type : 0, obj ? obj->layer_type : -1,
++                                       sfx == 0x401);
+             }

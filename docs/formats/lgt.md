@@ -4,9 +4,7 @@ A level's `NAME.LGT` is a list of lights placed by hand. It does **not** light
 the level: the level's light is baked into its vertex colours. The lights make
 characters, vehicles and chasers match that baked scene. Each object takes, at
 its centre, one ambient light, up to three directional or point lights and one
-"shade" that darkens. The analysis, in Italian, is in
-[../lgt-format.md](../lgt-format.md), and the full specification in
-[../lgt-spec.md](../lgt-spec.md).
+"shade" that darkens.
 
 NuWorld's replacement is **`NAME_PC.LGT`**, a text file beside the disc's
 `NAME.LGT`, for example `LEVELS/A/CASTLE_C/CASTLE_C_PC.LGT`. It goes in the
@@ -122,10 +120,10 @@ header, 16 bytes, little-endian: i32 count, ambient, directional, point
 count records:
   i32  type              0 ambient, 1 directional, 2 point, 3 shade
   f32  pos[3]
-  f32  radius_pos[3]     the editor's radius handle: radius = |pos - radius_pos|
+  f32  radius_pos[3]     radius control point: radius = |pos - radius_pos|
   f32  radius
   u8   r, g, b           the colour the game uses
-  f32  colour[3]         an editor-only copy (wrong for shades)
+  f32  colour[3]         authoring colour copy (unreliable for shades)
   f32  direction[3]      only for types 1 and 2
   i32  globalflag        4 global, 5 local
   i32  brightness        6 = ×2, 7 = ×1
@@ -143,7 +141,7 @@ shades are not counted.
 - leaves out what the game does not read.
 
 All 37 files of the PAL disc (931 lights) convert, and the game's lighting
-results are bit-identical: see [../lgt-spec.md](../lgt-spec.md), paragraph 6.
+results are bit-identical.
 
 ## Version 2: mode pc
 

@@ -4,8 +4,8 @@
 python tools/ptl_convert.py DISC OUT        writes NAME_PC.PTL / NAME_PC.CPT under OUT, mirroring DISC
 python tools/ptl_convert.py DISC OUT --check  also reads every written file back and compares it with the disc
 
-The check rebuilds, from the text alone, what the game's loader will put in its tables (the "bridge" of spec
-section 8) and compares it with the disc: every field the game reads, and the 64 envelope samples the game bakes.
+The check rebuilds the game's particle tables from the text and compares the fields and 64 envelope samples
+with the values derived from the disc input.
 Samples are computed with the game's float rules (the port's 40-ee-faithful arithmetic), modelled below.
 """
 
@@ -186,7 +186,7 @@ def dec_for(target, forward, guess):
     raise ValueError(f"no decimal reads back as {target!r}")
 
 
-# The bridge: how the loader turns text values back into the game's fields (spec section 8, "Valori esatti").
+# How the bridge turns text values back into the game's fields (docs/formats/ptl.md).
 def to_gs_x(world):
     return f32(world * K_X)
 
@@ -451,7 +451,7 @@ def spec_values(keys, tt):
 
 
 def pc_values(keys, tt):
-    """Spec section 4 with the PC's arithmetic, as the PC render path samples it (src/port/ptlpc/look.c): float,
+    """Sample a curve with the PC renderer's arithmetic (src/port/ptlpc/look.c): float,
     round to nearest, a + dt / range * (b - a)."""
     for k in keys:
         if k[0] == tt:
@@ -792,7 +792,7 @@ def fl(word):
 
 
 def rebuild(text):
-    """The game's fields from PTL 22 text, as the loader fills them (spec section 8)."""
+    """Rebuild the game's fields from PTL 22 text as the loader fills them."""
     types, emitters = [], []
     for n, w, body in parse_blocks(text):
         if w[0] == "mode":
