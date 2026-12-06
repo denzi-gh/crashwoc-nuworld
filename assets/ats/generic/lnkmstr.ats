@@ -1,0 +1,19 @@
+;;
+;; Script ATS V2
+;; Linked lights
+;; They flash together now and then.
+;; It and its companions have the same period, jitter and seed: they start together,
+;; with nothing between them.
+;; In place of the original script lnkMstr (ats\generic\lnkmstr.ats), which called lnkSlv.
+;;
+
+ats 2 lnkMstr
+
+time        frames 60
+
+sequence glow {
+	image       1 4 to 5
+	rest        0
+	period      37
+	jitter      32/37 52
+}

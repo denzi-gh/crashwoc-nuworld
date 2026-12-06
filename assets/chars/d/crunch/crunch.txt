@@ -1,0 +1,132 @@
+anim {
+	file a\crchride
+	action 98
+	blend_in 12
+	blend_out 12
+	cycle
+	levels west_b
+}
+anim {
+	file a\crchtubl
+	action 95
+	blend_in 12
+	levels west_b
+}
+anim {
+	file a\crchtubr
+	action 96
+	blend_in 12
+	levels west_b
+}
+anim {
+	file a\idle
+	action 34
+	blend_in 20
+	blend_out 20
+	cycle
+	except_levels space
+}
+anim {
+	file a\jump
+	action 44
+	blend_in 12
+	blend_out 12
+	except_levels space
+}
+anim {
+	file a\knockdwn
+	action 25
+	blend_in 12
+	blend_out 12
+	levels earth_b water_b
+}
+anim {
+	file a\run
+	action 58
+	blend_in 12
+	blend_out 12
+	cycle
+	levels earth_b water_b
+}
+anim {
+	file a\sphrin
+	action 43
+	blend_in 12
+	blend_out 12
+	levels earth_b
+}
+anim {
+	file a\sphrout
+	action 53
+	blend_in 12
+	blend_out 12
+	levels earth_b
+}
+anim {
+	file a\walk
+	action 116
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file a\waterdwn
+	action 55
+	blend_in 12
+	blend_out 12
+	levels water_b
+}
+anim {
+	file a\waterhgh
+	action 88
+	blend_in 12
+	blend_out 12
+	levels water_b
+}
+anim {
+	file a\waterlow
+	action 22
+	blend_in 12
+	blend_out 12
+	levels water_b
+}
+anim {
+	file b\jumpleft
+	action 50
+	blend_in 12
+	levels space_b
+}
+anim {
+	file b\jumprght
+	action 57
+	blend_in 12
+	levels space_b
+}
+anim {
+	file b\tired
+	action 115
+	blend_in 20
+	blend_out 12
+	cycle
+	levels space_b
+}
+anim {
+	file b\uppercut
+	action 0
+	levels space_b
+}
+anim {
+	file b\whumped
+	action 73
+	blend_in 12
+	blend_out 12
+	levels space_b
+}
+anim {
+	file b\defeated
+	action 14
+	blend_in 12
+	blend_out 12
+	levels earth_b water_b
+}

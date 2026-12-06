@@ -1,0 +1,47 @@
+anim {
+	file jpdeath
+	action 89
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file jpdrive
+	action 104
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file jpleft
+	action 101
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file jpntrdth
+	action 91
+	blend_in 12
+	blend_out 12
+	except_levels space
+}
+anim {
+	file jpright
+	action 103
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file jpstill
+	action 98
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}

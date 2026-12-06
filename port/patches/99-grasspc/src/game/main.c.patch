@@ -1,0 +1,19 @@
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -259,6 +259,7 @@
+ #else
+ #define NW_LEVEL_HAS_OBJECTS(name) (NuFileSize(name) > 0)
+ #endif
++extern _Bool nw_grass_load(const char *gra, struct nugscn_s *scene);
+ extern void edgraClumpsReset(void);
+ extern int edgraFileLoad(char *name);
+ extern void edgraInitAllClumps(void);
+@@ -600,7 +601,7 @@
+     edgraClumpsReset();
+     LOAD_MESSAGE("loading .gra file");
+     sprintf(tbuf, "%s.gra", LevelFileName);
+-    if (NuFileSize(tbuf) > 0) {
++    if (!nw_grass_load(tbuf, world_scene[0]) && NuFileSize(tbuf) > 0) {
+         edgraFileLoad(tbuf);
+     }
+ 

@@ -12,7 +12,8 @@ set(nw_tools ${CMAKE_CURRENT_SOURCE_DIR}/tools)
 set(nw_gen ${CMAKE_CURRENT_BINARY_DIR}/gen)
 
 # The host compiles the patched tree (tools/patches.py), made at configure time and refreshed on changes.
-set(nw_decomp_src ${CMAKE_CURRENT_SOURCE_DIR}/decomp)
+set(NUWORLD_DECOMP_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/decomp" CACHE PATH "Pristine decomp checkout or source export")
+set(nw_decomp_src "${NUWORLD_DECOMP_SOURCE_DIR}")
 set(nw_decomp ${CMAKE_CURRENT_BINARY_DIR}/decomp)
 file(GLOB_RECURSE nw_decomp_pristine CONFIGURE_DEPENDS ${nw_decomp_src}/src/*.c ${nw_decomp_src}/include/*.h
   ${nw_decomp_src}/config/pal103/*)
@@ -145,14 +146,17 @@ target_link_libraries(nuworld_data PUBLIC nuworld_port)
 
 # Linked whole: nuworld_port's function map reads tables these objects define, a cycle GNU ld does not resolve.
 # No LTO: the data image defines its roots as raw bytes.
-set(nw_game_sources ${nw_dataimage} src/gfx/dma.c src/gfx/fx2.c src/gfx/nulight.c src/gfx/nurndr.c src/gfx/nustream.c
+set(nw_game_sources ${nw_dataimage} src/gfx/dma.c src/gfx/fx2.c src/gfx/nulight.c src/gfx/nurndr.c src/gfx/nustream.c src/gfx/pclit_rec.c src/gfx/pcptl_images.c src/gfx/pcworld_bin.c src/gfx/pcvolume_rec.c src/gfx/pcsky_rec.c src/gfx/pcfx_rec.c src/gfx/scenepc_host.c src/gfx/scenepc_rec.c src/gfx/modelpc_host.c
   src/gfx/numtl.c src/gfx/nutex.c src/gfx/nuwater.c src/gfx/ps2txtr.c src/gfx/ptl.c src/hle/asmmem.c src/hle/asmstrm.c
   src/hle/eefloat.c src/hle/nuanim.c src/hle/nucamvu0.c src/hle/numath.c src/hle/numtxvu0.c src/hle/nuplnvu0.c
   src/hle/nuvecvu0.c src/port/fptrap.c src/port/game.c src/port/gcutscn.c src/port/heap.c src/port/nuanim.c
-  src/port/hz.c src/port/nudat.c src/port/nuerror.c src/port/nugscn.c src/port/rev.c
-  src/port/nuhgobj.c src/port/level.c src/port/options.c src/port/padscript.c src/port/presence.c
+  src/port/hz.c src/port/nudat.c src/port/nuerror.c src/port/nufpar.c src/port/nufparpc.c src/port/nugscn.c src/port/nutexanm.c src/port/rev.c
+  src/port/nuhgobj.c src/port/hgobjpc_bridge.c src/port/level.c src/port/options.c src/port/padscript.c src/port/presence.c
   src/port/capture.c src/port/disc.c src/port/dump.c src/port/ps2video.c src/port/saves.c src/port/scene.c src/port/shadcom.c
-  src/port/autosave.c src/port/cloudfx.c src/port/crate.c src/port/font3d.c src/port/menu.c src/port/nameentry.c src/port/names.c src/port/savemenu.c src/port/nubridge.c src/port/terrain.c
+  src/port/silhouette.c src/port/signals.c src/port/cutrules.c
+  src/port/animpc.c src/port/animpc_objects.c src/port/animpc_tables.c src/port/atspc.c src/port/objpc.c src/port/objpc_native.c src/port/grasspc.c src/port/lightpc.c src/port/lightpc_anim.c src/port/lightpc_eval.c src/port/skypc.c src/port/ptlpcbridge.c src/port/autosave.c src/port/cloudfx.c src/port/cloudscn.c src/port/ukauka.c src/port/crate.c src/port/cutstart.c src/port/cutplay.c src/port/lookfile.c
+  src/port/opening/opening.c src/port/opening/camera.c src/port/opening/world.c src/port/opening/flyers.c src/port/opening/intro.c src/port/opening/logos.c src/port/cutpc/cutpc.c src/port/cutpc/movies.c
+  src/port/opening/particles.c src/port/opening/title.c src/port/opening/config.c src/port/opening/looks.c src/port/font3d.c src/port/menu.c src/port/nameentry.c src/port/names.c src/port/savemenu.c src/port/nubridge.c src/port/terrain.c src/port/terrainpc_bridge.c src/port/terrainpc_stats.c src/port/gscnpc_bridge.c
   src/port/text.c src/port/subtitles.c src/port/trace.c src/port/wide.c
   src/gameplay/ai.c src/gameplay/air.c src/gameplay/airindicator.c src/gameplay/atlasphere.c src/gameplay/bosscut.c src/gameplay/bosshealth.c
   src/gameplay/bosspics.c
@@ -162,6 +166,7 @@ set(nw_game_sources ${nw_dataimage} src/gfx/dma.c src/gfx/fx2.c src/gfx/nulight.
   src/gameplay/hitboxes.c src/gameplay/hubcrunch.c src/gameplay/hubgem.c src/gameplay/jeep.c src/gameplay/jetpack.c src/gameplay/line2d.c src/gameplay/mech.c src/gameplay/minigame.c src/gameplay/monkeybars.c
   src/gameplay/move.c src/gameplay/numtl.c src/gameplay/nurndr.c src/gameplay/panel.c src/gameplay/plane.c src/gameplay/previews.c src/gameplay/slidespin.c src/gameplay/spacefighter.c
   src/gameplay/steadycam.c src/gameplay/submarine.c
+  src/port/terrainpc_scan.c
   src/gameplay/terrain.c src/gameplay/timetrial.c src/gameplay/titlemenu.c src/gameplay/tweak.c src/gameplay/vehicle.c src/gameplay/vehiclehints.c
   src/platform/highheap.c
   src/shim/cdvd.c
@@ -170,6 +175,12 @@ set(nw_game_sources ${nw_dataimage} src/gfx/dma.c src/gfx/fx2.c src/gfx/nulight.
 list(FILTER nw_game_sources INCLUDE REGEX "\\.c$")
 add_library(nuworld_game STATIC $<TARGET_OBJECTS:nuworld_decomp> ${nw_game_sources})
 nw_embed_dir(nuworld_game nw_prompt_icons ${CMAKE_CURRENT_SOURCE_DIR}/assets/prompts)
+nw_embed_dir(nuworld_game nw_opening_assets ${CMAKE_CURRENT_SOURCE_DIR}/assets/opening ALL)
+nw_embed_dir(nuworld_game nw_level_assets ${CMAKE_CURRENT_SOURCE_DIR}/assets/levels ALL)
+nw_embed_dir(nuworld_game nw_subtitle_assets ${CMAKE_CURRENT_SOURCE_DIR}/assets/subtitles ALL)
+nw_embed_dir(nuworld_game nw_chars_assets ${CMAKE_CURRENT_SOURCE_DIR}/assets/chars ALL)
+nw_embed_dir(nuworld_game nw_ats_assets ${CMAKE_CURRENT_SOURCE_DIR}/assets/ats ALL)
+nw_embed_dir(nuworld_game nw_terrain_assets ${CMAKE_CURRENT_SOURCE_DIR}/assets/terrain ALL)
 nw_embed(nuworld_game nw_hubgem_toml ${CMAKE_CURRENT_SOURCE_DIR}/assets/hubgem.toml)
 set(nw_title_logo ${nw_gen}/nw_title_logo.ghg)
 add_custom_command(OUTPUT ${nw_title_logo}
@@ -183,15 +194,18 @@ add_dependencies(nuworld_game nuworld_gen nuworld_types)
 target_include_directories(nuworld_game PRIVATE ${nw_decomp_includes} ${nw_gen})
 target_compile_options(nuworld_game PRIVATE ${nw_decomp_flags} -Wall -Wextra)
 # The EE's double rounding.
-set_target_properties(nuworld_decomp nuworld_game PROPERTIES
+set_target_properties(nuworld_decomp nuworld_game nuworld_script PROPERTIES
   C_COMPILER_LAUNCHER "${Python3_EXECUTABLE};${nw_tools}/softdouble.py")
-set_property(SOURCE ${nw_sources} ${nw_game_sources} APPEND PROPERTY OBJECT_DEPENDS ${nw_tools}/softdouble.py)
+set_property(SOURCE ${nw_sources} ${nw_game_sources} src/script/curves.c src/script/bursts.c APPEND PROPERTY OBJECT_DEPENDS ${nw_tools}/softdouble.py)
+# The ATS curves are sampled on the EE game thread, whose hardware float mode rounds toward zero.
+target_compile_options(nuworld_script PRIVATE -ffp-contract=off -ffp-exception-behavior=maytrap)
+target_link_libraries(nuworld_script PRIVATE nuworld_port)
 # LINK_ONLY: nuworld_data's decomp flags must not reach the executable's own (C++) sources.
 target_link_libraries(nuworld_game PUBLIC $<LINK_ONLY:nuworld_data> nuworld_audio nuworld_gfx nuworld_port nuworld_save
-  nuworld_vfs)
+  nuworld_vfs nuworld_script nuworld_gcutpc nuworld_terrainpc nuworld_ptlpc nuworld_gsp nuworld_hgp nuworld_skypc)
 target_link_libraries(crashwoc-nuworld PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
 # The renderer draws the game thread's frame packets, so it comes with the decomp.
-target_sources(crashwoc-nuworld PRIVATE src/frontend/cheatpanel.c src/frontend/controlpanel.c src/frontend/profiles.c src/frontend/saveexport.c src/frontend/saveimport.c src/frontend/video.c src/gfx/backend.c src/gfx/view.c src/platform/input.c)
+target_sources(crashwoc-nuworld PRIVATE src/frontend/cheatpanel.c src/frontend/controlpanel.c src/frontend/profiles.c src/frontend/saveexport.c src/frontend/saveimport.c src/frontend/video.c src/gfx/backend.c src/gfx/pclit.c src/gfx/pcprog.c src/gfx/postfx.c src/gfx/pcshadow.c src/gfx/pcshadow_point.c src/gfx/pcworld.c src/gfx/pcvolume.c src/gfx/pcsky.c src/gfx/pcfx.c src/gfx/pctarget.c src/gfx/pcptl.c src/gfx/scenepc.c src/gfx/modelpc.c src/gfx/modelpcfx.c src/gfx/ukaaura.c src/gfx/view.c src/platform/input.c)
 file(GLOB nw_preview_pngs CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/previews/*.png)
 add_custom_command(OUTPUT ${nw_gen}/previews_manifest.c
   COMMAND ${Python3_EXECUTABLE} ${nw_tools}/previews_manifest.py ${CMAKE_CURRENT_SOURCE_DIR}/assets/previews
@@ -412,6 +426,7 @@ if(NUWORLD_TESTS)
   target_compile_options(nuworld_test_terrain PRIVATE ${nw_decomp_flags} -Wall -Wextra)
   target_link_libraries(nuworld_test_terrain PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
   add_test(NAME terrain COMMAND nuworld_test_terrain ${CMAKE_CURRENT_BINARY_DIR}/test-terrain)
+  add_test(NAME terrain-bvh COMMAND nuworld_test_terrain ${CMAKE_CURRENT_BINARY_DIR}/test-terrain-bvh bvh)
   add_test(NAME terrain-retail COMMAND nuworld_test_terrain retail)
   set_tests_properties(terrain-retail PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
 
@@ -448,6 +463,24 @@ if(NUWORLD_TESTS)
   target_link_libraries(nuworld_test_texanim PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
   add_test(NAME texanim COMMAND nuworld_test_texanim ${CMAKE_CURRENT_BINARY_DIR}/test-texanim)
   add_test(NAME texanim-retail COMMAND nuworld_test_texanim retail)
+  add_executable(nuworld_test_looks tests/c/test_looks.c)
+  add_dependencies(nuworld_test_looks nuworld_types)
+  target_include_directories(nuworld_test_looks PRIVATE ${nw_decomp_includes} ${nw_gen})
+  target_compile_options(nuworld_test_looks PRIVATE ${nw_decomp_flags} -Wall -Wextra)
+  target_link_libraries(nuworld_test_looks PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
+  add_test(NAME looks COMMAND nuworld_test_looks ${CMAKE_CURRENT_SOURCE_DIR}/assets/levels
+    ${CMAKE_CURRENT_SOURCE_DIR}/assets/opening)
+
+  # Production camera/clip bridge on local opening CUT/GHG assets (not distributed with tests).
+  add_executable(nuworld_test_cutplay tests/c/test_cutplay.c)
+  add_dependencies(nuworld_test_cutplay nuworld_types)
+  target_include_directories(nuworld_test_cutplay PRIVATE ${nw_decomp_includes} ${nw_gen})
+  target_compile_options(nuworld_test_cutplay PRIVATE ${nw_decomp_flags} -Wall -Wextra)
+  target_link_libraries(nuworld_test_cutplay PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
+  add_test(NAME cutplay-assets COMMAND nuworld_test_cutplay)
+
+  add_test(NAME cutplay-resident-intro COMMAND nuworld_test_cutplay --resident-intro)
+  set_tests_properties(cutplay-assets cutplay-resident-intro PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
   set_tests_properties(texanim-retail PROPERTIES SKIP_RETURN_CODE 77)
 
   add_executable(nuworld_test_font3d tests/c/test_font3d.c)
@@ -464,10 +497,24 @@ if(NUWORLD_TESTS)
   target_include_directories(nuworld_test_edunits PRIVATE ${nw_decomp_includes} ${nw_gen})
   target_compile_options(nuworld_test_edunits PRIVATE ${nw_decomp_flags} -Wall -Wextra)
   target_link_libraries(nuworld_test_edunits PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
-  foreach(unit edobj edanim edgra edptl)
+  if(NOT NW_MSVC_ABI AND NOT APPLE)
+    target_compile_definitions(nuworld_test_edunits PRIVATE NW_TEST_WRAP_AMT_SOUND)
+    target_link_options(nuworld_test_edunits PRIVATE
+      LINKER:--wrap=edbitsLookupSoundFX LINKER:--wrap=edbitsSoundPlay)
+  endif()
+  foreach(unit edobj edanim edgra edptl edlgt)
     add_test(NAME ${unit}-retail COMMAND nuworld_test_edunits ${unit})
     set_tests_properties(${unit}-retail PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
   endforeach()
+
+  # NOME_PC.TER against the disc's .TER on the game's own terraininit (docs/ter-pc-spec.md, paragraph 8).
+  add_executable(nuworld_test_terunits tests/c/test_terunits.c)
+  add_dependencies(nuworld_test_terunits nuworld_types)
+  target_include_directories(nuworld_test_terunits PRIVATE ${nw_decomp_includes} ${nw_gen})
+  target_compile_options(nuworld_test_terunits PRIVATE ${nw_decomp_flags} -Wall -Wextra)
+  target_link_libraries(nuworld_test_terunits PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
+  add_test(NAME ter-retail COMMAND nuworld_test_terunits)
+  set_tests_properties(ter-retail PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 1800)
 
   add_executable(nuworld_test_clock tests/c/test_clock.c)
   target_include_directories(nuworld_test_clock PRIVATE ${nw_decomp_includes})
@@ -507,6 +554,8 @@ if(NUWORLD_TESTS)
   add_test(NAME saves COMMAND nuworld_test_saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves)
   add_test(NAME saves-ps2 COMMAND nuworld_test_saves ${CMAKE_CURRENT_BINARY_DIR}/test-saves-ps2 ps2)
   set_tests_properties(saves-ps2 PROPERTIES SKIP_RETURN_CODE 77)
+  # The original shots' .TXT as game/cut.c's tables give them (tools/cut_txt.py writes them).
+  add_test(NAME cut-txt-tables COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/cut_txt.py --check)
   add_test(NAME saves-toml COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/save_toml.py
     ${CMAKE_CURRENT_BINARY_DIR}/test-savefile ${CMAKE_CURRENT_BINARY_DIR}/test-saves)
   set_tests_properties(savefile saves PROPERTIES FIXTURES_SETUP save_files)

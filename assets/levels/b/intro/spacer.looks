@@ -1,0 +1,50 @@
+;;
+;; Looks of SPACER.GSC
+;; The logos scene's UNIVERSAL: painted letters bent on their ring round the globe.
+;; The ring's fields follow universal.ats (its tracks distance, bend and run). The fields: docs/ats-format.md.
+;;
+
+looks 1
+
+material universal-face gloss {
+	mode        ring
+	highlight   .30
+	power       18
+	lit         1 .97 1
+	rim         .10
+	shade       .72 .70 .80
+	ring_front  10.9500000477
+	drive       ring_distance   universal.distance
+	drive       ring_bend       universal.bend
+	drive       ring_run        universal.run
+}
+
+material universal-bevel gloss {
+	mode        ring
+	highlight   .45
+	power       22
+	lit         1 .95 .92
+	rim         .12
+	shade       .78 .64 .56
+	ring_front  10.9500000477
+	drive       ring_distance   universal.distance
+	drive       ring_bend       universal.bend
+	drive       ring_run        universal.run
+}
+
+;; The Traveller's Tales block's rock column, down into the logos' black, fades out along its local y: against the
+;; nebula it would end in a hard dark column.
+material island-fade fade {
+	kept        -.6
+	gone        -3
+}
+
+object island {
+	default     island-fade
+}
+
+;; The UIS object: its bevel is the scene's material 51, the rest its face.
+object UIS {
+	slot        51      universal-bevel
+	default     universal-face
+}

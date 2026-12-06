@@ -58,7 +58,8 @@ bool nw_vfs_init(NwVfs *vfs, const char *root);
 bool nw_vfs_mount(NwVfs *vfs, NwVfsSlot slot, const char *dir);
 void nw_vfs_shutdown(NwVfs *vfs);
 
-/* The newest overlay wins and shadowed files go to conflict; needs the disc mounted. */
+/* The newest overlay wins and shadowed files go to conflict; OPENING/ can add a frontend profile and its assets, and
+   an X.LOOKS beside a disc model. Needs the disc mounted. */
 bool nw_vfs_overlay(NwVfs *vfs, const char *dir, void (*conflict)(void *user, const char *key), void *user);
 /* prefix: an archive's key and '/'; fn gets the newest overlay's file per key. */
 void nw_vfs_overlay_each(const NwVfs *vfs, const char *prefix,
@@ -66,6 +67,9 @@ void nw_vfs_overlay_each(const NwVfs *vfs, const char *prefix,
 
 /* Free with SDL_free. */
 char *nw_vfs_resolve(const NwVfs *vfs, const char *game_path);
+/* The slot a cdrom0: file comes from: NW_VFS_OVERLAY (the newest overlay) up to NW_VFS_DISC, a lower one newer;
+   -1 when it is not there (or on host0:). Which of two files a mod gave last: the one with the lower slot. */
+int nw_vfs_slot(const NwVfs *vfs, const char *game_path);
 
 NwVfsFile *nw_vfs_open(const NwVfs *vfs, const char *game_path, NwVfsMode mode);
 int64_t nw_vfs_read(NwVfsFile *f, void *dst, size_t size);

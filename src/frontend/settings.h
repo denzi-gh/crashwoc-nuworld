@@ -66,6 +66,18 @@ typedef struct NwSettings {
     int msaa;
     NwTexFilter filter;
     bool gems;
+    bool clouds;      /* the intro island's sky live and its clouds volumetric, not the PS2's pictures */
+    bool silhouettes; /* the intro's heroes in the door as their models against the light, not a picture */
+    bool pc_lights;   /* characters and objects lit by NuWorld from the level's lights (docs/lgt-spec.md) */
+    int pc_shadows;   /* with pc_lights: 0 off, 1 low (maps of 1024 at most), 2 high (the level's) */
+    int shd_shadows;  /* the game's painted shadows (.shd): 0 auto (not under the sun's PC shadows), 1 on, 2 off */
+    bool pc_hdr;      /* with pc_lights: linear light and the tone curve on converted levels too */
+    bool pc_bloom, pc_auto_exposure; /* optional full-scene HDR effects */
+    bool pc_indirect; /* with pc_lights: a converted scene's irradiance volume lights too */
+    bool pc_sky;      /* a level's NAME_PC.SKY applies where there is one (docs/formats/sky.md) */
+    bool pc_fog_layers; /* with pc_effects: blended draws take the fog by their own depth; false: the game's order */
+    bool pc_effects;  /* fog, blur, haze and glows by the PC passes (docs/render-surfaces.md); false: the game's own */
+    int water;        /* 0 retail, 1 enhanced, 2 enhanced high (flow maps and SSR/cubemap reflections) */
     int draw_distance; /* percent of the PS2's */
     int fog;
     bool blur; 

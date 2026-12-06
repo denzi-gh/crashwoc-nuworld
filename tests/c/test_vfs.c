@@ -684,9 +684,30 @@ static void test_overlay(void)
           SDL_CreateDirectory(AT("bad/test.dat/arc")) && SDL_CreateDirectory(AT("extra")) &&
           SDL_CreateDirectory(AT("fixed")) && SDL_CreateDirectory(AT("sfx/sfx.dat")));
     CHECK(SDL_SaveFile(AT("disc/LEVELS/A.GSC"), "disc", 4) && SDL_SaveFile(AT("disc/SYSTEM.CNF"), "cnf", 3));
+    CHECK(SDL_CreateDirectory(AT("disc/STUFF")) && SDL_CreateDirectory(AT("entry/stuff")) &&
+          SDL_SaveFile(AT("disc/STUFF/CRATES.GSC"), "disc", 4) &&
+          SDL_SaveFile(AT("entry/stuff/crates.gsp"), "GSP0", 4));
+    CHECK(SDL_CreateDirectory(AT("badgsp/stuff")) &&
+          SDL_SaveFile(AT("disc/STUFF/NOT_SCENE.OBJ"), "obj", 3) &&
+          SDL_SaveFile(AT("badgsp/stuff/not_scene.gsp"), "GSP0", 4));
     CHECK(SDL_SaveFile(AT("disc/TEST.DAT"), d.data, d.size) && SDL_SaveFile(AT("disc/" NW_DISC_STAMP), "", 0));
     CHECK(SDL_SaveFile(AT("old/LEVELS/A.GSC"), "old", 3) && SDL_SaveFile(AT("new/levels/a.gsc"), "new", 3));
+    CHECK(SDL_CreateDirectory(AT("new/opening")) && SDL_SaveFile(AT("new/opening/opening.txt"), "elec 1", 6));
     CHECK(SDL_SaveFile(AT("entry/test.dat/arc/a/y.bin"), "loose y", 7));
+    /* The port's looks beside a model the disc has (A.GSC), and beside one it has not. */
+    CHECK(SDL_CreateDirectory(AT("entry/levels")) && SDL_SaveFile(AT("entry/levels/a.looks"), "looks 1", 7));
+    CHECK(SDL_SaveFile(AT("entry/levels/a.amt"), "; amt", 5));
+    CHECK(SDL_SaveFile(AT("entry/levels/a.obt"), "obj 1", 5) &&
+          SDL_SaveFile(AT("entry/levels/a.obp"), "OBJP", 4) &&
+          SDL_SaveFile(AT("entry/levels/a.gsp"), "GSP0", 4));
+    /* A character's clip and .TXT under CHARS/: the game asks for them by its animations' paths. */
+    CHECK(SDL_CreateDirectory(AT("entry/chars")) && SDL_CreateDirectory(AT("entry/chars/a")) &&
+          SDL_SaveFile(AT("entry/chars/a/idle.anp"), "ANIP", 4) && SDL_SaveFile(AT("entry/chars/a/a.txt"), "anim", 4));
+    CHECK(SDL_CreateDirectory(AT("badclip/levels")) && SDL_SaveFile(AT("badclip/levels/idle.anp"), "ANIP", 4));
+    CHECK(SDL_CreateDirectory(AT("oldamt/levels")) &&
+          SDL_SaveFile(AT("oldamt/levels/a.amt.txt"), "; invalid", 9));
+    CHECK(SDL_CreateDirectory(AT("badamt/levels")) && SDL_SaveFile(AT("badamt/levels/b.amt"), "; amt", 5));
+    CHECK(SDL_CreateDirectory(AT("nolooks/levels")) && SDL_SaveFile(AT("nolooks/levels/b.looks"), "looks 1", 7));
     CHECK(SDL_SaveFile(AT("bad/test.dat/arc/nope.bin"), "x", 1) && SDL_SaveFile(AT("extra/NEW.GSC"), "x", 1));
     CHECK(SDL_SaveFile(AT("fixed/system.cnf"), "x", 1) && SDL_SaveFile(AT("sfx/sfx.dat/x.vag"), "x", 1));
     if (!nw_vfs_init(&vfs, root)) {
@@ -696,15 +717,38 @@ static void test_overlay(void)
 
     CHECK(nw_vfs_overlay(&vfs, AT("old"), overlay_conflict, &each) && each.conflicts == 0);
     CHECK(nw_vfs_overlay(&vfs, AT("new"), overlay_conflict, &each) && each.conflicts == 1);
+    f = nw_vfs_open(&vfs, "OPENING/OPENING.TXT", NW_VFS_READ);
+    CHECK(f && nw_vfs_read(f, buf, sizeof(buf)) == 6 && memcmp(buf, "elec 1", 6) == 0);
+    nw_vfs_close(f);
     f = nw_vfs_open(&vfs, "cdrom0:\\LEVELS\\A.GSC;1", NW_VFS_READ);
     CHECK(f && nw_vfs_read(f, buf, sizeof(buf)) == 3 && memcmp(buf, "new", 3) == 0);
     nw_vfs_close(f);
 
     CHECK(nw_vfs_overlay(&vfs, AT("entry"), overlay_conflict, &each));
+    f = nw_vfs_open(&vfs, "STUFF/CRATES.GSP", NW_VFS_READ);
+    CHECK(f && nw_vfs_read(f, buf, sizeof(buf)) == 4 && memcmp(buf, "GSP0", 4) == 0);
+    nw_vfs_close(f);
     nw_vfs_overlay_each(&vfs, "TEST.DAT/", overlay_each, &each);
     CHECK(each.count == 1 && strcmp(each.seen[0], "ARC/A/Y.BIN") == 0);
+    f = nw_vfs_open(&vfs, "LEVELS/A.LOOKS", NW_VFS_READ);
+    CHECK(f && nw_vfs_read(f, buf, sizeof(buf)) == 7 && memcmp(buf, "looks 1", 7) == 0);
+    nw_vfs_close(f);
+    f = nw_vfs_open(&vfs, "LEVELS/A.AMT", NW_VFS_READ);
+    CHECK(f && nw_vfs_read(f, buf, sizeof(buf)) == 5 && memcmp(buf, "; amt", 5) == 0);
+    nw_vfs_close(f);
+    f = nw_vfs_open(&vfs, "LEVELS/A.OBP", NW_VFS_READ);
+    CHECK(f && nw_vfs_read(f, buf, sizeof(buf)) == 4 && memcmp(buf, "OBJP", 4) == 0);
+    nw_vfs_close(f);
+    f = nw_vfs_open(&vfs, "CHARS/A/IDLE.ANP", NW_VFS_READ);
+    CHECK(f && nw_vfs_read(f, buf, sizeof(buf)) == 4 && memcmp(buf, "ANIP", 4) == 0);
+    nw_vfs_close(f);
+    CHECK_FAILS(nw_vfs_overlay(&vfs, AT("badclip"), NULL, NULL), "not on the disc");
+    CHECK_FAILS(nw_vfs_overlay(&vfs, AT("oldamt"), NULL, NULL), "not on the disc");
+    CHECK_FAILS(nw_vfs_overlay(&vfs, AT("badamt"), NULL, NULL), "not on the disc");
+    CHECK_FAILS(nw_vfs_overlay(&vfs, AT("badgsp"), NULL, NULL), "not on the disc");
     CHECK_FAILS(nw_vfs_overlay(&vfs, AT("bad"), NULL, NULL), "no such entry in TEST.DAT");
     CHECK_FAILS(nw_vfs_overlay(&vfs, AT("extra"), NULL, NULL), "not on the disc");
+    CHECK_FAILS(nw_vfs_overlay(&vfs, AT("nolooks"), NULL, NULL), "not on the disc");
     CHECK_FAILS(nw_vfs_overlay(&vfs, AT("fixed"), NULL, NULL), "never replaces");
     CHECK_FAILS(nw_vfs_overlay(&vfs, AT("sfx"), NULL, NULL), "reads SFX.DAT whole");
     CHECK(nw_vfs_overlay(&vfs, AT("old"), NULL, NULL));
@@ -712,6 +756,69 @@ static void test_overlay(void)
     f = nw_vfs_open(&vfs, "cdrom0:\\LEVELS\\A.GSC;1", NW_VFS_READ);
     CHECK(f && nw_vfs_read(f, buf, sizeof(buf)) == 3 && memcmp(buf, "old", 3) == 0);
     nw_vfs_close(f);
+    nw_vfs_shutdown(&vfs);
+#undef AT
+}
+
+/* A revision can supply a scene absent from the raw disc. Its GSP is a valid companion only while that
+   revision is selected; an edit requiring a missing original file does not create a scene. */
+static void test_revision_scene_overlay(void)
+{
+    char root[1024], path[1024], buf[4];
+    NwVfs vfs;
+#define AT(name) (SDL_snprintf(path, sizeof(path), "%s%s", root, name), path)
+    SDL_snprintf(root, sizeof(root), "%s/revisionscene/", scratch);
+    CHECK(SDL_CreateDirectory(AT("disc")) && SDL_CreateDirectory(AT("mod/levels")) &&
+          SDL_SaveFile(AT("disc/" NW_DISC_STAMP), "", 0) &&
+          SDL_SaveFile(AT("mod/levels/added.gsp"), "GSP0", 4));
+    CHECK(nw_vfs_init(&vfs, root));
+    NwCanonFile file = { .disc = vfs.manifest, .path = "LEVELS/ADDED.GSC" };
+    NwCanonTable revision = { .files = &file, .count = 1 };
+    CHECK_FAILS(nw_vfs_overlay(&vfs, AT("mod"), NULL, NULL), "not on the disc");
+    vfs.canon = &revision;
+    file.disc = NULL;
+    CHECK_FAILS(nw_vfs_overlay(&vfs, AT("mod"), NULL, NULL), "not on the disc");
+    file.disc = vfs.manifest;
+    file.sha256 = "requires an original file";
+    CHECK_FAILS(nw_vfs_overlay(&vfs, AT("mod"), NULL, NULL), "not on the disc");
+    file.sha256 = NULL;
+    CHECK(nw_vfs_overlay(&vfs, AT("mod"), NULL, NULL));
+    NwVfsFile *f = nw_vfs_open(&vfs, "LEVELS/ADDED.GSP", NW_VFS_READ);
+    CHECK(f && nw_vfs_read(f, buf, sizeof(buf)) == 4 && memcmp(buf, "GSP0", 4) == 0);
+    nw_vfs_close(f);
+    nw_vfs_shutdown(&vfs);
+#undef AT
+}
+
+/* A cutscene's NXG CUT and TXT beside the disc's CUT: what an overlay may add, and which file comes from the newest
+   layer (port/gcutscn.c plays the NXG CUT beside a CUT unless the CUT is newer). */
+static void test_cutscene_overlay(void)
+{
+    char root[1024], path[1024];
+    NwVfs vfs;
+
+#define AT(name) (SDL_snprintf(path, sizeof(path), "%s%s", root, name), path)
+    SDL_snprintf(root, sizeof(root), "%s/cutoverlay/", scratch);
+    CHECK(SDL_CreateDirectory(AT("disc/LEVELS")) && SDL_CreateDirectory(AT("cutmod/levels")) &&
+          SDL_CreateDirectory(AT("nxgmod/levels")) && SDL_CreateDirectory(AT("lone/levels")));
+    CHECK(SDL_SaveFile(AT("disc/LEVELS/SURF.CUT"), "cut", 3) && SDL_SaveFile(AT("disc/LEVELS/SURF_NXG.CUT"), "nxg", 3));
+    CHECK(SDL_SaveFile(AT("disc/SYSTEM.CNF"), "cnf", 3) && SDL_SaveFile(AT("disc/" NW_DISC_STAMP), "", 0));
+    CHECK(SDL_SaveFile(AT("cutmod/levels/surf.cut"), "mod", 3));
+    CHECK(SDL_SaveFile(AT("nxgmod/levels/surf_nxg.cut"), "nxg2", 4) && SDL_SaveFile(AT("nxgmod/levels/surf.txt"), "", 0));
+    CHECK(SDL_SaveFile(AT("lone/levels/other_nxg.cut"), "nxg", 3));
+    if (!nw_vfs_init(&vfs, root)) {
+        CHECK(!"nw_vfs_init");
+        return;
+    }
+    CHECK(nw_vfs_slot(&vfs, "levels\\surf.cut") == NW_VFS_DISC && nw_vfs_slot(&vfs, "levels\\surf_nxg.cut") == NW_VFS_DISC);
+    CHECK(nw_vfs_slot(&vfs, "levels\\none.cut") == -1 && nw_vfs_slot(&vfs, "host0:x") == -1);
+    CHECK(nw_vfs_overlay(&vfs, AT("cutmod"), NULL, NULL));
+    CHECK(nw_vfs_slot(&vfs, "cdrom0:\\LEVELS\\SURF.CUT;1") == NW_VFS_OVERLAY);
+    CHECK(nw_vfs_slot(&vfs, "levels\\surf_nxg.cut") == NW_VFS_DISC); /* the mod's CUT is newer than the NXG CUT */
+    CHECK(nw_vfs_overlay(&vfs, AT("nxgmod"), NULL, NULL));        /* an NXG CUT and its TXT beside a disc CUT */
+    CHECK(nw_vfs_slot(&vfs, "levels\\surf_nxg.cut") == NW_VFS_OVERLAY &&
+          nw_vfs_slot(&vfs, "levels\\surf.cut") == NW_VFS_OVERLAY + 1);
+    CHECK_FAILS(nw_vfs_overlay(&vfs, AT("lone"), NULL, NULL), "not on the disc"); /* no OTHER.CUT on the disc */
     nw_vfs_shutdown(&vfs);
 #undef AT
 }
@@ -1068,6 +1175,8 @@ int main(int argc, char *argv[])
     test_map();
     test_vfs();
     test_overlay();
+    test_revision_scene_overlay();
+    test_cutscene_overlay();
     test_dat();
     test_rnc();
     test_import_folder();

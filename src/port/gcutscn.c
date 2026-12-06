@@ -6,7 +6,16 @@
 #include <SDL3/SDL.h>
 
 #include "nw_convert.h"
+#include "port/cloudscn.h"
+#include "gameplay/gameplay.h"
+#include "port/cutpc/cutpc.h"
+#include "port/cutrules.h"
 #include "port/heap.h"
+#include "port/opening.h"
+#include "port/opening/logos.h"
+#include "port/silhouette.h"
+#include "shim/shim.h"
+#include "vfs/vfs.h"
 #include "port/xfile.h"
 
 #define gcutscn_srcfile "..\\nu2crash.ps2\\gamelib\\gcutscn.c"
@@ -234,9 +243,48 @@ static void nw_cut_triggers(NwCutLoad *ld, struct NUGCUTSCENE_s *def)
     }
 }
 
+extern struct csc_s *CutChar; /* game/cut.c: the cast LoadCutComponents has just loaded */
+extern int NuFileSize(char *name);
+
+/* An NXG CUT beside the .cut (LEVELS\B\INTRO2\SURF_NXG.CUT for SURF.CUT), with its TXT if it has one: played in the CUT's
+   place by the game's cut runtime (port/cutpc), its characters bound to the cast just loaded. Not the titles' when
+   the title menu is the game's own (gameplay/titlemenu.c reads the CUT's animations), nor when the .cut comes from a
+   newer overlay than the NXG CUT (a mod's cutscene, or the editor's "play from the game"). NULL: no NXG CUT, or one that does
+   not fit the cast (logged): the CUT. */
+static struct NUGCUTSCENE_s *nxg_beside(const char *cut)
+{
+    const char *dot = SDL_strrchr(cut, '.');
+    char nxg[256];
+    if (!CutChar || !dot || SDL_strcasecmp(dot, ".cut") ||
+        SDL_snprintf(nxg, sizeof(nxg), "%.*s_nxg.cut", (int)(dot - cut), cut) >= (int)sizeof(nxg)) return NULL;
+    if (nw_profile.title_menu && SDL_strcasestr(cut, "\\logos\\")) return NULL;
+    if (NuFileSize(nxg) <= 0) return NULL;
+    const NwVfs *vfs = nw_shim_file_vfs();
+    int cut_slot = nw_vfs_slot(vfs, cut), nxg_slot = nw_vfs_slot(vfs, nxg);
+    if (cut_slot >= 0 && nxg_slot >= 0 && cut_slot < nxg_slot) {
+        SDL_Log("cutscene: %s from a newer overlay than its NXG CUT: the CUT", cut);
+        return NULL;
+    }
+    return nw_cutpc_load(nxg, CutChar, "movie", "movie", NULL, NULL);
+}
+
 /* base keeps the file's value: nothing reads it once loaded. */
 struct NUGCUTSCENE_s *NuGCutSceneLoad(char *name, union variptr_u *heap, union variptr_u *heapend)
 {
+    struct NUGCUTSCENE_s *native = nw_logos_definition(&name);
+    if (!native) native = nw_intro_shot_definition(&name);
+    if (native) { /* an NXG CUT's: its rules bound with its TXT (port/opening/logos.c) */
+        nw_cloudscn_cut(native);
+        nw_silhouette_cut(native, heap, heapend);
+        return native;
+    }
+    if (!name) return NULL;
+    name = nw_opening_data(name);
+    if ((native = nxg_beside(name))) {
+        nw_cloudscn_cut(native);
+        nw_silhouette_cut(native, heap, heapend);
+        return native;
+    }
     heap->charptr = (char *)(((uintptr_t)heap->charptr + 15) & ~(uintptr_t)15);
     int size = NuFileLoadBuffer(name, heap->voidptr, (int)(heapend->charptr - heap->charptr));
     if (size == 0) {
@@ -273,5 +321,8 @@ struct NUGCUTSCENE_s *NuGCutSceneLoad(char *name, union variptr_u *heap, union v
         nw_cut_triggers(&ld, def);
     }
     def->bounds = (struct NUGCUTBBOX_s *)NW_CUT_PTR(&ld, def->bounds, sizeof(nw_ps2_NUGCUTBBOX_s));
+    nw_cut_rules_read(name, def);
+    nw_cloudscn_cut(def);
+    nw_silhouette_cut(def, heap, heapend);
     return def;
 }

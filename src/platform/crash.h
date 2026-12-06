@@ -15,6 +15,7 @@ void nw_crash_on_state(size_t (*fn)(char *out, size_t size));
 void nw_crash_phase(const char *what, unsigned i, unsigned n);
 
 void nw_crash_fatal(const char *message);
+void nw_crash_stuck(uint64_t thread, const char *what);
 _Noreturn void nw_crash_test(const char *kind);
 
 const char *nw_crash_symbol(const void *addr, uintptr_t *offset);

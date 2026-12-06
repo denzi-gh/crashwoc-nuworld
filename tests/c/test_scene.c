@@ -5,6 +5,7 @@
 
 #include "gfx/gsc.h"
 #include "gfx/mtl.h"
+#include "gfx/modelpcmtl.h"
 #include "gfx/packet.h"
 #include "gfx/vif.h"
 
@@ -910,6 +911,39 @@ static void test_atest(void)
     CHECK(nw_mtl_passes(&s, pass) == 1);
 }
 
+/* A PC model's material says the same from its file's fields as from the game's state the bridge makes of them
+   (port/hgobjpc_bridge.c material()), for every kind of row the disc has: opaque, and the three blends with either
+   test. (An opaque row with a test has no like on the disc: the game's state drops its test, the file keeps it.) */
+static void test_modelpcmtl(void)
+{
+    static const float cutoffs[] = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f, 1.99f };
+    for (uint32_t i = 0; i < 4 * 3 * 2 * 4 * 6; i++) {
+        NwPcMtl m = { .alpha = i & 3, .test = i / 4 % 3, .filter = i / 12 % 2,
+                      .wrap = { i / 24 % 2, i / 48 % 2 }, .cutoff = cutoffs[i / 96] };
+        if ((m.alpha == NW_PCMTL_OPAQUE) != (m.test == NW_PCMTL_TEST_NONE)) {
+            continue;
+        }
+        uint32_t attrib[2] = { m.alpha | (uint32_t)m.filter << 4 | (uint32_t)m.wrap[0] << 8 | (uint32_t)m.wrap[1] << 10,
+                               1u << 4 };
+        if (m.test) {
+            int aref = (int)(m.cutoff * 128.0f + 0.5f);
+            attrib[0] |= 5u << 20 | (uint32_t)(aref > 255 ? 255 : aref) << 23;
+            attrib[1] |= m.test == NW_PCMTL_TEST_DEPTH_CUTOFF ? 3 : 0;
+        }
+        NwMtlState s = nw_mtl_state(attrib, 0, 0, 0);
+        NwPcMtlDraw file, state;
+        nw_modelpcmtl_draw(&m, &file);
+        CHECK(nw_modelpcmtl_legacy(&s, &state));
+        CHECK(file.blended == state.blended && file.fog == state.fog && file.depth == state.depth);
+        CHECK(!file.blended || memcmp(&file.blend, &state.blend, sizeof(file.blend)) == 0);
+        CHECK(file.tested == state.tested && file.compare == state.compare);
+        CHECK(!file.tested || file.threshold == state.threshold);
+        CHECK(file.linear == state.linear && file.mips == state.mips);
+        CHECK(file.wrap[0] == state.wrap[0] && file.wrap[1] == state.wrap[1]);
+        CHECK(file.passes == state.passes && memcmp(file.pass, state.pass, file.passes * sizeof(file.pass[0])) == 0);
+    }
+}
+
 static void test_package(void)
 {
     static const struct {
@@ -1046,6 +1080,7 @@ int main(int argc, char *argv[])
     test_blend();
     test_depth();
     test_atest();
+    test_modelpcmtl();
     test_vu1init();
     test_packet();
     test_report(argv[1]);

@@ -1,0 +1,192 @@
+--- a/src/gamelib/terrain.c
++++ b/src/gamelib/terrain.c
+@@ -127,6 +127,13 @@
+                                     float minx, float miny, float minz, float maxx, float maxy, float maxz);
+ extern NwTerScan nw_terpc_wall_scan(const WallSplineType *wall, float minx, float minz, float maxx, float maxz);
+ extern struct nuvec_s *nw_terpc_wall_points(void);
++extern int nw_terpc_shape_hit(TerrainSetType *terrain, int situation, const struct nuvec_s *pos,
++                              const struct nuvec_s *vel, float inv_y, float radius,
++                              float *time, struct nuvec_s *normal);
++extern int nw_terpc_shape_column(TerrainSetType *terrain, int situation, const struct nuvec_s *pos, float height[2],
++                                 struct nuvec_s normal[2]);
++extern int nw_terpc_is_shape(TerrainSetType *terrain, int situation);
++extern int nw_terpc_shape_bounds(TerrainSetType *terrain, int situation, float min[3], float max[3]);
+ extern int nw_terpc_wall_hit(const struct nuvec_s *wall, const struct nuvec_s *pos, const struct nuvec_s *vel,
+                              float inv_y, float radius, float *time, struct nuvec_s *normal);
+ extern _Bool nw_terpc_wall_add(const struct nuvec_s *segment, int retail_limit);
+@@ -514,17 +521,21 @@
+                     if (ter->maxz > termaxz) {
+                         termaxz = ter->maxz;
+                     }
+-                    if (ter->pnts[0].y + mbuf->Location.y < (f32)terrset->miny) {
+-                        terrset->miny = ter->pnts[0].y + mbuf->Location.y;
+-                    }
+-                    if (ter->pnts[1].y + mbuf->Location.y < (f32)terrset->miny) {
+-                        terrset->miny = ter->pnts[1].y + mbuf->Location.y;
+-                    }
+-                    if (ter->pnts[2].y + mbuf->Location.y < (f32)terrset->miny) {
+-                        terrset->miny = ter->pnts[2].y + mbuf->Location.y;
+-                    }
+-                    if (ter->pnts[3].y + mbuf->Location.y < (f32)terrset->miny) {
+-                        terrset->miny = ter->pnts[3].y + mbuf->Location.y;
++                    if (ter->info[3] != NW_TERPC_SHAPE_RECORD || !nw_terpc_is_shape(terrset, c)) {
++                        if (ter->pnts[0].y + mbuf->Location.y < (f32)terrset->miny) {
++                            terrset->miny = ter->pnts[0].y + mbuf->Location.y;
++                        }
++                        if (ter->pnts[1].y + mbuf->Location.y < (f32)terrset->miny) {
++                            terrset->miny = ter->pnts[1].y + mbuf->Location.y;
++                        }
++                        if (ter->pnts[2].y + mbuf->Location.y < (f32)terrset->miny) {
++                            terrset->miny = ter->pnts[2].y + mbuf->Location.y;
++                        }
++                        if (ter->pnts[3].y + mbuf->Location.y < (f32)terrset->miny) {
++                            terrset->miny = ter->pnts[3].y + mbuf->Location.y;
++                        }
++                    } else if (mbuf->type == 0 && ter->miny < (f32)terrset->miny) {
++                        terrset->miny = ter->miny;
+                     }
+                     radiussq = ter->pnts[0].x * ter->pnts[0].x + ter->pnts[0].y * ter->pnts[0].y +
+                          ter->pnts[0].z * ter->pnts[0].z;
+@@ -714,6 +725,11 @@
+                     TerrainPlatforms(terrset)[mbuf->info].terrno = c;
+                     if (gscene->instances[index].flags.visible == 0) {
+                         mbuf->type = -1;
++                    } else if (TerrainExtension(terrset)) {
++                        float lo[3], hi[3];
++                        if (nw_terpc_shape_bounds(terrset, c, lo, hi) && lo[1] < (f32)terrset->miny) {
++                            terrset->miny = lo[1];
++                        }
+                     }
+                     platid++;
+                 } else {
+@@ -1639,6 +1655,19 @@
+         list = TerrainPieceList(CurTerr) + CurTerr->terrgroup[a].start;
+         for (b = 0; b < CurTerr->terrgroup[a].count; b++, list++) {
+             situ = &CurTerr->terr[*list];
++            float lo[3], hi[3];
++            if (situ->type == 1 && TerrainExtension(CurTerr) && nw_terpc_shape_bounds(CurTerr, *list, lo, hi)) {
++                ter = (tertype *)((TerrainGroupType *)situ->model + 1);
++                if (maxx >= lo[0] && minx <= hi[0] && maxz >= lo[2] && minz <= hi[2] &&
++                    (ter->info[1] == 0 || (ter->info[1] & extramask)) &&
++                    (hitdata < maxdata || nw_terpc_hit_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata))) {
++                    *hitdata++ = ter;
++                    lastwrite[0] = 1;
++                    lastwrite[1] = *list;
++                    lastwrite = (short *)hitdata++;
++                }
++                continue;
++            }
+             if (TerrainPlatforms(CurTerr)[situ->info].curmtx != 0) {
+                 if (TerrainPlatforms(CurTerr)[situ->info].curmtx->_30 > TerrainPlatforms(CurTerr)[situ->info].oldmtx._30) {
+                     tminx = minx - situ->Location.x;
+@@ -2125,6 +2154,31 @@
+ }
+ 
+ 
++static void CastPCShape(int sides, const float height[2], const struct nuvec_s normal[2],
++                        const struct nuvec_s *pos, float ytol, tertype *record, s32 objnum,
++                        float *below, float *above, struct nuvec_s *below_norm, struct nuvec_s *above_norm,
++                        tertype **below_poly, tertype **above_poly, short *below_obj, short *above_obj) {
++    for (int i = 0; i < 2; i++) {
++        if (!(sides & (1 << i))) {
++            continue;
++        }
++        const float y = height[i];
++        const struct nuvec_s n = normal[i];
++        if (i == 0 && y <= pos->y && y > *below) {
++            *below = y;
++            *below_norm = n;
++            *below_poly = record;
++            *below_obj = objnum;
++        } else if (y > pos->y && y < pos->y + ytol &&
++                   (y < *above || (y == *above && *above_poly && n.y < above_norm->y))) {
++            *above = y;
++            *above_norm = n;
++            *above_poly = record;
++            *above_obj = objnum;
++        }
++    }
++}
++
+ //NGC MATCH
+ float NewCast(struct nuvec_s *pos, float ytol) {
+     short *CurData;
+@@ -2175,6 +2229,21 @@
+         lp = *(short *)CurData;
+         for (; lp > 0; lp--, curter++) {
+             ter = (tertype *)*curter;
++            if (ter->info[3] == NW_TERPC_SHAPE_RECORD) {
++                float heights[2];
++                struct nuvec_s normals[2];
++                int sides = nw_terpc_shape_column(CurTerr, objnum, pos, heights, normals);
++                if (sides >= 0) {
++                    if (ter->info[1]) {
++                        CastPCShape(sides, heights, normals, pos, ytol, ter, objnum, &eht, &eht2, &enorm, &enorm2,
++                                    &eterhit1, &eterhit2, &ecastnum, &ecastnum2);
++                    } else {
++                        CastPCShape(sides, heights, normals, pos, ytol, ter, objnum, &ht, &ht2, &norm, &norm2,
++                                    &terhit1, &terhit2, &castnum, &castnum2);
++                    }
++                    continue;
++                }
++            }
+             if (ter->norm[1].y > 65535.0f) {
+                 t = 0;
+                 if (ter->norm[0].y > 0.0f) {
+@@ -2897,6 +2966,17 @@
+ }
+ 
+ 
++static s32 HitPCShape(tertype *record, s32 situation) {
++    int type = nw_terpc_shape_hit(CurTerr, situation, &TerI->curpos, &TerI->curvel, TerI->inyscale,
++                                  TerI->size, &TerI->hittime, &TerI->hitnorm);
++    if (type > 0) {
++        TerI->hittype = type;
++        TerI->hitterrno = situation;
++        TerI->hitter = record;
++    }
++    return type;
++}
++
+ /* PS2 layout and control flow reconstructed from 0x00177330. */
+ s32 HitTerrain(void) {
+     short *CurData;
+@@ -2936,6 +3016,13 @@
+         currter = (tertype **)CurData + 1;
+         for (lp = *CurData; lp > 0; lp--, currter++) {
+             ter = *currter;
++            if (ter->info[3] == NW_TERPC_SHAPE_RECORD) {
++                s32 shape_hit = HitPCShape(ter, CurData[1]);
++                if (shape_hit >= 0) {
++                    hit |= shape_hit != 0;
++                    continue;
++                }
++            }
+             check = 0;
+             pe = ((ter->norm[0].x * (TerI->cex - ter->pnts[0].x) +
+                    ter->norm[0].y * (TerI->cey - ter->pnts[0].y) +
+@@ -3012,6 +3099,13 @@
+     TerI->hittime = 999.9f;
+     TerI->vellen = NuFsqrt(TerI->curvel.x * TerI->curvel.x +
+                            TerI->curvel.z * TerI->curvel.z);
++
++    if (ter->info[3] == NW_TERPC_SHAPE_RECORD) {
++        s32 shape_hit = HitPCShape(ter, terrindex);
++        if (shape_hit >= 0) {
++            return shape_hit != 0;
++        }
++    }
+ 
+     TerI->csx = TerI->curpos.x - CurTerr->terr[terrindex].Location.x;
+     TerI->csy = TerI->curpos.y - CurTerr->terr[terrindex].Location.y;
+@@ -4230,6 +4324,10 @@
+ }
+ 
+ void ShadowDir(struct nuvec_s *dir) {
++    if (ShadPoly->info[3] == NW_TERPC_SHAPE_RECORD && nw_terpc_is_shape(CurTerr, castnum)) {
++        *dir = (struct nuvec_s){ ShadNorm.y, -ShadNorm.x, 0 };
++        return;
++    }
+     dir->x = ShadPoly->pnts[1].x - ShadPoly->pnts[0].x;
+     dir->y = ShadPoly->pnts[1].y - ShadPoly->pnts[0].y;
+     dir->z = ShadPoly->pnts[1].z - ShadPoly->pnts[0].z;

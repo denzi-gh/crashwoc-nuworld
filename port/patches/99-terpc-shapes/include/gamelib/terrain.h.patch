@@ -1,0 +1,12 @@
+--- a/include/gamelib/terrain.h
++++ b/include/gamelib/terrain.h
+@@ -89,6 +89,9 @@
+     s16 terrlist[4096];                   /* 0x4654 */
+     TerrainPollType pollist[9];           /* 0x6654 */
+ } TerrainSetType;
++
++/* The PC bridge owns bounds records with this tag and their analytic geometry. */
++#define NW_TERPC_SHAPE_RECORD 0xC2
+ 
+ typedef struct NwTerrainExtension {
+     TerrainSetType *owner;

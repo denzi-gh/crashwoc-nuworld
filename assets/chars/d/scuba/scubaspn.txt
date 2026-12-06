@@ -1,0 +1,6 @@
+anim {
+	file spin
+	action 70
+	cycle
+	except_levels space
+}

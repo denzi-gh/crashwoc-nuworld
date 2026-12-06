@@ -1,0 +1,33 @@
+;; LEVELS\B\OUTRO\OUTRO.CUT: shot 0 of movie 4, csd_outro2[0] in game/cut.c. Written by tools/cut_txt.py from the game's tables;
+;; edit only below "The port's own".
+fpsec           24          ;; SetCutMovieRate
+scene           main    levels\b\outro\station.gsc
+sfx             176     per_language
+holdaudio                   ;; the shot waits for its track to play
+ats             ats\elecy\elecy2.ats ats\splash\ripples.ats
+render_group    13
+next_cut_scene  levels\b\outro2\outhouse
+on_end          next
+
+;; The movie's cast, loaded before its first shot.
+character       levels\b\outro\Crunch.ghg CS_Crunch_Group
+character       levels\b\outro\Crash.ghg CS_Crash_Group
+character       levels\b\outro\Cortex.ghg CS_Cortex_Group
+character       levels\b\outro\UkaUka.ghg CS_Uka_Group
+character       levels\b\outro\AkuAku.ghg CS_Aku_Group
+character       levels\b\outro\Crunch.ghg CS_Crunch2_Group
+character       levels\b\outro\Crash.ghg CS_Crash_Group1
+character       levels\b\outro2\Crash.ghg CSCrash_group
+character       levels\b\outro2\Purra.ghg BigPurra_group
+character       levels\b\outro2\AkuAku.ghg CS_AkuAku_Group
+character       levels\b\outro2\Coco.ghg CS_Coco_Group
+character       levels\b\outro2\Crunch.ghg CS_Crunch3_Group
+character       levels\b\outro2\Cortex.ghg CS_Cortex_Group
+character       levels\b\outro2\UkaUka.ghg CS_UkaUka_Group
+
+;; ---- lights: SetCutSceneLights in game/cut.c (tools/cut_txt.py) ----
+ambient         0.5 0.5 0.5
+light           0 dir -1.0 -0.5 -1.0 colour 0.25 0.25 1.75
+light           1 dir 1.0 -0.5 -1.0 colour 1.25 0.5 0.5
+light           2 dir -1.0 0.5 1.0 colour 0.5 0.75 0.5
+;; ---- end of lights ----

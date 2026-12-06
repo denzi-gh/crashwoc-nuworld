@@ -1,0 +1,106 @@
+--- a/src/game/lights.c
++++ b/src/game/lights.c
+@@ -33,6 +33,17 @@
+ #include "game/gametypes.h"
+ #include "game/creature.h"
+ 
++#ifdef NW_HOST
++/* src/port/lightpc.h: NAME_PC.LGT, and mode pc's own lighting (docs/lgt-spec.md). */
++_Bool nw_lightpc_load(const char *level);
++_Bool nw_lightpc_from_retail(const struct lights_s *lights, int count);
++int nw_lightpc_fill_retail(struct lights_s *lights, s32 counts[3]);
++_Bool nw_lightpc_pc(void);
++void nw_lightpc_get(const struct nuvec_s *pos, struct Nearest_Light_s *nl, int frame);
++void nw_lightpc_apply(const struct Nearest_Light_s *nl, float fade);
++void nw_lightpc_world(void);
++#endif
++
+ extern s32 USELIGHTS;
+ extern s32 LIGHTCREATURES;
+ extern s32 glb_dir_error_flag;
+@@ -190,6 +201,17 @@ void LoadLights(void) {
+     for (i = 0; i < 256; i++) {
+         Lights[i].type = -1;
+     }
++#ifdef NW_HOST
++    /* A level's NAME_PC.LGT (docs/lgt-spec.md) takes the place of its .lgt. */
++    if (nw_lightpc_load(LevelFileName)) {
++        s32 counts[3];
++        LIGHTCOUNT = nw_lightpc_fill_retail(Lights, counts);
++        AMBIENTCOUNT = counts[0];
++        DIRECTCOUNT = counts[1];
++        POINTCOUNT = counts[2];
++        return;
++    }
++#endif
+     sprintf(tbuf, "%s.lgt", LevelFileName);
+     fsize = NuFileLoadBuffer(tbuf, Chase, 0x7FFFFFFF);
+     fh = NuMemFileOpen(Chase, fsize, 0);
+@@ -229,6 +251,10 @@ void LoadLights(void) {
+         }
+         NuFileClose(fh);
+     }
++#ifdef NW_HOST
++    /* Mode pc lights the level from the same lights when the player asks for it. */
++    nw_lightpc_from_retail(Lights, LIGHTCOUNT);
++#endif
+ }
+ 
+ void SaveLights(void) {
+@@ -335,6 +361,12 @@ void InitObjectLights(struct nuvec_s *pos, struct objlights_s *out) {
+ 
+ inline void GetLights(struct nuvec_s *pos, struct Nearest_Light_s *nearest_lights,
+                       s32 SearchMode) {
++#ifdef NW_HOST
++    if (nw_lightpc_pc()) {
++        nw_lightpc_get(pos, nearest_lights, (int)GameTimer.frame);
++        return;
++    }
++#endif
+     FindNearestLights(pos, nearest_lights, SearchMode);
+     FindLightProportion(pos, nearest_lights);
+ }
+@@ -981,6 +1013,12 @@ void SetLevelLights(void) {
+                                    &creditsdircol[1], &creditsdir[2], &creditsdircol[2]);
+         NuRndrSetAmbientLight((struct nucolour3_s *)&creditsrgb);
+     } else {
++#ifdef NW_HOST
++        if (nw_lightpc_pc()) {
++            nw_lightpc_world(); /* NuWorld lights each scene draw where it is (docs/lgt-spec.md) */
++            return;
++        }
++#endif
+         SetLights(&lcol[0], &ldir[0], &lcol[1], &ldir[1], &lcol[2], &ldir[2], &acol);
+     }
+ }
+@@ -991,6 +1029,17 @@ void SetCreatureLights(struct creature_s *c) {
+     struct nucolour3_s col[3];
+     f32 f;
+ 
++#ifdef NW_HOST
++    if (USELIGHTS != 0 && LIGHTCREATURES != 0 && nw_lightpc_pc()) {
++        /* NuWorld lights the creature (docs/lgt-spec.md), fading as it dies as retail's lights do. */
++        f = 1.0f;
++        if (c->obj.dead == 0x11) {
++            f = c->obj.die_time < c->obj.die_duration ? 1.0f - c->obj.die_time / c->obj.die_duration : 0.0f;
++        }
++        nw_lightpc_apply(&c->lights, f);
++        return;
++    }
++#endif
+     if (USELIGHTS != 0 && LIGHTCREATURES != 0) {
+         ambcol = c->lights.AmbCol;
+         col[0] = c->lights.pDir1st->Colour;
+@@ -1039,6 +1088,12 @@ void SetCreatureLights(struct creature_s *c) {
+ 
+ void SetNearestLights(struct Nearest_Light_s *l) {
+     if (USELIGHTS != 0 && LIGHTCREATURES != 0) {
++#ifdef NW_HOST
++        if (nw_lightpc_pc()) {
++            nw_lightpc_apply(l, 1.0f); /* NuWorld's lights (docs/lgt-spec.md) */
++            return;
++        }
++#endif
+         SetLights(&l->pDir1st->Colour, &l->pDir1st->Direction, &l->pDir2nd->Colour,
+                   &l->pDir2nd->Direction, &l->pDir3rd->Colour, &l->pDir3rd->Direction,
+                   &l->AmbCol);

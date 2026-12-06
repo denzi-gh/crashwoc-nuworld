@@ -8,9 +8,11 @@ DENY_EXTENSIONS = {
     ".iso", ".cue", ".chd", ".cso", ".mdf", ".img",
     ".gsc", ".ghg", ".cut", ".ani", ".anm", ".bsa", ".shd", ".vag",
     ".ter", ".trg", ".ptl", ".cpt", ".vis", ".ppd", ".pad", ".irx",
-    ".ai", ".crt", ".lgt", ".wmp", ".gra", ".ats", ".dat",
+    ".ai", ".crt", ".lgt", ".wmp", ".gra", ".dat",
     # memory card images and save exports: a card's save folder holds the game's icon files
     ".ps2", ".mcd", ".psu", ".max",
+    # the PC formats converted from the disc: cutscenes, animations, object tables and paths, vegetation, scenes
+    ".anp", ".obt", ".obp", ".grt", ".gsp", ".gsx",
 }
 DENY_NAMES = {"sles_503.86", "slus_202.38", "sceu_000.01", "system.cnf"}
 
@@ -26,6 +28,26 @@ DENY_MAGIC = [
     (37657, b"CD001"),
 ]
 HEAD_BYTES = 37657 + 5
+
+# The PC container (docs/formats/cut-nxg.md) of the formats converted from the disc: NXG CUT, ANP, OBP, GSP, TER. Its header is
+# the signature, then major and minor as 16-bit little endian: a text that starts with the same four letters is not.
+PC_CONTAINERS = {b"CUT2", b"ANIP", b"OBJP", b"GSP0", b"TERP"}
+
+
+def ats_v1(head):
+    """An ATS script of the disc's (V1, out of ATS.DAT), not one of the port's own: those are V2, whose first statement
+    is "ats 2 NAME" (docs/formats/ats2.md). A file of comments alone is not a script."""
+    for line in head.decode("utf-8", "replace").splitlines():
+        words = line.split()
+        if not words or words[0].startswith(";"):
+            continue
+        return words[:2] != ["ats", "2"]
+    return False
+
+
+def pc_container(head):
+    return (len(head) >= 8 and head[:4] in PC_CONTAINERS and 1 <= head[4] <= 9 and head[5] == 0 and head[6] < 100
+            and head[7] == 0)
 
 
 def tracked_files():
@@ -53,6 +75,10 @@ def problems(path):
     for offset, magic in DENY_MAGIC:
         if head[offset:offset + len(magic)] == magic:
             yield f"magic {magic[:8]!r} at {offset:#x}"
+    if os.path.splitext(name)[1] == ".ats" and ats_v1(head):
+        yield "game file type (ATS V1, the disc's)"
+    if pc_container(head):
+        yield f"PC container {head[:4].decode()} (converted from the disc)"
 
 
 def files_under(paths):

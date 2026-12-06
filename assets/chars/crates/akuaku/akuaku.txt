@@ -1,0 +1,6 @@
+anim {
+	file ferret
+	action 34
+	cycle
+	except_levels space
+}

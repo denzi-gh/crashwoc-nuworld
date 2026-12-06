@@ -6,6 +6,7 @@
 
 #include "app.h"
 #include "gfx/rndr.h"
+#include "nu3d/numtl.h"
 #include "nu3d/nutex.h"
 #include "nucore/nuerror.h"
 #include "platform/log.h"
@@ -145,6 +146,22 @@ static void nw_ps2tx_unsupported(int kind, const char *what)
     }
 }
 
+extern int pause_rt; /* game/main.c: the pause background's texture, 0 before InitPauseRender */
+extern int NuLgtHSurf[18]; /* nu3d/nulight.c: [2] the stencil shadows' mask */
+
+extern struct numtl_s *NuLgtSurf[18]; /* its materials: some read a surface through a texture of their own */
+
+/* The light module's surfaces: the legacy screen effects' working memory, which they alias by its GS address. */
+static bool nw_ps2tx_light_surf(int tid)
+{
+    for (int i = 0; i < 18; i++) {
+        if (NuLgtHSurf[i] == tid || (NuLgtSurf[i] && NuLgtSurf[i]->tid == tid)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 NwSurf nw_ps2tx_surf(int tid)
 {
     NwSurf s = { 0, 0, 0, false };
@@ -162,7 +179,12 @@ NwSurf nw_ps2tx_surf(int tid)
         } else if (e->type >= 17) {
             nw_ps2tx_unsupported(2, "a Z render target (types 17-19)");
         } else {
-            s.addr = e->ps2tex.tbp[0] ? e->ps2tex.tbp[0] : e->ps2tex.gsaddr ? e->ps2tex.gsaddr : gs_botfree;
+            s.addr = tid == pause_rt ? NW_SURF_PAUSE
+                     : tid == NuLgtHSurf[2] ? NW_SURF_SHADOW
+                     : !nw_ps2tx_light_surf(tid) ? NW_SURF_GRAB - tid
+                     : e->ps2tex.tbp[0]   ? e->ps2tex.tbp[0]
+                     : e->ps2tex.gsaddr   ? e->ps2tex.gsaddr
+                                          : gs_botfree;
             s.tw = (uint16_t)(1 << e->ps2tex.tw);
             s.th = (uint16_t)(1 << e->ps2tex.th);
             s.tcc = e->ps2tex.tcc;

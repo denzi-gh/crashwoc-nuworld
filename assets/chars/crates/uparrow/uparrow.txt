@@ -1,0 +1,5 @@
+anim {
+	file bounce
+	action 88
+	except_levels space
+}

@@ -1,0 +1,8 @@
+anim {
+	file toandfro
+	action 76
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}

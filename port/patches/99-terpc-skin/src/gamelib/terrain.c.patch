@@ -1,0 +1,35 @@
+--- a/src/gamelib/terrain.c
++++ b/src/gamelib/terrain.c
+@@ -129,2 +129,5 @@
+ extern struct nuvec_s *nw_terpc_wall_points(void);
++extern void nw_terpc_skin_grid(TerrainSetType *terrain, s32 *write);
++extern void nw_terpc_skin_step(TerrainSetType *terrain);
++extern int nw_terpc_skin_situation(const TerrainSetType *terrain, int situation);
+ extern int nw_terpc_shape_hit(TerrainSetType *terrain, int situation, const struct nuvec_s *pos,
+@@ -706,2 +708,3 @@
+     }
++    nw_terpc_skin_grid(terrset, &terlistptr);
+     terrset->terrgroup[256].start = terlistptr;
+@@ -998,2 +1001,3 @@
+     }
++    nw_terpc_skin_step(CurTerr);
+ }
+@@ -2231,2 +2235,3 @@
+             ter = (tertype *)*curter;
++            if (ter->info[3] == NW_TERPC_SKIN_EMPTY && nw_terpc_skin_situation(CurTerr, objnum)) continue;
+             if (ter->info[3] == NW_TERPC_SHAPE_RECORD) {
+@@ -3021,2 +3026,6 @@
+     while (*CurData > 0) {
++        if (TerI->id > 0 && TerI->id <= 8 && CurTerr->terr[CurData[1]].id == -32760 - TerI->id && nw_terpc_skin_situation(CurTerr, CurData[1])) {
++            CurData = (short *)((tertype **)CurData + 1 + *CurData);
++            continue;
++        }
+         TerI->csx = TerI->curpos.x - CurTerr->terr[CurData[1]].Location.x;
+@@ -3034,2 +3043,3 @@
+             ter = *currter;
++            if (ter->info[3] == NW_TERPC_SKIN_EMPTY && nw_terpc_skin_situation(CurTerr, CurData[1])) continue;
+             if (ter->info[3] == NW_TERPC_SHAPE_RECORD) {
+@@ -3118,2 +3128,3 @@
+ 
++    if (ter->info[3] == NW_TERPC_SKIN_EMPTY && nw_terpc_skin_situation(CurTerr, terrindex)) return 0;
+     if (ter->info[3] == NW_TERPC_SHAPE_RECORD) {

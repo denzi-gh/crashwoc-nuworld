@@ -1,0 +1,32 @@
+anim {
+	file run
+	action 58
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file skid
+	action 64
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file stuck
+	action 51
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file victory
+	action 117
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}

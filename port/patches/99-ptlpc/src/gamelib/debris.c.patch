@@ -1,0 +1,79 @@
+--- a/src/gamelib/debris.c
++++ b/src/gamelib/debris.c
+@@ -249,6 +249,11 @@ void AddDebrisEffect(s32 *key, s32 type, f32 x, f32 y, f32 z);
+ f32 NuFsqrt(f32 x);
+ void edbitsSoundPlay(struct nuvec_s *pos, s32 id);
+ void GenericDebinfoDmaTypeUpdate(struct debinfo_s *info);
++#ifdef NW_HOST
++/* src/port/ptlpcbridge.c: sample the curves of a PTL 22 effect at age t (docs/formats/ptl.md). */
++const void *nw_ptlpc_envelopes(const struct debinfo_s *info);
++void nw_ptlpc_sample(const void *type, int curve, float t, float out[3]);
++#endif
+ void AddChunkControlToStack(struct chunkctrl_s *node, struct chunkctrl_s **list);
+ void RemoveChunkControlFromStack(struct chunkctrl_s *node, struct chunkctrl_s **list);
+ f32 CameraEmitterDistance(struct nuvec_s *pos);
+@@ -284,6 +289,10 @@ void GenericDebinfoDmaTypeUpdate(struct debinfo_s *info) {
+     if (info->DmaDebTypePointer == 0) {
+         info->DmaDebTypePointer = DmaDebTypes[freeDmaDebType++];
+     }
++#ifdef NW_HOST
++    const void *pc = nw_ptlpc_envelopes(info);
++    f32 v[3];
++#endif
+     info->DmaDebTypePointer->grav = info->grav;
+     info->DmaDebTypePointer->u0 = info->DmaDebTypePointer->u2 = info->u1 * 16.0f;
+     info->DmaDebTypePointer->u1 = info->DmaDebTypePointer->u3 = info->u2 * 16.0f;
+@@ -292,6 +301,16 @@ void GenericDebinfoDmaTypeUpdate(struct debinfo_s *info) {
+     for (i = 0; i < 64; i++) {
+         t = (f32)i * 0.015625f;
+ 
++#ifdef NW_HOST
++        if (pc) {
++            nw_ptlpc_sample(pc, 2, t, v);
++            width = v[0];
++            nw_ptlpc_sample(pc, 3, t, v);
++            height = v[0];
++            nw_ptlpc_sample(pc, 4, t, v);
++            angle = v[0];
++        } else {
++#endif
+         j = 0;
+         while (j < 7 && !(info->wslot[j].t <= t && t <= info->wslot[j + 1].t)) {
+             j++;
+@@ -315,6 +334,9 @@ void GenericDebinfoDmaTypeUpdate(struct debinfo_s *info) {
+         dt = t - info->rotslot[j].t;
+         range = NW_PAST(info, rotslot, j + 1).t - info->rotslot[j].t;
+         angle = NW_EE_LERP(info->rotslot[j].value, dt, range, NW_PAST(info, rotslot, j + 1).value);
++#ifdef NW_HOST
++        }
++#endif
+ 
+         tri = &info->DmaDebTypePointer->tri[i];
+         wobx = info->jibxamp * NuTrigTable[(u16)(s32)(info->jibxfreq * t * 65536.0f)];
+@@ -330,6 +352,16 @@ void GenericDebinfoDmaTypeUpdate(struct debinfo_s *info) {
+         tri->v1x.coord = height * NuTrigTable[(u16)NW_EE_S32(angle)] * 640.0f * 0.00390625f;
+         tri->v1y.coord = height * NuTrigTable[(u16)NW_EE_S32(angle + 16384.0f)];
+ 
++#ifdef NW_HOST
++        if (pc) {
++            nw_ptlpc_sample(pc, 0, t, v);
++            r = v[0];
++            g = v[1];
++            b = v[2];
++            nw_ptlpc_sample(pc, 1, t, v);
++            alpha = v[0];
++        } else {
++#endif
+         j = 0;
+         while (j < 7 && !(info->colslot[j].t <= t && t <= info->colslot[j + 1].t)) {
+             j++;
+@@ -347,6 +379,9 @@ void GenericDebinfoDmaTypeUpdate(struct debinfo_s *info) {
+         dt = t - info->alpslot[j].t;
+         range = NW_PAST(info, alpslot, j + 1).t - info->alpslot[j].t;
+         alpha = NW_EE_LERP(info->alpslot[j].value, dt, range, NW_PAST(info, alpslot, j + 1).value);
++#ifdef NW_HOST
++        }
++#endif
+ 
+         tri->v0x.bits = (tri->v0x.bits & 0xFFFFFF00) + (NW_EE_S32(r) & 0xFF);
+         tri->v0y.bits = (tri->v0y.bits & 0xFFFFFF00) + (NW_EE_S32(g) & 0xFF);

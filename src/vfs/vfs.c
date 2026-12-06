@@ -257,6 +257,21 @@ char *nw_vfs_resolve(const NwVfs *vfs, const char *game_path)
     return NULL;
 }
 
+int nw_vfs_slot(const NwVfs *vfs, const char *game_path)
+{
+    NwVfsDevice device;
+    char key[NW_VFS_PATH_MAX];
+    if (!vfs || !nw_vfs_map(game_path, &device, key) || device != NW_VFS_CDROM) {
+        return -1;
+    }
+    for (int i = 0; i < NW_VFS_SLOTS; i++) {
+        if (nw_vfs_lookup(&vfs->mounts[i], key)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
 static bool nw_vfs_fixed(const char *key)
 {
     size_t len = SDL_strlen(key);
@@ -269,7 +284,147 @@ static bool nw_vfs_fixed(const char *key)
            SDL_strcmp(key, "DUMMY.DAT") == 0 || SDL_strncmp(key, "DUMMY.DAT/", 10) == 0;
 }
 
-/* The newest overlay (slot 0) only replaces: disc files, or entries of the disc's archives. */
+/* X.LOOKS beside a model the disc has (X.GHG or X.GSC): the port's file of its looks, which an overlay may add. */
+static bool nw_vfs_beside_model(const NwVfsMount *disc, const char *key)
+{
+    size_t n = SDL_strlen(key);
+    char model[NW_VFS_PATH_MAX];
+    if (n < 6 || n >= sizeof(model) || SDL_strcmp(key + n - 6, ".LOOKS") != 0) {
+        return false;
+    }
+    SDL_memcpy(model, key, n - 6);
+    SDL_strlcpy(model + n - 6, ".GHG", 5);
+    if (nw_vfs_lookup(disc, model)) {
+        return true;
+    }
+    SDL_strlcpy(model + n - 6, ".GSC", 5);
+    return nw_vfs_lookup(disc, model) != NULL;
+}
+
+/* A character's PC files under CHARS/: animation clips (NAME.ANP, docs/formats/anp.md), looked for beside the
+   game's .ANI and .BSA, which are inside CHARS.DAT, and the character's .TXT, which lists them. The game asks for
+   them by the paths of its own animations, so one under any other name is never read. */
+static bool nw_vfs_character_file(const char *key)
+{
+    size_t n = SDL_strlen(key);
+    return n > 10 && SDL_strncmp(key, "CHARS/", 6) == 0 &&
+           (SDL_strcmp(key + n - 4, ".ANP") == 0 || SDL_strcmp(key + n - 4, ".TXT") == 0);
+}
+
+/* A PC scene may accompany any matching disc scene, including STUFF's shared crates, fruit and fonts. */
+static bool nw_vfs_scene(const NwVfs *vfs, const char *key)
+{
+    char source[NW_VFS_PATH_MAX];
+    size_t n = SDL_strlen(key);
+    if (n <= 4 || n >= sizeof(source) || SDL_strcmp(key + n - 4, ".GSP") != 0) return false;
+    SDL_memcpy(source, key, n - 4);
+    SDL_strlcpy(source + n - 4, ".GSC", sizeof(source) - (n - 4));
+    if (nw_vfs_lookup(&vfs->mounts[NW_VFS_DISC], source)) return true;
+    const NwCanonFile *added = vfs->canon ? nw_canon_find(vfs->canon, vfs->manifest, source) : NULL;
+    return added && !added->sha256;
+}
+
+/* PC object data may accompany a scene or replace its matching retail level file. */
+static bool nw_vfs_level_object_data(const NwVfsMount *disc, const char *key)
+{
+    char source[NW_VFS_PATH_MAX];
+    size_t n = SDL_strlen(key);
+    if (n <= 11 || n >= sizeof(source) || SDL_strncmp(key, "LEVELS/", 7) != 0) {
+        return false;
+    }
+    const char *extension = key + n - 4;
+    bool amt = SDL_strcmp(extension, ".AMT") == 0;
+    bool grt = SDL_strcmp(extension, ".GRT") == 0;
+    if (!amt && !grt && SDL_strcmp(extension, ".OBT") != 0 && SDL_strcmp(extension, ".OBP") != 0) {
+        return false;
+    }
+
+    size_t stem = n - 4;
+    SDL_memcpy(source, key, stem);
+    SDL_strlcpy(source + stem, grt ? ".GRA" : amt ? ".ANM" : ".OBJ", sizeof(source) - stem);
+    if (nw_vfs_lookup(disc, source)) {
+        return true;
+    }
+    SDL_strlcpy(source + stem, ".GSC", sizeof(source) - stem);
+    return nw_vfs_lookup(disc, source) != NULL;
+}
+
+/* NAME_PC.EXT beside the disc's NAME.EXT (ext ".LGT", ".TER"): a level's file in its PC format. */
+static bool nw_vfs_level_pc(const NwVfsMount *disc, const char *key, const char *ext)
+{
+    char source[NW_VFS_PATH_MAX];
+    size_t n = SDL_strlen(key), e = SDL_strlen(ext);
+    if (n <= 10 + e || n >= sizeof(source) || SDL_strncmp(key, "LEVELS/", 7) != 0 ||
+        SDL_strncmp(key + n - e - 3, "_PC", 3) != 0 || SDL_strcmp(key + n - e, ext) != 0) {
+        return false;
+    }
+    SDL_memcpy(source, key, n - e - 3);
+    SDL_strlcpy(source + n - e - 3, ext, sizeof(source) - (n - e - 3));
+    return nw_vfs_lookup(disc, source) != NULL;
+}
+
+/* NAME_PC.LGT beside the disc's NAME.LGT: the PC text of a level's lights (docs/lgt-spec.md). */
+static bool nw_vfs_level_lights(const NwVfsMount *disc, const char *key)
+{
+    return nw_vfs_level_pc(disc, key, ".LGT");
+}
+
+/* NAME_PC.SKY beside a level's lights or scene on the disc (NAME.LGT or NAME.GSC): the level's sky and atmosphere
+   (docs/formats/sky.md). The disc has no .SKY of its own, so the stem must be a level's. */
+static bool nw_vfs_level_sky(const NwVfsMount *disc, const char *key)
+{
+    char source[NW_VFS_PATH_MAX];
+    size_t n = SDL_strlen(key);
+    if (n <= 14 || n >= sizeof(source) || SDL_strncmp(key, "LEVELS/", 7) != 0 ||
+        SDL_strcmp(key + n - 7, "_PC.SKY") != 0) {
+        return false;
+    }
+    SDL_memcpy(source, key, n - 7);
+    SDL_strlcpy(source + n - 7, ".LGT", sizeof(source) - (n - 7));
+    if (nw_vfs_lookup(disc, source)) {
+        return true;
+    }
+    SDL_strlcpy(source + n - 7, ".GSC", sizeof(source) - (n - 7));
+    return nw_vfs_lookup(disc, source) != NULL;
+}
+
+/* NAME_PC.TER beside the disc's NAME.TER: a level's collision for the PC (docs/ter-pc-spec.md). */
+static bool nw_vfs_level_collision(const NwVfsMount *disc, const char *key)
+{
+    return nw_vfs_level_pc(disc, key, ".TER");
+}
+
+/* NAME_PC.PTL or NAME_PC.CPT beside the disc's NAME.PTL or NAME.CPT: particle effects for the PC
+   (docs/formats/ptl.md), of a level, a cutscene or STUFF/GENERAL. */
+static bool nw_vfs_particles(const NwVfsMount *disc, const char *key)
+{
+    char source[NW_VFS_PATH_MAX];
+    size_t n = SDL_strlen(key);
+    if (n <= 7 || n >= sizeof(source) ||
+        (SDL_strcmp(key + n - 7, "_PC.PTL") != 0 && SDL_strcmp(key + n - 7, "_PC.CPT") != 0)) {
+        return false;
+    }
+    SDL_memcpy(source, key, n - 7);
+    SDL_strlcpy(source + n - 7, key + n - 4, sizeof(source) - (n - 7));
+    return nw_vfs_lookup(disc, source) != NULL;
+}
+
+/* NAME_NXG.CUT or NAME.TXT beside the disc's NAME.CUT: a cutscene for the PC and its settings (docs/formats/cut-nxg.md). */
+static bool nw_vfs_cutscene(const NwVfsMount *disc, const char *key)
+{
+    char source[NW_VFS_PATH_MAX];
+    size_t n = SDL_strlen(key);
+    if (n >= sizeof(source)) return false;
+    size_t suffix;
+    if (n > 8 && SDL_strcmp(key + n - 8, "_NXG.CUT") == 0) suffix = 8;
+    else if (n > 4 && SDL_strcmp(key + n - 4, ".TXT") == 0) suffix = 4;
+    else return false;
+    SDL_memcpy(source, key, n - suffix);
+    SDL_strlcpy(source + n - suffix, ".CUT", sizeof(source) - (n - suffix));
+    return nw_vfs_lookup(disc, source) != NULL;
+}
+
+/* Validate disc replacements and the frontend, model and level companion files an overlay can add. */
 static bool nw_vfs_check_overlay(const NwVfs *vfs, void (*conflict)(void *user, const char *key), void *user)
 {
     const NwVfsMount *m = &vfs->mounts[NW_VFS_OVERLAY];
@@ -288,7 +443,16 @@ static bool nw_vfs_check_overlay(const NwVfs *vfs, void (*conflict)(void *user, 
         } else if (SDL_strncmp(key, "SFX.DAT/", 8) == 0) {
             /* Only ATS.DAT and CHARS.DAT entries go through NuDat (src/port/nudat.c); NUSOUND reads SFX.DAT itself. */
             ok = SDL_SetError("%s: the sound driver reads SFX.DAT whole; replace SFX.DAT itself", path);
-        } else if (!nw_vfs_lookup(&vfs->mounts[NW_VFS_DISC], key)) {
+        } else if (!nw_vfs_lookup(&vfs->mounts[NW_VFS_DISC], key) && SDL_strncmp(key, "OPENING/", 8) != 0 &&
+                   SDL_strcmp(key, "TERRAIN/SURFACES.TXT") != 0 &&
+                   !nw_vfs_beside_model(&vfs->mounts[NW_VFS_DISC], key) && !nw_vfs_character_file(key) &&
+                   !nw_vfs_scene(vfs, key) &&
+                   !nw_vfs_level_object_data(&vfs->mounts[NW_VFS_DISC], key) &&
+                   !nw_vfs_level_lights(&vfs->mounts[NW_VFS_DISC], key) &&
+                   !nw_vfs_level_collision(&vfs->mounts[NW_VFS_DISC], key) &&
+                   !nw_vfs_level_sky(&vfs->mounts[NW_VFS_DISC], key) &&
+                   !nw_vfs_particles(&vfs->mounts[NW_VFS_DISC], key) &&
+                   !nw_vfs_cutscene(&vfs->mounts[NW_VFS_DISC], key)) {
             if (!dat_end) {
                 ok = SDL_SetError("%s: not on the disc (an overlay only replaces)", path);
                 break;

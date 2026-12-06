@@ -1,0 +1,24 @@
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -1767,6 +1767,9 @@ extern void NuRndrFx(int mode, void *fxdata);
+ extern void NuRndrInitEx(int streamsize);
+ extern void NuRndrShadPolys(struct numtl_s *mtl);
+ extern void NuRndrShadowOnOff(int on);
++#ifdef NW_HOST
++_Bool nw_lightpc_shadows(void); /* src/port/lightpc.h: the sun's shadows replace the player's stencil one */
++#endif
+ extern void NuRndrWaterRip(struct numtl_s *mtl);
+ extern void NuRndrWaterRippleUpdate(int frames);
+ extern void NuSoundFlushLoops(void);
+@@ -2177,7 +2180,11 @@ next_game_mode:
+                 }
+ 
+                 ProcessGlass(Paused);
++#ifdef NW_HOST
++                NuRndrShadowOnOff(COMPLEXPLAYERSHADOW && !nw_lightpc_shadows());
++#else
+                 NuRndrShadowOnOff(COMPLEXPLAYERSHADOW);
++#endif
+ 
+                 if (149U < GameTimer.frame) {
+                     if (((GlobalTimer.frame % 50 == 25) && (fadeval == 0))

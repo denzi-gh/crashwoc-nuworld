@@ -5,6 +5,9 @@
 #include <SDL3/SDL.h>
 
 #include "gfx/fog.h"
+#include "gfx/packet.h"
+#include "gfx/pcfx.h"
+#include "gfx/pcsky.h"
 #include "gfx/rndr.h"
 #include "nu3d/nucamera.h"
 #include "nu3d/nulight.h"
@@ -16,6 +19,7 @@
 #include "numath/numtx.h"
 #include "numath/nutrig.h"
 #include "numath/nuvec.h"
+#include "port/skypc.h"
 
 extern int NuRndrFogClear;
 extern float NuRndrFogNear;
@@ -26,6 +30,7 @@ extern u8 NuRndrTopBit[256];
 extern float NuTrigTable[];
 extern struct numtl_s *NuLgtSurf[18];
 extern int NuLgtHSurf[18];
+extern struct numtl_s *NuLgtGreyNZMat;
 extern struct numtl_s *NuLgtBackAlphaBuff;
 extern struct numtl_s *NuLgtBackBuff;
 extern int HazeColour;
@@ -108,6 +113,9 @@ extern struct nulgtpolyhaze_s NuLgtPolyHazeData[32];
 /* This frame's fog depth CLUT (NuLgtHSurf[4]'s alpha), which the haze composite reads unless haze polys masked it. */
 static NwZClut nw_lgt_fog;
 static bool nw_lgt_polyhaze;
+/* The PC effects (gfx/pcfx.h) draw this frame's fog, blur, haze and glows, and the fog's ramp as they read it. */
+static bool nw_lgt_pcfx;
+static NwPcRamp nw_lgt_ramp;
 
 static SDL_AtomicInt nw_lgt_fog_percent = { 100 };
 static SDL_AtomicInt nw_lgt_blur = { 1 };
@@ -129,6 +137,13 @@ static void nw_lgt_stream(struct numtl_s *mtl)
     NuRndrStreamLink(rndrstream_3d);
     NuRndrStreamSetMisc(rndrstream_3d);
     NuRndrStreamAddMtl(rndrstream_3d, mtl);
+}
+
+/* The stream the PC effects' commands ride (gfx/pcsky.h, gfx/pcfx.h): the 3D stream under a plain material, none
+   that names a surface. */
+static void nw_lgt_pc_stream(void)
+{
+    nw_lgt_stream(NuLgtGreyNZMat);
 }
 
 /* NuLgtSurf[5], [9], [12], [15] alias NuLgtHSurf[4]; retail's Z copies and byte splits are left to depth CLUTs. */
@@ -206,6 +221,23 @@ static void nw_lgt_haze_copy(u32 a)
     }
 }
 
+/* The haze's field for the PC pass: Hazetab's phases as pixels, at the nodes nw_lgt_haze_copy's quads have. */
+static void nw_lgt_warp(NwPcWarp *w)
+{
+    w->rows = SDL_min(NuPower2(PS2_REZ_H) >> 4, NW_PCFX_WARP_ROWS);
+    w->cols = SDL_min((PS2_REZ_W + 63) >> 6, NW_PCFX_WARP_COLS);
+    w->cell[0] = 64.0f;
+    w->cell[1] = 16.0f;
+    for (int j = 0; j <= w->rows; j++) {
+        for (int i = 0; i <= w->cols; i++) {
+            const int col = i % 40;
+            const struct nurndrscreenvtx_s *h = &Hazetab[j][col <= 20 ? col : 40 - col];
+            w->move[j][i][0] = (float)(int)(NuTrigTable[h->x & 0xFFFF] * Hazeampx) / 16.0f;
+            w->move[j][i][1] = (float)(int)(NuTrigTable[(h->y + 0x4000) & 0xFFFF] * Hazeampy) / 16.0f;
+        }
+    }
+}
+
 static void nw_lgt_haze_step(void)
 {
     for (int i = 0; i < 21; i++) {
@@ -224,6 +256,33 @@ void NuLightHaze(int z, int paused)
     }
     int colour = (HazeColour & 0xFFFFFF) + ((HazeColour >> 1) & 0xFF000000);
     txupload_on = 0;
+    if (nw_lgt_pcfx) {
+        static NwPcHaze h;
+        /* The haze's alpha halved as the game halves it: the colour is signed, so from 128 on the half keeps the top
+           bit (200 gives 228, not 100) and the haze of the underwater levels is as strong as the blend goes. */
+        const float af = (float)((u32)colour >> 24);
+        h.on = true;
+        nw_lgt_warp(&h.warp);
+        h.ramp = nw_lgt_ramp;
+        h.by_fog = !nw_lgt_polyhaze;
+        h.from = (float)z > nw_lgt_ramp.zoffset ? nw_lgt_ramp.zscale / ((float)z - nw_lgt_ramp.zoffset) : 0.0f;
+        for (int k = 0; k < 3; k++) {
+            h.tint[k] = (float)((u32)HazeColour >> (8 * k) & 0xFF) / 128.0f;
+        }
+        /* The game multiplies the fog's byte by the haze's half alpha, 128 for one: past one it overshoots. */
+        h.opacity = h.by_fog ? af * 255.0f / 16384.0f : af / 128.0f;
+        if (!paused) {
+            nw_lgt_haze_step();
+        }
+        if (NuRndrBeginSceneEx(-1, -2, 0)) {
+            nw_lgt_pc_stream();
+            nw_rndr_pc_haze(&h, rndrstream_3d);
+            rndrstream_free = vpDmaTag_Next(rndrstream_3d->ptr.u32, 0);
+            NuRndrEndSceneEx(0);
+        }
+        txupload_on = 1;
+        return;
+    }
     if (NuRndrBeginSceneEx(NuLgtHSurf[5], -2, 0)) {
         nw_lgt_stream(NuLgtBackBuff);
         nw_lgt_haze_copy(0x80);
@@ -444,6 +503,7 @@ void NuLightProcessSpot(int mode)
     float zoffset = proj->_22 * scale->_22 + scale->_32;
     float zscale = proj->_32 * scale->_22;
     txupload_on = 0;
+    const bool pcfx = nw_pcfx_enabled();
     if (mode) {
         NuLightSpotCnt = NuLightOldSpotCnt;
     }
@@ -510,6 +570,42 @@ void NuLightProcessSpot(int mode)
         NuVec4ScaleXYZVU0(&pnts[0], &pnts[1], 1.0f / pnts[1].w);
         if (near == 0.0f) {
             near = pnts[0].z;
+        }
+        if (pcfx) {
+            /* The same glow as the PC pass reads it: the ellipse in the frame's pixels, the sphere in view depths. */
+            NwPcSpot ps;
+            memset(&ps, 0, sizeof(ps));
+            const u32 k = s->xspan ? 0x80u - s->xspan : 0x80u;
+            struct nuvec4_s at = { pnts[7].x, pnts[7].y, pnts[7].z, 1.0f };
+            NuVec4MtxTransformVU0(&at, &at, pcs);
+            const float iw = 1.0f / at.w;
+            ps.mode = s->mode == 1 ? NW_PCSPOT_DARK : s->mode == 2 ? NW_PCSPOT_ADD : NW_PCSPOT_TINT;
+            ps.centre[0] = (at.x * iw - 32768.0f) / 16.0f + (float)(nurndr_pixel_width >> 1) + 0.5f;
+            ps.centre[1] = (at.y * iw - 32768.0f) / 16.0f + (float)(nurndr_pixel_height >> 1) + 0.5f;
+            ps.radius[0] = 512.0f * s->size * s->brightness * iw;
+            ps.radius[1] = 256.0f * s->size * iw;
+            ps.far = far;
+            ps.depth = s->size * 2.4f;
+            ps.front = s->mode == 1 || pnts[7].z - s->size * 1.2f < 1.0f ? 0.0f : pnts[7].z - s->size * 1.2f;
+            ps.zscale = zscale;
+            ps.zoffset = zoffset;
+            for (int ch = 0; ch < 3; ch++) {
+                ps.colour[ch] = (float)(((s->colour >> (8 * ch) & 0xFF) * k) >> 7) / 255.0f;
+            }
+            ps.strength = (float)(s->colour >> 24) * (float)k / (128.0f * 128.0f);
+            ps.base = (float)s->xspan / 128.0f;
+            ps.inner = 255.0f / 128.0f;
+            if (s->mode == 1 && s->xspan) {
+                ps.inner = (float)(0xFFu - s->xspan < 0x80 ? 0x80 : 0xFFu - s->xspan) / 128.0f;
+                ps.rim = (float)s->xspan / 128.0f;
+            }
+            if (NuRndrBeginSceneEx(-1, -2, 0)) {
+                nw_lgt_pc_stream();
+                nw_rndr_pc_spot(&ps, rndrstream_3d);
+                rndrstream_free = vpDmaTag_Next(rndrstream_3d->ptr.u32, 0);
+                NuRndrEndSceneEx(0);
+            }
+            continue;
         }
         int shift;
         if (pnts[0].w <= 0.0f || pnts[0].z < 0.0f) {
@@ -663,10 +759,18 @@ void NuLightPolyHaze(int paused)
         return;
     }
     txupload_on = 0;
-    if (NuRndrBeginSceneEx(NuLgtHSurf[4], -2, 0)) {
+    if (NuRndrBeginSceneEx(nw_lgt_pcfx ? -1 : NuLgtHSurf[4], -2, 0)) {
         static NwVuSpriteVertex q[32][4];
-        nw_lgt_stream(NuLgtBackBuff);
-        nw_lgt_haze_copy(0);
+        static NwPcCandles candles;
+        if (nw_lgt_pcfx) {
+            nw_lgt_pc_stream();
+            candles.on = true;
+            nw_lgt_warp(&candles.warp);
+            nw_rndr_pc_candles(&candles, rndrstream_3d, false);
+        } else {
+            nw_lgt_stream(NuLgtBackBuff);
+            nw_lgt_haze_copy(0);
+        }
         txupload_on = 1;
         NuRndrStreamAddMtl(rndrstream_3d, NuLightHazePolymtl);
         txupload_on = 0;
@@ -712,13 +816,32 @@ void NuLightPolyHaze(int paused)
             v = nw_rndr_quad(v, q[i]);
         }
         nw_lgt_polyhaze = true;
+        if (nw_lgt_pcfx) {
+            /* The quads' reach in the frame's pixels, which the pass that lays the moved frame keeps to. */
+            NwPacket *p = nw_packet_building();
+            float *r = p->pccandles.rect;
+            const float ox = (float)((0x800 - (nurndr_pixel_width >> 1)) << 4);
+            const float oy = (float)((0x800 - (nurndr_pixel_height >> 1)) << 4);
+            r[0] = r[1] = 1e9f;
+            r[2] = r[3] = -1e9f;
+            for (int i = 0; i < n; i++) {
+                for (int k = 0; k < 4; k++) {
+                    const float x = (q[i][k].pos[0] - ox) / 16.0f + 0.5f, y = (q[i][k].pos[1] - oy) / 16.0f + 0.5f;
+                    r[0] = SDL_min(r[0], x);
+                    r[1] = SDL_min(r[1], y);
+                    r[2] = SDL_max(r[2], x);
+                    r[3] = SDL_max(r[3], y);
+                }
+            }
+            nw_rndr_pc_candles(&candles, rndrstream_3d, true);
+        }
         rndrstream_free = vpDmaTag_Next(rndrstream_3d->ptr.u32, 0);
         NuRndrEndSceneEx(0);
     }
     if (!paused) {
         nw_lgt_haze_step();
     }
-    if (NuRndrBeginSceneEx(-1, -2, 0)) {
+    if (!nw_lgt_pcfx && NuRndrBeginSceneEx(-1, -2, 0)) {
         const float uv[4] = { 0.0f, 0.0f, ((float)PS2_REZ_W - 0.5f) / NuPower2(PS2_REZ_W),
                               ((float)PS2_REZ_H - 0.5f) / NuPower2(PS2_REZ_H) };
         nw_lgt_stream(NuLgtSurf[12]);
@@ -737,13 +860,57 @@ void NuLightPolyHaze(int paused)
 void NuLightFogDraw(int paused)
 {
     u32 clut[256];
-    if (NuRndrFogFar <= NuRndrFogNear) {
-        return;
-    }
     struct numtx_s *scale = NuCameraGetScalingMtx();
     struct numtx_s *proj = NuCameraGetProjectionMtx();
     float zoffset = proj->_22 * scale->_22 + scale->_32;
     float zscale = proj->_32 * scale->_22;
+    /* The level's sky profile (docs/formats/sky.md) hears what the game submitted; when it has a fog block its
+       native pass draws in the place of the depth CLUT's colour pass below. The blur and the haze stay the game's.
+       NuLightFogClear's levels keep the game's fog whole: its masks are the CLUT's. */
+    nw_skypc_submitted(NuRndrFogNear, NuRndrFogFar, (uint32_t)NuRndrFogCol, (uint32_t)HazeColour);
+    NwPcFog pcfog;
+    nw_lgt_pcfx = nw_pcfx_enabled();
+    bool native = (nw_lgt_pcfx || !NuRndrFogClear) && nw_skypc_fog(&pcfog);
+    if (!native && nw_lgt_pcfx) {
+        /* No profile speaks of fog: the game's own, by the same native pass. */
+        nw_skypc_game_fog(&pcfog);
+        native = true;
+    }
+    memset(&nw_lgt_ramp, 0, sizeof(nw_lgt_ramp));
+    if (NuRndrFogFar > NuRndrFogNear) {
+        const float zf = zscale / NuRndrFogFar + zoffset, zn = zscale / NuRndrFogNear + zoffset;
+        nw_lgt_ramp.near = NuRndrFogNear;
+        nw_lgt_ramp.far = NuRndrFogFar;
+        nw_lgt_ramp.zscale = zscale;
+        nw_lgt_ramp.zoffset = zoffset;
+        nw_lgt_ramp.clear = NuRndrFogClear != 0;
+        /* The level's fog clear: its marks are a quarter and three quarters of the way through the depth the fog
+           spans as the frame stores it. */
+        nw_lgt_ramp.floor_from = zscale / ((float)(int)((zf * 3.0f + zn) * 0.25f) - zoffset);
+        nw_lgt_ramp.cut_to = zscale / ((float)(int)((zf + zn * 3.0f) * 0.25f) - zoffset);
+    }
+    if (native) {
+        pcfog.zscale = zscale;
+        pcfog.zoffset = zoffset;
+        if (nw_lgt_ramp.clear && pcfog.model != NW_PCFOG_EXPONENTIAL && pcfog.near == NuRndrFogNear &&
+            pcfog.far == NuRndrFogFar) {
+            pcfog.clear = true; /* the game's ramp: its clear applies; a profile's own curve is as written */
+            pcfog.floor_from = nw_lgt_ramp.floor_from;
+            pcfog.cut_to = nw_lgt_ramp.cut_to;
+        }
+        pcfog.opacity *= (float)SDL_GetAtomicInt(&nw_lgt_fog_percent) / 100.0f;
+        pcfog.on = pcfog.on && pcfog.opacity > 0.0f;
+        pcfog.staged = nw_pcfog_layers();
+        if (pcfog.on && NuRndrBeginSceneEx(-1, -2, 0)) {
+            nw_lgt_pc_stream();
+            nw_rndr_pc_fog(&pcfog, rndrstream_3d);
+            rndrstream_free = vpDmaTag_Next(rndrstream_3d->ptr.u32, 0);
+            NuRndrEndSceneEx(0);
+        }
+    }
+    if (NuRndrFogFar <= NuRndrFogNear) {
+        return;
+    }
     txupload_on = 0;
     float far = NuRndrFogFar;
     float zfar = zscale / far + zoffset;
@@ -801,7 +968,7 @@ void NuLightFogDraw(int paused)
     if (NuRndrFogCol || NuRndrFogBlur) {
         const int percent = SDL_GetAtomicInt(&nw_lgt_fog_percent);
         const u32 fogalpha = (((u32)NuRndrFogCol & 0xFE000000u) >> 25) * (u32)percent / 100u;
-        if (percent > 0 && NuRndrBeginSceneEx(-1, -2, 0)) {
+        if (!native && percent > 0 && NuRndrBeginSceneEx(-1, -2, 0)) {
             NwVuSpriteVertex *v;
             nw_lgt_stream(NuLgtSurf[9]);
             const int cols = (PS2_REZ_W + 63) >> 6;
@@ -822,7 +989,23 @@ void NuLightFogDraw(int paused)
             NuRndrEndSceneEx(0);
         }
         /* The frame two pixels on, blended by Ad; one record, as each rect reads only pixels earlier rects left. */
-        if (NuRndrFogBlur && percent > 0 && SDL_GetAtomicInt(&nw_lgt_blur) && NuRndrBeginSceneEx(-1, -2, 0)) {
+        if (nw_lgt_pcfx) {
+            if (NuRndrFogBlur && percent > 0 && fogalpha && SDL_GetAtomicInt(&nw_lgt_blur) &&
+                NuRndrBeginSceneEx(-1, -2, 0)) {
+                NwPcBlur blur = { .on = true, .ramp = nw_lgt_ramp, .shift = 2.0f };
+                const u32 tint = (u32)NuRndrFogBlur + 0x808080u;
+                /* The game weighs it by the fog's byte times the fog's alpha, 128 for one: a fog of no opacity
+                   blurs nothing. */
+                blur.weight = (float)fogalpha * 255.0f / 16384.0f;
+                for (int k = 0; k < 3; k++) {
+                    blur.tint[k] = (float)(tint >> (8 * k) & 0xFF) / 128.0f;
+                }
+                nw_lgt_pc_stream();
+                nw_rndr_pc_blur(&blur, rndrstream_3d);
+                rndrstream_free = vpDmaTag_Next(rndrstream_3d->ptr.u32, 0);
+                NuRndrEndSceneEx(0);
+            }
+        } else if (NuRndrFogBlur && percent > 0 && SDL_GetAtomicInt(&nw_lgt_blur) && NuRndrBeginSceneEx(-1, -2, 0)) {
             NwVuSpriteVertex *v;
             nw_lgt_stream(NuLgtBackAlphaBuff);
             float v1 = (float)PS2_REZ_H / NuPower2(PS2_REZ_H);

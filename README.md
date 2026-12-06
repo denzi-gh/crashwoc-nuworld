@@ -15,6 +15,7 @@
   <a href="#movement-beta">Movement Beta</a> ·
   <a href="#contributing">Contributing</a> ·
   <a href="#building">Building</a> ·
+  <a href="#technical-documentation">Documentation</a> ·
   <a href="https://discord.gg/kmCPpW4KvJ">Discord</a> ·
   <a href="https://github.com/denzi-gh/crashwoc-decomp-ps2">Decompilation</a>
 </p>
@@ -132,12 +133,29 @@ cmake --preset release
 cmake --build --preset release
 ```
 
+## Technical documentation
+
+The [PC formats guide](docs/formats/README.md) describes the asset formats used by the port.
+Each specification is intended to be readable independently by tool authors and runtime maintainers.
+
+| Document | Scope |
+|---|---|
+| [GSP 1.0 scene format](docs/gsp-spec.md) | Complete binary layout, materials, water, global/local specular IBL, BC textures, animation, portals/PVS, authoring tools, validation and game/runtime integration |
+| [Lighting](docs/formats/lgt.md) | PC lighting profiles, shadows, irradiance, exposure and current rendering limits |
+| [Collision](docs/formats/ter.md) | Collision geometry, surface definitions and moving collision |
+| [Animations and cutscenes](docs/formats/README.md) | Entry point for the animation, cutscene and effect formats |
+
+For GSP work, start with the scene specification's reading guide. It distinguishes the file contract from
+renderer behaviour and includes the dependencies and checks required to integrate the system into another
+branch. GSP contains scene data; a playable level also needs its collision, lighting and gameplay assets.
+
 ## Credits
 
 - [Kenney](https://kenney.nl) Input Prompts (CC0)
 - Atkinson Hyperlegible (SIL OFL)
 - [SDL3](https://libsdl.org)
 - [Dear ImGui](https://github.com/ocornut/imgui)
+- [bcdec](https://github.com/iOrange/bcdec) for BC texture decoding (MIT)
 - SPU2 interpolation table and reverb filter from [PCSX2](https://pcsx2.net)
 
 ## License

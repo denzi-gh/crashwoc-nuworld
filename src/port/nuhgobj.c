@@ -6,10 +6,16 @@
 #include <SDL3/SDL.h>
 
 #include "gfx/packet.h"
+#include "gfx/rndr.h"
 #include "gfx/vif.h"
 #include "nw_convert.h"
+#include "platform/log.h"
 #include "port/heap.h"
+#include "port/hgobjpc_bridge.h"
 #include "port/nuhgobj.h"
+#include "port/nutexanm.h"
+#include "port/opening.h"
+#include "port/ukauka.h"
 #include "port/xfile.h"
 
 #define nuhgobj_srcfile "..\\nu2crash.ps2\\nu3d\\nuhgobj.c"
@@ -52,6 +58,7 @@ typedef struct NwGhgBlock {
 
 typedef struct NwGhg {
     struct NUHGOBJ_s *hobj;
+    NUHGOBJPC_s *pc; /* the PC model it was made of (NUWORLD_MODELPC on, port/hgobjpc_bridge.c): its names live there */
     NwGhgBlock *blocks;
     struct {
         void *obj;
@@ -343,6 +350,8 @@ static void nw_ghg_collide(NwGhgLoad *ld, const struct nughgheader_s *h)
     }
 }
 
+static char *nw_ghg_texanim_envs(NwGhgLoad *ld, char *ptr);
+
 /* As ReadTexAnimSet; ptr is the buffer's, returned past the envs carved after the object. */
 static char *nw_ghg_texanims(NwGhgLoad *ld, const struct nughgheader_s *h, char *ptr)
 {
@@ -371,6 +380,20 @@ static char *nw_ghg_texanims(NwGhgLoad *ld, const struct nughgheader_s *h, char 
         anim->mtl = hobj->mtls[mtl];
         anim->scriptname = nw_ghg_at(ld, NW_FILE_IX(anim->scriptname), 1);
         anim->ntaname = nw_ghg_at(ld, NW_FILE_IX(anim->ntaname), 1);
+    }
+    return nw_ghg_texanim_envs(ld, ptr);
+}
+
+/* The animations' running state, carved after the object as ReadTexAnimSet does, and their list given to the game:
+   for a .GHG's animations and a PC model's alike. */
+static char *nw_ghg_texanim_envs(NwGhgLoad *ld, char *ptr)
+{
+    struct NUHGOBJ_s *hobj = ld->hobj;
+    if (hobj->numtexanims == 0) {
+        return ptr;
+    }
+    for (int i = 0; i < hobj->numtexanims; i++) {
+        struct nutexanim_s *anim = &hobj->texanims[i];
         struct nutexanimprog_s *prog = NuTexAnimProgFind(anim->scriptname);
         union variptr_u buff;
         ptr = (char *)(((uintptr_t)ptr + 0xF) & ~(uintptr_t)0xF);
@@ -382,8 +405,39 @@ static char *nw_ghg_texanims(NwGhgLoad *ld, const struct nughgheader_s *h, char 
         hobj->texanims[j].succ = &hobj->texanims[j] + 1;
         hobj->texanims[j + 1].prev = &hobj->texanims[j];
     }
+    if (!nw_texanim_own_list(ld->side, &hobj->texanims))
+        NuErrorProlog(nuhgobj_srcfile, 0x622)("%s: %s", ld->file, nw_texanim_error()->message);
     NuTexAnimAddList(hobj->texanims);
     return ptr;
+}
+
+static void *nw_ghg_pc_bytes(void *user, size_t size, size_t align)
+{
+    return nw_ghg_new(user, size, align);
+}
+
+static void nw_ghg_pc_gpu(void *user, void *obj, NwGpuOp upload, NwGpuOp free)
+{
+    nw_ghg_gpu(user, obj, true, upload, free);
+}
+
+/* The buffer past the object, its memory owned, the model listed. */
+static struct NUHGOBJ_s *nw_ghg_finish(union variptr_u *buffer, NwGhgLoad *ld, char *ptr)
+{
+    buffer->charptr = (char *)(((uintptr_t)ptr + 0xF) & ~(uintptr_t)0xF);
+    nw_heap_side_own(ld->side, ld->base, buffer->charptr);
+    if (nw_nghgs == nw_ghgcap) {
+        uint32_t n = nw_ghgcap ? nw_ghgcap * 2 : 64;
+        void *grown = SDL_realloc(nw_ghgs, n * sizeof(*nw_ghgs));
+        if (!grown) {
+            NuErrorProlog(nuhgobj_srcfile, 0x622)("out of memory for \"%s\"", ld->file);
+        }
+        nw_ghgs = grown;
+        nw_ghgcap = n;
+    }
+    nw_ghgs[nw_nghgs++] = ld->g;
+    nw_ukauka_model(ld->hobj, ld->file); /* his halo, from a .GHG's pieces or a PC model's alike */
+    return ld->hobj;
 }
 
 static struct NUHGOBJ_s *nw_ghg_parse(union variptr_u *buffer, char *base, int size, const char *file)
@@ -410,40 +464,83 @@ static struct NUHGOBJ_s *nw_ghg_parse(union variptr_u *buffer, char *base, int s
         NuErrorProlog(nuhgobj_srcfile, 0x622)("out of memory for \"%s\"", file);
     }
     ld.g->hobj = hobj;
-    nw_ghg_materials(&ld, &h);
-    nw_ghg_joints(&ld, &h);
-    nw_ghg_layers(&ld, &h);
-    hobj->sphere_radius = h.sphere_radius;
-    hobj->sphere_y = h.sphere_y;
-    hobj->bbox_min = h.bbox_min;
-    hobj->bbox_max = h.bbox_max;
-    hobj->cyl_y = h.cyl_y;
-    hobj->cyl_height = h.cyl_height;
-    hobj->cyl_radius = h.cyl_radius;
-    nw_ghg_collide(&ld, &h);
+    /* The PC model made of these bytes, when there is one (NUWORLD_MODELPC): the game's records are made of it,
+       and the image only keeps its place in the game's memory. */
+    NwHgpMode mode = nw_hgp_mode();
+    NUHGOBJPC_s *pc = mode == NW_HGP_OFF ? NULL : nw_hgp_read(file, base, (size_t)h.size);
     char *ptr = at + sizeof(nw_ps2_NUHGOBJ_s);
-    ptr = nw_ghg_texanims(&ld, &h, ptr);
-    buffer->charptr = (char *)(((uintptr_t)ptr + 0xF) & ~(uintptr_t)0xF);
-    nw_heap_side_own(ld.side, base, buffer->charptr);
-    if (nw_nghgs == nw_ghgcap) {
-        uint32_t n = nw_ghgcap ? nw_ghgcap * 2 : 64;
-        void *grown = SDL_realloc(nw_ghgs, n * sizeof(*nw_ghgs));
-        if (!grown) {
-            NuErrorProlog(nuhgobj_srcfile, 0x622)("out of memory for \"%s\"", file);
+    if (pc && mode != NW_HGP_CHECK && nw_hgp_fits(pc, file)) {
+        NwHgpAlloc alloc = { nw_ghg_pc_bytes, nw_ghg_pc_gpu, &ld };
+        ld.g->pc = pc;
+        nw_hgp_build(hobj, pc, &alloc);
+        ptr = nw_ghg_texanim_envs(&ld, ptr);
+    } else {
+        nw_ghg_materials(&ld, &h);
+        nw_ghg_joints(&ld, &h);
+        nw_ghg_layers(&ld, &h);
+        hobj->sphere_radius = h.sphere_radius;
+        hobj->sphere_y = h.sphere_y;
+        hobj->bbox_min = h.bbox_min;
+        hobj->bbox_max = h.bbox_max;
+        hobj->cyl_y = h.cyl_y;
+        hobj->cyl_height = h.cyl_height;
+        hobj->cyl_radius = h.cyl_radius;
+        nw_ghg_collide(&ld, &h);
+        ptr = nw_ghg_texanims(&ld, &h, ptr);
+        if (pc && mode == NW_HGP_CHECK) {
+            nw_hgp_check(hobj, pc, file);
         }
-        nw_ghgs = grown;
-        nw_ghgcap = n;
+        NuHGobjPCFree(pc);
     }
-    nw_ghgs[nw_nghgs++] = ld.g;
-    return hobj;
+    return nw_ghg_finish(buffer, &ld, ptr);
+}
+
+/* A model read from its .HGP alone, with no .GHG image in the buffer: NUWORLD_MODELPC=alone, or a model the disc
+   does not have (made in a 3D program). The object starts where the image would have; NULL when there is no .HGP
+   or the game's records cannot hold it (logged). */
+static struct NUHGOBJ_s *nw_hgp_parse_alone(union variptr_u *buffer, char *base, const char *file)
+{
+    NUHGOBJPC_s *pc = nw_hgp_read(file, NULL, 0);
+    if (!pc) {
+        return NULL;
+    }
+    if (!nw_hgp_fits(pc, file)) {
+        NuHGobjPCFree(pc);
+        return NULL;
+    }
+    NwGhgLoad ld = { .base = base, .size = 0, .file = file };
+    ld.side = nw_heap_side();
+    struct NUHGOBJ_s *hobj = nw_heap_side_at(ld.side, sizeof(*hobj), _Alignof(struct NUHGOBJ_s), base);
+    hobj->type = 1;
+    ld.hobj = hobj;
+    ld.g = SDL_calloc(1, sizeof(NwGhg));
+    if (!ld.g) {
+        NuErrorProlog(nuhgobj_srcfile, 0x622)("out of memory for \"%s\"", file);
+    }
+    ld.g->hobj = hobj;
+    ld.g->pc = pc;
+    NwHgpAlloc alloc = { nw_ghg_pc_bytes, nw_ghg_pc_gpu, &ld };
+    nw_hgp_build(hobj, pc, &alloc);
+    char *ptr = nw_ghg_texanim_envs(&ld, base + sizeof(nw_ps2_NUHGOBJ_s));
+    nw_log_info(NW_LOG_LOAD, "hgp: %s read without a .GHG", file);
+    return nw_ghg_finish(buffer, &ld, ptr);
 }
 
 struct NUHGOBJ_s *NuGHGRead(union variptr_u *buffer, char *file)
 {
+    file = nw_opening_data(file);
     char *base = (char *)(((uintptr_t)buffer->voidptr + 0xF) & ~(uintptr_t)0xF);
+    NwHgpMode mode = nw_hgp_mode();
+    if (mode != NW_HGP_OFF && mode != NW_HGP_CHECK && nw_hgp_alone()) {
+        struct NUHGOBJ_s *hobj = nw_hgp_parse_alone(buffer, base, file);
+        if (hobj) {
+            return hobj;
+        }
+    }
     int size = NuFileLoadBuffer(file, base, 0x7FFFFFFF);
     if (size <= 0) {
-        return 0;
+        /* No .GHG: a model only the PC has. */
+        return mode == NW_HGP_OFF || mode == NW_HGP_CHECK ? 0 : nw_hgp_parse_alone(buffer, base, file);
     }
     return nw_ghg_parse(buffer, base, size, file);
 }
@@ -470,10 +567,9 @@ void NuHGobjDestroy(struct NUHGOBJ_s *hobj)
         NuHGobjDestroyDynamic(hobj);
         return;
     case 1:
-        if (hobj->texanims) {
-            NuTexAnimRemoveList(hobj->texanims);
-        }
+        nw_texanim_release_list(&hobj->texanims);
         for (int i = 0; i < hobj->nummtl; i++) {
+            nw_rndr_mtl_pc(hobj->mtls[i], NULL); /* a PC model's: its file's fields go with it */
             NuMtlDestroy(hobj->mtls[i]);
         }
         for (int i = 0; i < hobj->numtid; i++) {
@@ -493,6 +589,7 @@ void NuHGobjDestroy(struct NUHGOBJ_s *hobj)
             next = b->next;
             nw_gpu_queue(NW_GPU_FREE_HOST, b);
         }
+        NuHGobjPCFree(g->pc);
         SDL_free(g->gpu);
         SDL_free(g);
         nw_ghgs[i] = nw_ghgs[--nw_nghgs];
@@ -501,4 +598,67 @@ void NuHGobjDestroy(struct NUHGOBJ_s *hobj)
         hobj->num_layers = 0;
         break;
     }
+}
+
+/* The joint's number when its name is PREFIX followed by a number in first..last, else -1. */
+static int nw_joint_number(const char *name, const char *prefix, int first, int last)
+{
+    size_t n = SDL_strlen(prefix);
+    if (!name || SDL_strncmp(name, prefix, n)) {
+        return -1;
+    }
+    char *end;
+    long k = SDL_strtol(name + n, &end, 10);
+    return end != name + n && k >= first && k <= last ? (int)k : -1;
+}
+
+/* A copy of src registered with the material system: everything but its list links and render-state owner. */
+static struct numtl_s *nw_material_copy(const struct numtl_s *src)
+{
+    struct numtl_s *c = NuMtlCreate(1);
+    if (!c) {
+        return NULL;
+    }
+    struct numtl_s keep = *c;
+    *c = *src;
+    c->snext = keep.snext;
+    c->slast = keep.slast;
+    c->rs = keep.rs;
+    c->rs.mtl = c;
+    c->used = keep.used;
+    c->fromblock = keep.fromblock;
+    c->intalloc = keep.intalloc;
+    c->next = NULL;
+    return c;
+}
+
+int nw_hgobj_own_material(struct NUHGOBJ_s *h, int slot, const char *prefix, int first, int last,
+                          struct numtl_s **copies)
+{
+    struct numtl_s *src = slot >= 0 && slot < h->nummtl ? h->mtls[slot] : NULL;
+    SDL_memset(copies, 0, (size_t)(last - first + 1) * sizeof(*copies));
+    if (!src || !h->joints || !h->layers || h->num_layers < 1 || !h->layers[0].gobjs) {
+        return -1;
+    }
+    int made = 0;
+    for (int j = 0; j < h->num_joints; j++) {
+        int k = nw_joint_number(h->joints[j].name, prefix, first, last);
+        if (k < 0) {
+            continue;
+        }
+        struct numtl_s *c = nw_material_copy(src);
+        if (!c) {
+            return -1;
+        }
+        for (struct nugobj_s *g = h->layers[0].gobjs[j]; g; g = g->next_gobj) {
+            for (struct nugeom_s *geom = g->geom; geom; geom = geom->next) {
+                if (geom->mtl == src) {
+                    geom->mtl = c;
+                }
+            }
+        }
+        copies[k - first] = c;
+        made++;
+    }
+    return made;
 }

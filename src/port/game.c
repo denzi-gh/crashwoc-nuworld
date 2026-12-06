@@ -7,6 +7,7 @@
 #endif
 
 #include "app.h"
+#include "gfx/packet.h"
 #include "platform/log.h"
 #include "port/fptrap.h"
 #include "port/ps2video.h"
@@ -123,6 +124,22 @@ NwGameState nw_game_state(void)
 uint64_t nw_game_edges(void)
 {
     return nw_clock_edges(&nw_game.clock);
+}
+
+uint64_t nw_game_step_edges(void)
+{
+    static uint64_t step = UINT64_MAX, edges;
+    const uint64_t now = nw_packet_published();
+    if (now != step) {
+        step = now;
+        edges = nw_game_edges();
+    }
+    return edges;
+}
+
+double nw_game_tick_seconds(void)
+{
+    return (double)(uint32_t)nw_game.clock.timing.period / 1000000000.0;
 }
 
 double nw_game_edge_time(void)

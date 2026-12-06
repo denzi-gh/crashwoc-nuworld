@@ -1,0 +1,20 @@
+--- a/include/gamelib/terrain.h
++++ b/include/gamelib/terrain.h
+@@ -52,7 +52,7 @@
+     s16 instance;             /* 0x46 */
+     PlatStatusType status;    /* 0x48 */
+     s16 hitcnt;               /* 0x4C */
+-    s16 pad;                  /* 0x4E */
++    s16 is_clone;             /* 0x4E, generation is in the clone situation's flags */
+     f32 plrgrav;              /* 0x50 */
+     f32 ypos;                 /* 0x54 */
+     f32 yvel;                 /* 0x58 */
+@@ -235,6 +235,8 @@
+ s32 PlatformChecks(s32 itterationcnt, struct nuvec_s *vvel);
+ s32 NewPlatInst(struct numtx_s *mtx, s32 instance);
+ s32 DeletePlatinst(s32 id);
++u32 TerrainPlatGeneration(s32 id);
++int nw_terpc_clone_reserve(TerrainSetType *terrain, int pieces, int platforms);
+ void TerrShowCamTerr(void);
+ void TerrainSetCur(void *curterr);
+ f32 NewShadow(struct nuvec_s *ppos, f32 size);

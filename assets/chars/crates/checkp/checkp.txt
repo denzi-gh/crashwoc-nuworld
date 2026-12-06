@@ -1,0 +1,5 @@
+anim {
+	file open
+	action 52
+	except_levels space
+}

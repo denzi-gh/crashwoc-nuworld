@@ -1,0 +1,20 @@
+--- a/include/gamelib/terrain.h
++++ b/include/gamelib/terrain.h
+@@ -97,2 +97,17 @@
+ int nw_terpc_has_edges(const TerrainSetType *terrain);
++
++enum {
++    NW_TERPC_MAT_CONVEYOR = 0x80,
++    NW_TERPC_MAT_ICE = 0x100,
++    NW_TERPC_MAT_BOOST = 0x200,
++    NW_TERPC_MAT_SPECIAL_DEATH = 0x400,
++    NW_TERPC_MAT_RIPPLE = 0x800,
++};
++
++enum { NW_TERPC_SOUND_ENTER, NW_TERPC_SOUND_EXIT, NW_TERPC_SOUND_BOUNCE };
++
++int nw_terpc_material_flags(int layer, int index);
++int nw_terpc_footstep(int surface, int layer, int right);
++int nw_terpc_material_sound(int layer, int index, int event);
++int nw_terpc_material_dust(int layer, int index, int idle, int level, int *period, float *height);
+ 

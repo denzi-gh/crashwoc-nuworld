@@ -73,17 +73,48 @@ bool nw_mtl_blend(uint8_t alpha, NwMtlBlend *b)
     return true;
 }
 
+int nw_mtl_fog_kind(bool abe, const NwMtlBlend *b)
+{
+    if (!abe) {
+        return 1;
+    }
+    if (b->src == NW_BLEND_ZERO) {
+        /* No colour of its own: what is behind, less of it by its alpha, and the fog's share of that given back; any
+           other use of what is behind is left alone. */
+        return b->dst == NW_BLEND_ONE_MINUS_SRC_ALPHA ? 3 : b->dst == NW_BLEND_SRC_ALPHA ? 5 : 0;
+    }
+    /* What is behind kept whole under it: light added or taken. Else the two are weighed against each other. */
+    return b->dst == NW_BLEND_ONE ? 2 : 1;
+}
+
 uint32_t nw_mtl_passes(const NwMtlState *s, NwMtlPass pass[2])
 {
-    pass[0] = (NwMtlPass){ false, true, true, !s->zmsk };
+    pass[0] = (NwMtlPass){ false, true, true, !s->zmsk, false };
     if (!s->ate || s->atst == 1 || s->afail == 0) {
         return 1;
     }
     static const NwMtlPass afail[4] = {
-        { true, false, false, false }, { true, true, true, false }, { true, false, false, true },
-        { true, true, false, false },
+        { true, false, false, false, false }, { true, true, true, false, false },
+        { true, false, false, true, false },
+        { true, true, false, false, false },
     };
     pass[1] = afail[s->afail];
     pass[1].z = pass[1].z && !s->zmsk;
     return 2;
+}
+
+uint32_t nw_mtl_floor_passes(NwMtlPass pass[NW_MTL_PASSES], uint32_t n)
+{
+    NwMtlPass in[2];
+    uint32_t out = 0;
+    for (uint32_t k = 0; k < n && k < 2; k++) {
+        in[k] = pass[k];
+    }
+    for (uint32_t k = 0; k < n && k < 2; k++) {
+        pass[out++] = in[k];
+        if (in[k].rgb) {
+            pass[out++] = (NwMtlPass){ in[k].failed, true, false, false, true };
+        }
+    }
+    return out;
 }

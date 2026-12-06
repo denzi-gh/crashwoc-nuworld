@@ -1,0 +1,17 @@
+;;
+;; Script ATS V2
+;; A droid's light
+;; On and off, each for a while that changes.
+;; In place of the original script Blink2 (ats\droid\blink2.ats).
+;;
+
+ats 2 Blink2
+
+time        frames 60
+
+sequence blink {
+	image       1 9 to 68
+	rest        0
+	period      78
+	jitter      1/8 32
+}

@@ -1,5 +1,12 @@
-/* Retail's waves from the same NuRandSeed(0x11) draws, as WAVES records where retail unpacks them to VU 0x1B2. */
+/* Retail's waves from the same NuRandSeed(0x11) draws, as WAVES records where retail unpacks them to VU 0x1B2; the
+   water instances of a scene, its PC scene's too (initWater). */
+#include <stdbool.h>
 #include <stdint.h>
+
+#include "nu3d/nugobj.h"
+#include "nu3d/nugscn.h"
+#include "nucore/nuerror.h"
+#include "port/gscnpc_bridge.h"
 
 #include "gfx/rndr.h"
 #include "nu3d/nucamera.h"
@@ -24,7 +31,58 @@ extern struct waterTableEntry_s water_table[8];
 extern struct nucamera_s global_camera;
 extern float NuTrigTable[];
 
+extern int skip_grab;
+extern int nwinst;
+extern struct nuinstance_s *winst[256];
+
 void NuRndrStreamLink(struct rndrstream_s *stream);
+
+static bool nw_water_mtl(const struct numtl_s *mtl)
+{
+    switch (mtl->fxid) {
+    case 4:
+    case 0x84:
+    case 0x85:
+    case 0x86:
+        return true;
+    }
+    return false;
+}
+
+/* isWaterGobj: a geom with a water material; an object of a PC scene has no geoms, its meshes have materials. */
+static bool nw_water_gobj(struct nugobj_s *gobj)
+{
+    for (struct nugeom_s *geom = gobj->geom; geom; geom = geom->next) {
+        if (nw_water_mtl(geom->mtl)) {
+            return true;
+        }
+    }
+    return nw_gsp_object_has_mtl(gobj, nw_water_mtl);
+}
+
+/* Retail's: the water instances out of the scene's own drawing, NuWaterRender draws them after its grab. A PC
+   scene's water reads the renderer's own copy of the frame (gfx/scenepc.c): the game's grab into water_rt, which
+   nothing then reads, is skipped. */
+void initWater(struct nugscn_s *scene)
+{
+    int count = 0;
+    nwinst = 0;
+    skip_grab = nw_gsp_of(scene) != NULL;
+    for (int i = 0; i < scene->numinstance; i++) {
+        if (nw_water_gobj(scene->gobjs[scene->instances[i].objid])) {
+            nwinst++;
+        }
+    }
+    if (nwinst >= 256) {
+        NuErrorProlog("..\\nu2crash.ps2\\nu3d\\nuwater.c", 0x98)("assert");
+    }
+    for (int i = 0; i < scene->numinstance; i++) {
+        if (nw_water_gobj(scene->gobjs[scene->instances[i].objid])) {
+            winst[count++] = &scene->instances[i];
+            scene->instances[i].flagword &= ~1;
+        }
+    }
+}
 
 /* Camera axes at half scale: texcoord offset x, y, then 1 and the local y lift; each axis draws speed, then phase. */
 static void nw_water_table(float table[32][4], float freq, float amp, struct numtx_s *mtx)

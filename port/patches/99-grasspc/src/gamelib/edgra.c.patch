@@ -1,0 +1,81 @@
+--- a/src/gamelib/edgra.c
++++ b/src/gamelib/edgra.c
+@@ -42,6 +42,7 @@
+ #include "nups2/ps2ctl.h"
+ #include "edtools/edui.h"
+ #include "edtools/edmain.h"
++extern _Bool nw_grass_rebuild(void);
+ 
+ struct grassclump_s {
+     int type;
+@@ -135,39 +136,47 @@
+ int edgraProc(struct nupad_s *pad);
+ void edgraRender(void);
+ 
++void nw_grass_retail_points(struct nuvec4_s *points, int count, const struct nuvec_s *centre, float radius)
++{
++    for (int j = 0; j < count; j++) {
++        float sway, r;
++        int angle;
++        angle = edqrand();
++        r = edqrand() * (radius * (1.0f / 65536.0f));
++        points[j].x = NuTrigTable[angle & 0xFFFF] * r;
++        points[j].y = 0.0f;
++        points[j].z = NuTrigTable[(angle + 0x4000) & 0xFFFF] * r;
++        r = NuFsqrt(points[j].x * points[j].x + points[j].z * points[j].z);
++        points[j].x *= r + 1.5f;
++        points[j].z *= r + 1.5f;
++        r *= 1.25f;
++        sway = (edqrand() - 0x4000) * (1.0f / 65536.0f);
++        points[j].w = 1.2f - r + sway * sway;
++        if (points[j].w < 0.2f) {
++            points[j].w = 0.2f;
++        }
++        points[j].x += centre->x;
++        points[j].y += centre->y;
++        points[j].z += centre->z;
++    }
++}
++
++
+ void edgraInitAllClumps(void)
+ {
+     struct nuvec4_s points[256];
+-    float sway;
+-    float r;
+-    int angle;
+     int i;
+-    int j;
++
++    if (nw_grass_rebuild()) {
++        return;
++    }
+ 
+     NuWindInit();
+     edgra_units_used = 0;
+     edgra_clumps_used = 0;
+     for (i = 0; i < 64; i++) {
+         if (GrassClumps[i].size != 0) {
+-            for (j = 0; j < GrassClumps[i].size; j++) {
+-                angle = edqrand();
+-                r = edqrand() * (GrassClumps[i].radius * (1.0f / 65536.0f));
+-                points[j].x = NuTrigTable[angle & 0xFFFF] * r;
+-                points[j].y = 0.0f;
+-                points[j].z = NuTrigTable[(angle + 0x4000) & 0xFFFF] * r;
+-                r = NuFsqrt(points[j].x * points[j].x + points[j].z * points[j].z);
+-                points[j].x *= r + 1.5f;
+-                points[j].z *= r + 1.5f;
+-                r *= 1.25f;
+-                sway = (edqrand() - 0x4000) * (1.0f / 65536.0f);
+-                points[j].w = 1.2f - r + sway * sway;
+-                if (points[j].w < 0.2f) {
+-                    points[j].w = 0.2f;
+-                }
+-                points[j].x += GrassClumps[i].pos.x;
+-                points[j].y += GrassClumps[i].pos.y;
+-                points[j].z += GrassClumps[i].pos.z;
+-            }
++            nw_grass_retail_points(points, GrassClumps[i].size, &GrassClumps[i].pos, GrassClumps[i].radius);
+             NuWindCreate(edbits_base_scene->specials[GrassClumps[i].type].instance, points,
+                          GrassClumps[i].size, GrassClumps[i].wind, GrassClumps[i].height,
+                          GrassClumps[i].reactive);

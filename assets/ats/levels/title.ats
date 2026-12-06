@@ -1,0 +1,31 @@
+;;
+;; Script ATS V2
+;; The title's vortex
+;; It fills once, thirteen images two frames each, and stays full. When the logos start from
+;; their beginning, or are resumed at the title, it is empty (its first image) until it fills
+;; some time later, an image a frame: the original's On handler runs before its Rate does.
+;; In place of the original script title (ats\levels\title.ats).
+;;
+
+ats 2 title
+
+time        frames 60
+
+sequence fill {
+	frames      0..12
+	step        2
+}
+
+sequence again {
+	frames      0..12
+	step        1
+	start       1746
+	while       game.signal.1
+}
+
+sequence resumed {
+	frames      0..12
+	step        1
+	start       181
+	while       game.signal.2
+}

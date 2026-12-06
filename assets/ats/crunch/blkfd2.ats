@@ -1,0 +1,18 @@
+;;
+;; Script ATS V2
+;; A light of Crunch's
+;; It flickers through two images now and then.
+;; In place of the original script blkfd2 (ats\crunch\blkfd2.ats).
+;;
+
+ats 2 blkfd2
+
+time        frames 60
+
+sequence flicker {
+	image       1 3 to 12
+	image       2 2
+	rest        0
+	period      42
+	jitter      2/3 22
+}

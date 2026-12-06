@@ -489,6 +489,55 @@ static void nw_crash_here(void)
 }
 #endif
 
+/* Where another thread is, when it has kept somebody waiting: its stack in the log, and it goes on. The stack is
+   read while the thread is held and written once it runs again, as it may hold what writing needs. */
+void nw_crash_stuck(uint64_t thread, const char *what)
+{
+#if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
+    HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, (DWORD)thread);
+    if (!h || thread == SDL_GetCurrentThreadID()) {
+        return;
+    }
+    DWORD64 at[NW_CRASH_FRAMES];
+    int n = 0;
+    CONTEXT c;
+    c.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+    if (SuspendThread(h) != (DWORD)-1) {
+        if (GetThreadContext(h, &c)) {
+            while (n < NW_CRASH_FRAMES && c.Rip) {
+                at[n++] = c.Rip;
+                DWORD64 image;
+                PRUNTIME_FUNCTION fn = RtlLookupFunctionEntry(c.Rip, &image, NULL);
+                if (fn) {
+                    PVOID data;
+                    DWORD64 frame;
+                    RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, c.Rip, fn, &c, &data, &frame, NULL);
+                } else {
+                    c.Rip = *(DWORD64 *)c.Rsp;
+                    c.Rsp += 8;
+                }
+            }
+        }
+        ResumeThread(h);
+    }
+    CloseHandle(h);
+    if (n && nw_crash_enter()) {
+        nw_crash_line("STUCK: %s; its stack:", what);
+        for (int i = 0; i < n; i++) {
+            nw_crash_line("  %s", nw_crash_where((const void *)at[i], i > 0));
+        }
+        const char *phase = nw_crash.phase;
+        if (phase) {
+            nw_crash_line("gpu: %s", phase);
+        }
+        nw_crash_leave();
+    }
+#else
+    (void)thread;
+    (void)what;
+#endif
+}
+
 #ifdef _WIN32
 static LONG WINAPI nw_crash_exception(EXCEPTION_POINTERS *e)
 {

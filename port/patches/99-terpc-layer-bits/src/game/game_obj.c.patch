@@ -1,0 +1,15 @@
+--- a/src/game/game_obj.c
++++ b/src/game/game_obj.c
+@@ -1665,6 +1665,9 @@
+         obj->layer_type = EShadowInfo();
+-        if ((u8)obj->layer_type >= 11) {
++        unsigned layer = (u8)obj->layer_type;
++        if (layer >= 11 && (layer < NW_TERPC_LAYER_BIT_BASE || layer >= NW_TERPC_LAYER_BIT_END)) {
+             obj->layer_type = 0;
+-        }
+-        if (!(TerLayer[obj->layer_type].flags & 0x40)) {
++            layer = 0;
++        }
++        unsigned flags = layer < 11 ? TerLayer[layer].flags : nw_terpc_material_flags(1, layer);
++        if (!(flags & 0x40)) {
+             obj->vLN = EShadNorm;

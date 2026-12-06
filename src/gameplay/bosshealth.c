@@ -275,7 +275,9 @@ static bool nw_boss_health_ears(const struct NUHGOBJ_s *o, const struct numtx_s 
 
 static bool nw_boss_health_under(const struct NUHGOBJ_s *o, int j, int head)
 {
-    for (; j >= 0; j = o->joints[j].parent_ix) {
+    /* the game's parent byte: 0xFF none (a model may have up to 255 joints) */
+    for (int n = 0; j >= 0 && j < o->num_joints && n <= o->num_joints;
+         j = (u8)o->joints[j].parent_ix == 0xFF ? -1 : (u8)o->joints[j].parent_ix, n++) {
         if (j == head) {
             return true;
         }

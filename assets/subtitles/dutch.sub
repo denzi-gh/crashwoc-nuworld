@@ -1,0 +1,323 @@
+;; The Dutch subtitles (docs/sub-format.md). The game shows a line while its voice plays.
+;;
+;;   voice NAME.VAG [length]     the voice file the lines below belong to; length in milliseconds
+;;   start end "text"            one line, from start to end milliseconds into that voice
+;;   text ID "text"              a line a cutscene's TXT shows by number (subtitle { text_id ID })
+;;
+;; "Speaker: words" draws the speaker's name in its own colour. A line starting with ; is a comment.
+
+voice NLAIR01.VAG 11569
+      0    3640  "Lo-Lo: Zo, dus dit is de Crash Bandicoot."
+   3640    6480  "Lo-Lo: Ik heb zo veel over je gehoord."
+   6480    9720  "Lo-Lo: Is dit nu de held die ik van zijn sokken moet blazen?"
+   9720   11220  "Lo-Lo: Ha! Makkie!"
+
+voice NLAIR02.VAG 2201
+      0    2000  "Lo-Lo: Tocht het hier?"
+
+voice NLAIR04.VAG 2987
+      0    2960  "Lo-Lo: Ben je niet aan zulk weer gewend, zielenpiet?"
+
+voice NLAIR06.VAG 3570
+      0    3460  "Lo-Lo: Kijk eens, het oranje kereltje vindt het leuk om te vliegen!"
+
+voice NLAKU24.VAG 16298
+      0    2360  "Aku Aku: Goed zo, Crash en Coco!"
+   2360    8360  "Aku Aku: Jullie hebben het volgende portalgebied beschikbaar gesteld door Rok-Ko en Crunch te verslaan."
+   8360   11880  "Aku Aku: Ga terug naar de middelste hub en sla je vooruitgang op."
+  11880   16280  "Aku Aku: Vandaar zie je dat het pad naar de volgende portalen nu geopend is."
+
+voice NLAKUINT.VAG 8490
+      0    5220  "Aku Aku: Coco, Cortex heeft een leger ruimtestations paraat waarmee hij de planeet wil aanvallen."
+   5220    8440  "Aku Aku: Gebruik de laserwapens op je schip om ze te vernietigen."
+
+voice NLCOC25.VAG 5528
+      0    5340  "Coco: Crash! De generatoren, schiet ze neer! Het lijkt wel of Neo ze gebruikt om de tornado's te maken."
+
+voice NLCOR13.VAG 1123
+      0    1120  "Cortex: Geef je het op?"
+
+voice NLCOR14.VAG 1582
+      0    1460  "Cortex: Ik vervloek je, bandicoot!"
+
+voice NLCOR15.VAG 2826
+      0    2560  "Cortex: Ha, ha! Eindelijk ligt de wereld aan onze voeten!"
+
+voice NLCOR16.VAG 7291
+      0    4960  "Cortex: Geef je het nu al op? En op zo'n gemakkelijk level."
+   4960    7160  "Cortex: Nou ja, dag!"
+
+voice NLCOR17.VAG 2713
+      0    2000  "Cortex: Dan is het spel nu afgelopen."
+
+voice NLCOR18.VAG 6025
+      0    2380  "Cortex: De wereld ligt eindelijk aan onze voeten!"
+   2920    5830  "Cortex: HA, HA, HA!"
+
+voice NLCOR19.VAG 7316
+      0    4980  "Cortex: Ach, gut. De luie pantoffelheld geeft het op."
+   4980    6980  "Cortex: Niet te geloven."
+
+voice NLCOR44.VAG 3210
+      0    3080  "Cortex: Geef hier, ellendige bandicoot!"
+
+voice NLCOR45.VAG 17090
+      0    3580  "Cortex: Crash Bandicoot, mijn oude wraakengel!"
+   3580    5000  "Cortex: Hoe gaat het met je?"
+   5000   10160  "Cortex: Nog steeds druk bezig kristallen te verzamelen? Doe je wel eens wat anders?"
+  10160   13340  "Cortex: Ik ben met iets veel interessanters bezig."
+  13340   16440  "Cortex: Dit is Crunch, mijn nieuwste creatie!"
+
+voice NLCOR46.VAG 15622
+      0    4120  "Cortex: Nou, Crunch, je mag het binnenkort tegen Crash opnemen..."
+   4120    5560  "Cortex: Is ie niet geweldig?"
+   5580    8720  "Cortex: Het definitieve bewijs dat ik een wetenschappelijk genie ben."
+   8720   11960  "Cortex: Een echte krijger, in tegenstelling tot jou, Crash."
+  11960   14000  "Cortex: Nou ja, iedereen maakt wel eens een vergissing."
+  14000   15320  "Cortex: Tot gauw."
+
+voice NLCOR47.VAG 20482
+      0    7670  "Cortex: Ik ben ermee bezig, Uka Uka! Luister, Crash. Je hebt Rok-Ko dan wel"
+   7670   14720  "Cortex: overmeesterd, maar er zijn nog drie Elementenmaskers en die zijn allemaal een stuk sterker. Ha!"
+  14720   20220  "Cortex: Je maakt absoluut geen schijn van kans tegen het Element Water, Wa-Wa!"
+
+voice NLCOR49.VAG 7629
+      0    2380  "Cortex: Ach, Crunch, doe niet zo dom."
+   3040    5790  "Cortex: Hij gaat de Elementenmaskers gebruiken, Uka."
+   6240    7629  "Cortex: Maak je maar geen zorgen."
+
+voice NLCOR50.VAG 17763
+      0    3360  "Cortex: Je hebt me tegenover al mijn helpers voor schut gezet!"
+   3360   10840  "Cortex: Je hebt niet alleen de Elementenmaskers verslagen, je bent nog steeds bezig die waardeloze kristallen te verzamelen!"
+  10840   14240  "Cortex: Je bent dan wel ver gekomen, maar verder kom je niet!"
+  14240   17760  "Cortex: Daar zorgt Py-Ro, het Element Vuur, wel voor."
+
+voice NLCOR51.VAG 8333
+      0    8000  "Cortex: Crunch, je doet wat ik zeg! Jij en Py-Ro moeten Crash en zijn vervelende vrienden met de grond gelijkmaken!"
+
+voice NLCOR52.VAG 14952
+      0    4200  "Cortex: Goed zo, Crash! Dat heb je goed gedaan."
+   4200   10640  "Cortex: Je hebt niet alleen alle kristallen binnen een recordtijd gevonden, je hebt de Elementen ook verslagen."
+  10640   14880  "Cortex: Crunch en ik willen je graag als eerste feliciteren..."
+
+voice NLCOR54.VAG 4349
+      0    4280  "Cortex: Crash, je hebt de regels overtreden, maar daar ga ik nu een eind aan maken."
+
+voice NLCOR56.VAG 14824
+      0    2360  "Cortex: En daar zijn we weer."
+   2360    8640  "Cortex: Vind je het niet vreemd dat we elkaar steeds tegenkomen als het om de wereldheerschappij gaat?"
+   8640   11480  "Cortex: Waarom geef je het niet gewoon op?"
+  11480   14440  "Cortex: EN LAAT JE MIJ EENS ÉÉN KEER WINNEN?!"
+
+voice NLCOR09.VAG 8560
+      0    4240  "Cortex: Zet je maar schrap, Crash Bandicoot!"
+   5300    7890  "Cortex: MUAHAHAHAHA!"
+
+voice NLCRN01.VAG 8586
+      0    3520  "Crunch: Dus dit wezentje saboteert je snode plannen steeds?"
+   3520    5400  "Crunch: HA! Dat meen je niet!"
+   5400    8080  "Crunch: Dat doetje schakel ik binnen de kortste keren uit!"
+
+voice NLCRN02.VAG 6530
+      0    6240  "Crunch: Eindelijk mag ik dan dat miezerige oranje nekje wurgen."
+
+voice NLCRN06.VAG 10351
+      0    5420  "Crunch: Ja, die waterfiguur en ik gaan je een kopje kleiner maken!"
+   5420   10100  "Crunch: Oh, ik ga je helemaal vierendelen!"
+
+voice NLCRN07.VAG 2370
+      0    2360  "Crunch: Omdat wij je helemaal gaan verpletteren!"
+
+voice NLCRN08.VAG 7412
+      0    2560  "Crunch: Andere maskers hoeven me niet te helpen!"
+   2560    6760  "Crunch: Ik kan die Crash nog wel uitschakelen met mijn metalen arm achter mijn...!"
+
+voice NLCRN09.VAG 6059
+      0    3700  "Crunch: Ach, Cortex, man, ik heb echt geen masker nodig!"
+   3700    5700  "Crunch: Ik kan zelf wel met Crash afrekenen!"
+
+voice NLCRN10.VAG 2008
+      0    2000  "Crunch: Laten we dat nu maar eens afmaken!"
+
+voice NLCRN12.VAG 6146
+      0    4800  "Crunch: En je ellendige bandicoot-lichaampje tot moes slaan!"
+   4800    5800  "Crunch: Kom maar op!"
+
+voice NLCRN19.VAG 2500
+      0    2000  "Crunch: Laat maar eens zien wat je in huis hebt!"
+
+voice NLCRN21.VAG 9225
+      0    2240  "Crunch: Maak je geen zorgen, dokter Cortex."
+   2240    9120  "Crunch: De krachten van de Elementen hebben hun volle potentieel bereikt, en dan staat deze kleine idioot heel wat te wachten!"
+
+voice NLERTH01.VAG 17326
+      0    2000  "Rok-Ko: Wat kijk je naar, bontkop?"
+   2000    4000  "Rok-Ko: Ik ben Rok-Ko, het Aarde-element."
+   4000    7810  "Rok-Ko: Uka Uka en dokter Cortex hebben me uit mijn gevangenisslaap ontwaakt."
+   8000   11680  "Rok-Ko: En nu kan ik alles wat me in de weg staat met de grond gelijkmaken!"
+  12140   14000  "Rok-Ko: Ho, ho, blijf van die kristallen af, rund."
+  14000   16810  "Rok-Ko: Anders moet ik jou met de grond gelijkmaken!"
+
+voice NLERTH02.VAG 3930
+      0    2000  "Rok-Ko: Wou je het tegen me opnemen, bandicoot?!"
+   2000    3930  "Rok-Ko: Ha, ha, SLAPJANUS!"
+
+voice NLERTH05.VAG 4986
+      0    4880  "Rok-Ko: Ho, ho, ik ga je hele bandicoot-lijf door elkaar rammelen!"
+
+voice NLERTH07.VAG 6526
+      0    4440  "Rok-Ko: Nee maar, die bandicoot is druk bezig geweest met het verzamelen van kristallen."
+   4440    6440  "Rok-Ko: Ik heb je gewaarschuwd, bandicoot!"
+
+voice NLFIRE02.VAG 16686
+      0    5740  "Py-Ro: Ik weet dat je het mijn handlangers wat lastig hebt gemaakt, mijn kleine oranje vriend."
+   5740    7860  "Py-Ro: Maar ik snap niet zo goed waarom."
+   8540   11400  "Py-Ro: Hm, waarom wordt het hier zo heet?"
+  11400   13880  "Py-Ro: Is dat bont wel zo verstandig?!"
+  13880   16540  "Py-Ro: HET ZIET ER ZO ONTVLAMBAAR UIT!"
+
+voice NLFIRE05.VAG 5823
+      0    5823  "Py-Ro: Hm, ik heb zin in een gefrituurde bandicoot!"
+
+voice NLFIRE06.VAG 4665
+      0    4520  "Py-Ro: Ik hoop dat je je zonnebrandolie bij je hebt, je gaat namelijk VERBRANDEN!"
+
+voice NLFIRE07.VAG 7617
+      0    7260  "Py-Ro: Crash, eens een triomfantelijke held, nu een smeulend hoopje as!"
+
+voice NLINTRO1.VAG 138049
+  10260   14400  "Uka Uka: IDIOTEN! DOMKOPPEN! STELLETJE NIETSNUTTEN!"
+  14400   17160  "Uka Uka: KUNNEN JULLIE DAN HELEMAAL NIKS GOED DOEN?!"
+  17160   22460  "Uka Uka: Volgens mij is verspreiding van het kwaad niet jullie sterkste kant!"
+  22660   26120  "Cortex: Uka Uka! Het is niet onze schuld!"
+  26120   28800  "Cortex: Het is de schuld van die vervelende bandicoot!"
+  29000   33000  "Uka Uka: Ik laat mijn boosaardige plannen door niemand dwarsbomen!"
+  33000   36500  "Uka Uka: En al helemaal niet door zo'n dom oranje buideldier!"
+  36500   39500  "Uka Uka: Crash moet worden UITGESCHAKELD!"
+  40580   46500  "N. Gin: Uka Uka, ik hoef je er toch niet aan te helpen herinneren dat Crash ons altijd weet te verslaan?"
+  47000   49500  "N. Gin: Misschien is hij gewoon te goed voor ons!"
+  49500   51000  "Uka Uka: GENOEG SMOESJES!"
+  51000   55240  "Uka Uka: Kom maar eens met een goed plan op de proppen, anders zwaait er wat!"
+  55500   58000  "Uka Uka: REKEN MAAR!"
+  58000   60670  "Cortex: Waarom raak ik toch steeds in zulke situaties verzeild...?"
+  62000   65500  "N. Tropy: We moeten toch wel iets kunnen bedenken."
+  65500   72500  "N. Tropy: Hé dokter, werk jij niet aan een of ander nieuw geheim wapen in je laboratorium?"
+  72500   75000  "Cortex: Ik heb geen idee waar je het over hebt, N. Tropy."
+  75000   79500  "N. Gin: Dokter Cortex! Hij heeft het over het supergeheime wapen"
+  79500   85000  "N. Gin: waar u dag en nacht aan hebt gewerkt sinds de laatste keer dat Crash u verslagen heeft!"
+  85000   88000  "Uka Uka: GENOEG GEKIBBEL! Hebben jullie een plan?"
+  88000   97000  "Cortex: In mijn hoedanigheid als wetenschapper heb ik een genetisch bijzonder geavanceerd, enorm sterk superwapen ontwikkeld."
+  97000  101000  "Cortex: Maar er ontbreekt nog een cruciaal element, de kracht."
+ 103000  106500  "Uka Uka: Element... Elementen...!"
+ 106500  109500  "Uka Uka: O JA! De Elementen!"
+ 109500  115500  "Cortex: Ja, de Elementen! Natuurlijk! Als ik hun vernietigende energie los kan krijgen,"
+ 115500  119000  "Cortex: hebben we genoeg energie voor mijn geheime wapen."
+ 119000  125000  "Cortex: Dan zouden we een wapen hebben waarmee we bergen op kunnen blazen en hele steden kunnen vernietigen!"
+ 125000  129000  "Uka Uka: En Crash Bandicoot voor eens en altijd uit kunnen schakelen!"
+ 129000  134000  "Cortex: Zet je maar schrap, Crash Bandicoot!"
+ 134100  136600  "Cortex: MUAHAHAHAHA!"
+
+voice NLINTRO2.VAG 227937
+   5500   10240  "Coco: Kom op, Crash! Ja, geweldig, Crash!"
+  20180   21300  "Aku Aku: Wat gebeurt er nu?"
+  23520   24580  "Aku Aku: Nee!"
+  24700   26040  "Aku Aku: Dat kan niet waar zijn!"
+  27580   29100  "Aku Aku: Oh, nee!"
+  32400   34000  "Coco: Wat gebeurt er?!"
+  34000   37060  "Coco: Oh, nee...! Pas op, Crash!"
+  46000   52000  "Aku Aku: Zijn jullie gewond? Ik ben bang dat mijn kwaadaardige tweelingbroer Uka Uka weer aardig bezig is."
+  52000   56000  "Aku Aku: Ik moet erachter zien te komen wat hij van plan is. Ik zie jullie zo weer."
+  63620   66400  "Uka Uka: Ah, hallo, mijn kleine broertje."
+  66480   68500  "Aku Aku: Ik luister, Uka Uka."
+  68680   73500  "Aku Aku: Hebben jij en dokter Cortex weer een of ander duivelsplan uitgebroed?"
+  73620   77580  "Uka Uka: Helemaal geen kwade plannen. We komen gewoon even langs."
+  79000   81700  "Uka Uka: Ha, ha, ha, ha, ha, ha, ha, ha, ha, ha, ha!"
+  81720   87000  "Aku Aku: Oh, nee, niet de Elementen! Uka, waarom heb je ze losgelaten?"
+  87000   90000  "Aku Aku: Ben je soms vergeten wat er de vorige keer is gebeurd?!"
+  90000   96000  "Uka Uka: Dus daar hadden we een paar eeuwen geleden die aardbevingen, overstromingen en die korte ijstijd aan te danken."
+  96000   99000  "Uka Uka: Je maakt je zorgen om niks, broertje."
+  99000  104000  "Aku Aku: Je kunt ze niet bedwingen, Uka Uka! Ze zijn veel te gevaarlijk!"
+ 104000  108000  "Aku Aku: Dit wordt rampzalig voor ons allemaal!"
+ 108000  111000  "Py-Ro: Ha, ha, juist niet, Aku Aku!"
+ 111000  116000  "Py-Ro: Dit betekent het einde voor JOU en die planeet waar je zo op gesteld bent!"
+ 116000  117540  "Py-Ro: MAAK HEM AF!"
+ 123000  125500  "Aku Aku: Daar zou je spijt van krijgen!"
+ 125500  129000  "Uka Uka: HA, HA, HA, HA! NIEMAND KAN ONS TEGENHOUDEN!"
+ 135680  139300  "Aku Aku: Crash, Coco, ik had gelijk."
+ 139880  147000  "Aku Aku: Uka Uka en dokter Cortex hebben een groep destructieve maskers bevrijd, de zogenaamde Elementen."
+ 147000  154040  "Aku Aku: We moeten ze zien tegen te houden voordat ze alles en iedereen met de grond gelijkmaken."
+ 155660  159520  "Aku Aku: De enige manier om de vernietigende kracht van de Elementen te stoppen"
+ 159520  164000  "Aku Aku: is ze door middel van de aloude kristallen gevangen te zetten."
+ 164000  171000  "Aku Aku: Met vijf kristallen kan elk Element weer in zijn winterslaap worden gebracht. We moeten snel zijn."
+ 171000  175000  "Aku Aku: Coco, wat is de status van de nieuwe portalkamer?"
+ 175000  180000  "Coco: Bijna klaar. Hier en daar nog wat kleine veranderingen en dan is het klaar!"
+ 180000  187000  "Aku Aku: Goed zo, Coco! Dit is de ideale testmogelijkheid, maar we moeten opschieten."
+ 217900  221000  "Coco: Goed! Alle systemen gereed en in werking."
+ 221000  225000  "Aku Aku: Hoogste tijd om een voorsprong te nemen."
+
+voice LOGOS.VAG 36241
+  13300   22340  "Verteller: A Universal Interactive Studios production."
+  22340   24000  "Verteller: Developed by Traveller's Tales."
+  24000   33000  "Verteller: Crash Bandicoot, The Wrath of Cortex."
+
+voice NLOUTRO1.VAG 21798
+      0    2840  "Cortex: WAAROM LAAT JE ME NOU NOOIT WINNEN?!"
+   2840    5480  "Cortex: WAT WIL JE TOCH VAN ME, IDIOOT?!"
+   5480   11800  "Uka Uka: CORTEX! Realiseer je wel dat Crash dan wel alle kristallen verzameld heeft, maar hij heeft de juwelen niet."
+  11800   15600  "Uka Uka: We kunnen de juwelen gebruiken om de maskers nog één keer tot leven te brengen"
+  15600   18760  "Uka Uka: en voor eens en altijd af te rekenen met die bandicoot!"
+
+voice NLOUTRO2.VAG 107316
+      0    2880  "Cortex: WAAROM LAAT JE ME NOU NOOIT WINNEN?!"
+   2880    5340  "Cortex: WAT WIL JE TOCH VAN ME, IDIOOT?!"
+   5740    8080  "Cortex: Nee, Uka Uka...! Ik kan alles uitleggen!"
+   8080   10080  "Uka Uka: DAAR IS HET NU TE LAAT VOOR!"
+  14840   16840  "Cortex: Dat had je beter niet kunnen doen."
+  18960   20740  "Crunch: Oh, nee..."
+  21120   22180  "Crunch: Waar ben ik...?"
+  22880   24880  "Crunch: Wacht even..."
+  24880   28600  "Crunch: Die vervelende wetenschapper heeft geen macht meer over me!"
+  28600   30600  "Crunch: Waar is die klier?"
+  30600   32600  "Aku Aku: Daar hebben we nu geen tijd voor, Crunch."
+  32600   38600  "Computer: GEVAAR. KRITIEKE OVERBELASTING IN VIJANDIG RUIMTESTATION. REN VOOR JE LEVEN."
+  38600   42600  "Cortex: Ik denk dat de energiestoot een soort kettingreactie heeft veroorzaakt!"
+  42600   44600  "Cortex: We moeten maar snel naar de ontsnappingspods gaan...!"
+  44600   46600  "Uka Uka: DAT IS JOUW SCHULD!"
+  46600   50600  "Uka Uka: Als jij je niet gebukt had, zou dit allemaal niet gebeurd zijn."
+  50600   52600  "Crunch: Dit ziet er niet goed uit...!"
+  52600   54600  "Coco: Hé! Willen jullie soms een lift?"
+  58600   63840  "Crunch: Crash, Coco, Aku Aku..."
+  63840   66100  "Crunch: Ik ben jullie heel dankbaar."
+  66100   70300  "Crunch: Zonder jullie had ik me nooit uit de klauwen van dokter Cortex kunnen bevrijden."
+  70300   72520  "Crunch: Bedankt dat jullie me vertrouwen..."
+  72520   74000  "Coco: Graag gedaan, Crunch!"
+  74000   78480  "Coco: Hé, denk je dat we dokter Cortex en Uka Uka ooit nog terug zullen zien?"
+  78480   81200  "Aku Aku: Ik wou dat dat waar was, kinderen."
+  81200   83220  "Aku Aku: Maar ik vrees het ergste."
+  85000   88040  "Uka Uka: IDIOOT! DOMKOP! NIETSNUT!"
+  88040   91200  "Uka Uka: WAAR ZIJN WE NOU TOCH TERECHTGEKOMEN?!"
+  91200   95200  "Cortex: AUW, AUW! NEE, WACHT, IK KAN ALLES UITLEGGEN!"
+  95200   99100  "Cortex: AH, DAT ZAL JE BEROUWEN, CRASH BANDICOOT!"
+  99100  100540  "Cortex: WACHT MAAR!"
+
+voice NLUKA017.VAG 8218
+      0    6120  "Uka Uka: CORTEX, WANNEER MAAK JE DIE BEMOEIAL VAN EEN BANDICOOT EEN KOPJE KLEINER MET DAT SUPERWAPEN VAN JE?!"
+   6120    8120  "Uka Uka: IK BEGIN ER GENOEG VAN TE KRIJGEN!"
+
+voice NLUKA018.VAG 10976
+      0    5840  "Uka Uka: CORTEX! WAAROM LUKT HET DAT STOMPZINNIGE BUIDELDIER NOG STEEDS KRISTALLEN TE VERZAMELEN?!"
+   5840    8240  "Uka Uka: HIJ HEEFT ROK-KO EN WA-WA VERSLAGEN!"
+   8240   10880  "Uka Uka: WAT IS ER EIGENLIJK ZO SUPER AAN DAT WAPEN VAN JOU?!"
+
+voice NLWA01.VAG 11725
+      0    5000  "Wa-Wa: Crash Bandicoot, hoe durf je onaangekondigd mijn domein te betreden?"
+   5500   11000  "Wa-Wa: HOUD JE GROTE MOND! IK ZAL JE WEL EENS EEN TOONTJE LAGER LATEN ZINGEN!"
+
+voice NLWA02.VAG 1668
+      0    1668  "Wa-Wa: Laat mijn levels met rust!"
+
+voice NLWA04.VAG 3732
+      0    3720  "Wa-Wa: ALS IK MET JE HEB AFGEREKEND, KUNNEN ZE JE WEL AAN DE LIJN HANGEN!"
+
+voice NLWA08.VAG 4361
+      0    4280  "Wa-Wa: AH! KOM HIER, VERVELENDE KLEINE ORANJE SPONS!"

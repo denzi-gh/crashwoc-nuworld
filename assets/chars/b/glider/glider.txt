@@ -1,0 +1,32 @@
+anim {
+	file gldridle
+	action 98
+	blend_in 30
+	blend_out 30
+	cycle
+	except_levels space
+}
+anim {
+	file gldrleft
+	action 101
+	blend_in 30
+	blend_out 30
+	cycle
+	except_levels space
+}
+anim {
+	file gldrrght
+	action 103
+	blend_in 30
+	blend_out 30
+	cycle
+	except_levels space
+}
+anim {
+	file gldridle
+	action 117
+	blend_in 30
+	blend_out 30
+	cycle
+	except_levels space
+}

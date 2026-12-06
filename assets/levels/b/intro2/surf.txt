@@ -1,0 +1,13 @@
+scene           main    levels\b\intro\volcano.gsc
+render_group    4
+sfx             174     per_language
+holdaudio
+next_cut_scene  levels\b\intro2\sunny
+on_end          next
+
+;; ---- lights: SetCutSceneLights in game/cut.c (tools/cut_txt.py) ----
+ambient         0.75 0.75 0.75
+light           0 dir -0.5 1.0 -0.5 colour 1.25 1.0 0.65
+light           1 dir -0.5 -1.0 -0.5 colour 0.5 0.5 0.8
+light           2 dir 0.5 -1.0 0.5 colour 0.5 0.5 0.8
+;; ---- end of lights ----

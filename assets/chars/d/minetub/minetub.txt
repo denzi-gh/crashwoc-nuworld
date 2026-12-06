@@ -1,0 +1,51 @@
+anim {
+	file crchride
+	action 98
+	blend_in 12
+	blend_out 12
+	cycle
+	levels west_b
+}
+anim {
+	file crchtubl
+	action 95
+	blend_in 12
+	levels west_b
+}
+anim {
+	file crchtubr
+	action 96
+	blend_in 12
+	levels west_b
+}
+anim {
+	file tubdie
+	action 89
+	blend_in 12
+	blend_out 12
+	except_levels space
+}
+anim {
+	file tubidle
+	action 104
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file tubleft
+	action 101
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}
+anim {
+	file tubright
+	action 103
+	blend_in 12
+	blend_out 12
+	cycle
+	except_levels space
+}

@@ -24,6 +24,7 @@
 #include "numath/numtx.h"
 #include "platform/log.h"
 #include "port/heap.h"
+#include "port/hgobjpc_bridge.h"
 
 /* Declared by no header. */
 extern s32 Level;
@@ -181,7 +182,9 @@ static void nw_pic_xform(float out[3], const float v[3], const struct numtx_s *t
 
 static bool nw_pic_under(const struct NUHGOBJ_s *o, int j, int head)
 {
-    for (int n = 0; j >= 0 && n <= o->num_joints; j = o->joints[j].parent_ix, n++) {
+    /* the game's parent byte: 0xFF none (a model may have up to 255 joints) */
+    for (int n = 0; j >= 0 && j < o->num_joints && n <= o->num_joints;
+         j = (u8)o->joints[j].parent_ix == 0xFF ? -1 : (u8)o->joints[j].parent_ix, n++) {
         if (j == head) {
             return true;
         }
@@ -219,26 +222,29 @@ static void nw_pic_rigid(NwPicMesh *m, const struct NUHGOBJ_s *o, struct nugobj_
 {
     for (; gobj; gobj = gobj->next_gobj) {
         for (struct nugeom_s *geom = gobj->geom; geom; geom = geom->next) {
-            const NwGpuMesh *mesh = geom->dmastream;
+            /* a PC model's piece may have no vertices of its own: its part's then */
+            NwVifMesh made;
+            const NwVifMesh *mesh = nw_hgp_piece_mesh(geom->dmastream, &made);
             int surf = mesh ? nw_pic_surface(m, o, geom->mtl, water) : -1;
-            if (surf < 0 ||
-                !nw_pic_grow((void **)&m->m.v, &m->vcap, m->m.nv + mesh->mesh.nverts, sizeof(*m->m.v))) {
+            if (surf < 0 || !nw_pic_grow((void **)&m->m.v, &m->vcap, m->m.nv + mesh->nverts, sizeof(*m->m.v))) {
+                nw_vif_free(&made);
                 continue;
             }
             uint32_t base = m->m.nv;
-            for (uint32_t i = 0; i < mesh->mesh.nverts; i++) {
-                const NwVifVertex *s = &mesh->mesh.verts[i];
+            for (uint32_t i = 0; i < mesh->nverts; i++) {
+                const NwVifVertex *s = &mesh->verts[i];
                 NwPortraitVert *v = &m->m.v[m->m.nv++];
                 nw_pic_xform(v->p, s->pos, t);
                 v->uv[0] = s->tex[0] / 4096.0f;
                 v->uv[1] = s->tex[1] / 4096.0f;
             }
-            for (uint32_t k = 0; k < mesh->mesh.ntris; k++) {
-                const uint32_t *x = &mesh->mesh.tris[k * 3];
-                if (!nw_pic_tri(m, base + x[0], base + x[1], base + x[2], surf)) {
-                    m->failed = true;
-                    return;
-                }
+            for (uint32_t k = 0; k < mesh->ntris && !m->failed; k++) {
+                const uint32_t *x = &mesh->tris[k * 3];
+                m->failed = !nw_pic_tri(m, base + x[0], base + x[1], base + x[2], surf);
+            }
+            nw_vif_free(&made);
+            if (m->failed) {
+                return;
             }
         }
     }
@@ -260,13 +266,13 @@ static void nw_pic_skin(NwPicMesh *m, const struct NUHGOBJ_s *o, struct nugobj_s
 {
     for (; gobj; gobj = gobj->next_gobj) {
         for (struct nugeom_s *geom = gobj->geom; geom; geom = geom->next) {
-            const NwGpuSkin *skin = (const NwGpuSkin *)geom->skindma;
-            int surf = skin ? nw_pic_surface(m, o, geom->mtl, water) : -1;
-            if (surf < 0 ||
-                !nw_pic_grow((void **)&m->m.v, &m->vcap, m->m.nv + skin->skin.nverts, sizeof(*m->m.v))) {
+            NwVifSkin made;
+            const NwVifSkin *s = nw_hgp_piece_skin((const NwGpuSkin *)geom->skindma, &made);
+            int surf = s ? nw_pic_surface(m, o, geom->mtl, water) : -1;
+            if (surf < 0 || !nw_pic_grow((void **)&m->m.v, &m->vcap, m->m.nv + s->nverts, sizeof(*m->m.v))) {
+                nw_vif_skin_free(&made);
                 continue;
             }
-            const NwVifSkin *s = &skin->skin;
             uint32_t base = m->m.nv;
             for (uint32_t i = 0; i < s->nverts; i++) {
                 const NwVifSkinVertex *sv = &s->verts[i];
@@ -284,16 +290,17 @@ static void nw_pic_skin(NwPicMesh *m, const struct NUHGOBJ_s *o, struct nugobj_s
                 v->uv[0] = sv->uv[0];
                 v->uv[1] = sv->uv[1];
             }
-            for (uint32_t k = 0; k < s->ntris; k++) {
+            for (uint32_t k = 0; k < s->ntris && !m->failed; k++) {
                 const uint32_t *x = &s->tris[k * 3];
                 bool in = true;
                 for (int c = 0; c < 3; c++) {
                     in = in && nw_pic_under(o, nw_pic_heaviest(&s->verts[x[c]]), head);
                 }
-                if (in && !nw_pic_tri(m, base + x[0], base + x[1], base + x[2], surf)) {
-                    m->failed = true;
-                    return;
-                }
+                m->failed = in && !nw_pic_tri(m, base + x[0], base + x[1], base + x[2], surf);
+            }
+            nw_vif_skin_free(&made);
+            if (m->failed) {
+                return;
             }
         }
     }
@@ -365,6 +372,12 @@ static void nw_boss_pics_make(void)
         for (int k = i; k < NW_BOSS_PICS_ROOMS; k++) {
             if (!nw_bp.pixels[k] && SDL_strcmp(nw_boss_pics[k].model, nw_boss_pics[i].model) == 0) {
                 nw_bp.pixels[k] = nw_pic_render(o, k);
+                /* the picture's sum: one model read two ways (a .GHG, a .HGP) should paint the same one */
+                nw_log_debug(NW_LOG_GAME, "boss pictures: room %d from %s: %s, sum %08x", k, nw_boss_pics[k].model,
+                             nw_bp.pixels[k] ? "painted" : "not painted",
+                             nw_bp.pixels[k]
+                                 ? (unsigned)SDL_crc32(0, nw_bp.pixels[k], NW_BOSS_PICS_SIZE * NW_BOSS_PICS_SIZE * 4)
+                                 : 0u);
             }
         }
         NuHGobjDestroy(o);

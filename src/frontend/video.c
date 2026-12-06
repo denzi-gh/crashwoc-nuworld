@@ -7,7 +7,13 @@
 #include "gfx/fog.h"
 #include "gfx/gl.h"
 #include "gfx/interp.h"
+#include "gfx/scenepc_option.h"
 #include "platform/log.h"
+#include "port/lightpc_option.h"
+#include "gfx/pcfx.h"
+#include "gfx/pcsky.h"
+#include "port/skypc.h"
+#include "port/shadcom_option.h"
 #include "port/wide.h"
 
 #define NW_VIDEO_SIZES 32
@@ -88,7 +94,8 @@ static void nw_video_set(const NwSettings *s)
 static void nw_video_render(const NwSettings *s)
 {
     nw_backend_set_options(
-        &(NwRenderOptions){ .scale = s->scale, .msaa = s->msaa, .filter = s->filter, .gems = s->gems });
+        &(NwRenderOptions){ .scale = s->scale, .msaa = s->msaa, .filter = s->filter, .gems = s->gems,
+                            .clouds = s->clouds, .silhouettes = s->silhouettes });
 }
 
 static void nw_video_vsync(NwVsync vsync)
@@ -210,6 +217,80 @@ static void nw_video_panel(void *user)
     if (nw_debug_combo("Gems and relics", &gems, looks, 2)) {
         s->gems = gems;
     }
+    static const char *const clouds_names[] = { "Retail", "Volumetric" };
+    int clouds = s->clouds;
+    if (nw_debug_combo("Clouds", &clouds, clouds_names, 2)) {
+        s->clouds = clouds;
+    }
+    static const char *const silhouette_names[] = { "Retail", "Models" };
+    int silhouettes = s->silhouettes;
+    if (nw_debug_combo("Silhouettes", &silhouettes, silhouette_names, 2)) {
+        s->silhouettes = silhouettes;
+    }
+    static const char *const light_names[] = { "Retail", "PC" };
+    int pc_lights = s->pc_lights;
+    if (nw_debug_combo("Lights", &pc_lights, light_names, 2)) {
+        s->pc_lights = pc_lights;
+    }
+    nw_debug_tooltip("PC: characters, crates and objects lit per pixel by the level's lights");
+    static const char *const shadow_names[] = { "Off", "Low", "High" };
+    if (nw_debug_combo("Shadows", &s->pc_shadows, shadow_names, 3)) {
+        nw_lightpc_set_shadows(s->pc_shadows);
+    }
+    nw_debug_tooltip("With PC lights: real shadows of the sun and of the lamps that cast them");
+    static const char *const shd_names[] = { "Auto", "On", "Off" };
+    if (nw_debug_combo("Painted shadows", &s->shd_shadows, shd_names, 3)) {
+        nw_shd_set_option(s->shd_shadows);
+    }
+    nw_debug_tooltip("The game's shadows under the characters; Auto: not where the sun's real shadows reach");
+    static const char *const hdr_names[] = { "Off", "On" };
+    int pc_hdr = s->pc_hdr;
+    if (nw_debug_combo("HDR", &pc_hdr, hdr_names, 2)) {
+        s->pc_hdr = pc_hdr;
+        nw_lightpc_set_hdr(s->pc_hdr);
+    }
+    nw_debug_tooltip("With PC lights: linear scene lighting and one display curve for world, objects and effects");
+    int bloom = s->pc_bloom, auto_exposure = s->pc_auto_exposure;
+    if (nw_debug_combo("Bloom", &bloom, hdr_names, 2)) {
+        s->pc_bloom = bloom;
+        nw_lightpc_set_bloom(bloom);
+    }
+    nw_debug_tooltip("With HDR: soft glow around bright scene lights; level settings can override");
+    if (nw_debug_combo("Auto exposure", &auto_exposure, hdr_names, 2)) {
+        s->pc_auto_exposure = auto_exposure;
+        nw_lightpc_set_auto_exposure(auto_exposure);
+    }
+    nw_debug_tooltip("With HDR: gradual brightness adaptation; HUD and subtitles are excluded");
+    int pc_indirect = s->pc_indirect;
+    if (nw_debug_combo("Bounced light", &pc_indirect, hdr_names, 2)) {
+        s->pc_indirect = pc_indirect;
+        nw_lightpc_set_indirect(s->pc_indirect);
+    }
+    nw_debug_tooltip("With PC lights: a converted scene's baked bounce light, where it has one");
+    int pc_sky = s->pc_sky;
+    if (nw_debug_combo("Level sky", &pc_sky, hdr_names, 2)) {
+        s->pc_sky = pc_sky;
+        nw_skypc_set_option(s->pc_sky);
+    }
+    nw_debug_tooltip("A level's own sky and fog description, where the level has one");
+    int pc_effects = s->pc_effects;
+    if (nw_debug_combo("Screen effects", &pc_effects, hdr_names, 2)) {
+        s->pc_effects = pc_effects;
+        nw_pcfx_set_option(s->pc_effects);
+    }
+    nw_debug_tooltip("Fog, blur, haze and glows by the PC's own passes; off: the game's original passes");
+    int pc_fog_layers = s->pc_fog_layers;
+    if (nw_debug_combo("Fog on glass and water", &pc_fog_layers, hdr_names, 2)) {
+        s->pc_fog_layers = pc_fog_layers;
+        nw_pcfog_set_layers(s->pc_fog_layers);
+    }
+    nw_debug_tooltip("Blended surfaces take the fog by their own distance; off: by what is behind, as the game does");
+    int water = s->water;
+    static const char *const water_looks[] = { "Retail", "Enhanced", "Enhanced high" };
+    if (nw_debug_combo("Water", &water, water_looks, 3)) {
+        s->water = water;
+    }
+    nw_debug_tooltip("Enhanced: depth, foam and ripples. Enhanced high: painted flow and reflections in the water");
     nw_debug_slider_int("Draw distance %", &s->draw_distance, 100, NW_DRAW_DISTANCE_MAX);
     nw_debug_tooltip("How far objects are drawn; 100 is the PS2's");
     nw_debug_slider_int("Fog %", &s->fog, 0, 100);
@@ -306,6 +387,17 @@ float nw_video_start(NwPlatform *p, NwSettings *s)
     nw_video_render(s);
     nw_wide_draw_distance(s->draw_distance);
     nw_fog_options(s->fog, s->blur, s->haze);
+    nw_lightpc_set_option(s->pc_lights);
+    nw_lightpc_set_shadows(s->pc_shadows);
+    nw_shd_set_option(s->shd_shadows);
+    nw_lightpc_set_hdr(s->pc_hdr);
+    nw_lightpc_set_bloom(s->pc_bloom);
+    nw_lightpc_set_auto_exposure(s->pc_auto_exposure);
+    nw_lightpc_set_indirect(s->pc_indirect);
+    nw_skypc_set_option(s->pc_sky);
+    nw_pcfx_set_option(s->pc_effects);
+    nw_pcfog_set_layers(s->pc_fog_layers);
+    nw_scenepc_set_water(s->water);
     return aspect;
 }
 
@@ -335,11 +427,41 @@ void nw_video_apply(const NwSettings *s, const NwSettings *was)
     if (s->vsync != was->vsync) {
         nw_video_vsync(s->vsync);
     }
-    if (s->scale != was->scale || s->msaa != was->msaa || s->filter != was->filter || s->gems != was->gems) {
+    if (s->scale != was->scale || s->msaa != was->msaa || s->filter != was->filter || s->gems != was->gems ||
+        s->clouds != was->clouds || s->silhouettes != was->silhouettes) {
         nw_video_render(s);
     }
     if (s->draw_distance != was->draw_distance) {
         nw_wide_draw_distance(s->draw_distance);
+    }
+    if (s->pc_lights != was->pc_lights) {
+        nw_lightpc_set_option(s->pc_lights);
+    }
+    if (s->pc_shadows != was->pc_shadows) {
+        nw_lightpc_set_shadows(s->pc_shadows);
+    }
+    if (s->pc_hdr != was->pc_hdr) {
+        nw_lightpc_set_hdr(s->pc_hdr);
+    }
+    if(s->pc_bloom!=was->pc_bloom) nw_lightpc_set_bloom(s->pc_bloom);
+    if(s->pc_auto_exposure!=was->pc_auto_exposure) nw_lightpc_set_auto_exposure(s->pc_auto_exposure);
+    if (s->pc_indirect != was->pc_indirect) {
+        nw_lightpc_set_indirect(s->pc_indirect);
+    }
+    if (s->pc_effects != was->pc_effects) {
+        nw_pcfx_set_option(s->pc_effects);
+    }
+    if (s->pc_fog_layers != was->pc_fog_layers) {
+        nw_pcfog_set_layers(s->pc_fog_layers);
+    }
+    if (s->pc_sky != was->pc_sky) {
+        nw_skypc_set_option(s->pc_sky);
+    }
+    if (s->water != was->water) {
+        nw_scenepc_set_water(s->water);
+    }
+    if (s->shd_shadows != was->shd_shadows) {
+        nw_shd_set_option(s->shd_shadows);
     }
     if (s->fog != was->fog || s->blur != was->blur || s->haze != was->haze) {
         nw_fog_options(s->fog, s->blur, s->haze);

@@ -1,0 +1,121 @@
+--- a/src/game/creature.c
++++ b/src/game/creature.c
+@@ -2953,3 +2953,3 @@
+     u16 hold;
+-    s32 old_dangle;
++    s32 old_dangle, old_roof;
+     s32 old_found;
+@@ -3056,2 +3056,3 @@
+     old_dangle = c->obj.dangle;
++    old_roof = c->obj.roof_type;
+     GetTopBot(c);
+@@ -3371,3 +3372,3 @@
+             if (c->obj.ground != 0) {
+-                onice = c->obj.surface_type == 10;
++                onice = (nw_terpc_material_flags(0, c->obj.surface_type) & NW_TERPC_MAT_ICE) != 0;
+             }
+@@ -4118,9 +4119,6 @@
+             }
+-            jrate = 1;
+             in2.x = c->obj.pos.x;
+-            gfx = -1;
+             in2.y = c->obj.layer_shadow;
+             in2.z = c->obj.pos.z;
+-            switch (c->obj.layer_type) {
+-            case 1:
++            if (nw_terpc_material_flags(1, c->obj.layer_type) & NW_TERPC_MAT_RIPPLE) {
+                 av.x = in2.x + (f32)qrand() * 1.5258789289873675e-06f;
+@@ -4139,17 +4137,5 @@
+                 }
+-                break;
+-            case 2:
+-                gfx = 1;
+-                break;
+-            case 3:
+-                gfx = 1;
+-                break;
+-            case 4:
+-                if (c->obj.idle_gametime == 0.0f) {
+-                    gfx = 1;
+-                    jrate = 2;
+-                    in2.y += 0.03f;
+-                }
+-                break;
+-            }
++            }
++            gfx = nw_terpc_material_dust(1, c->obj.layer_type, c->obj.idle_gametime != 0.0f,
++                                         Level, &jrate, &in2.y);
+             if (Paused == 0 && gfx >= 0 && jonframe1 % jrate == 0) {
+@@ -4160,32 +4146,6 @@
+         }
+-        if (c->obj.surface_type > 0) {
+-            jrate = 1;
+-            in2.x = c->obj.pos.x;
+-            gfx = -1;
+-            in2.y = c->obj.pos.y;
+-            in2.z = c->obj.pos.z;
+-            switch (c->obj.surface_type) {
+-            case 1:
+-            case 12:
+-            case 13:
+-                if (c->obj.idle_gametime == 0.0f) {
+-                    gfx = 2;
+-                    jrate = 2;
+-                }
+-                break;
+-            case 2:
+-                if (c->obj.idle_gametime == 0.0f) {
+-                    gfx = 1;
+-                    jrate = 2;
+-                    in2.y += 0.03f;
+-                }
+-                break;
+-            case 8:
+-                if (c->obj.idle_gametime == 0.0f && Level != 3) {
+-                    gfx = 4;
+-                    jrate = 4;
+-                    in2.y += 0.03f;
+-                }
+-                break;
+-            }
++        if (c->obj.surface_type >= 0) {
++            in2 = c->obj.pos;
++            gfx = nw_terpc_material_dust(0, c->obj.surface_type, c->obj.idle_gametime != 0.0f,
++                                         Level, &jrate, &in2.y);
+             if (Paused == 0 && gfx >= 0 && c->obj.ground != 0 &&
+@@ -4204,3 +4164,3 @@
+                 if (old_dangle == 0) {
+-                    GameSfx(0x1B, &c->obj.pos);
++                    GameSfx(nw_terpc_material_sound(0, c->obj.roof_type, NW_TERPC_SOUND_ENTER), &c->obj.pos);
+                 }
+@@ -4214,9 +4174,12 @@
+                 c->jump_type = 4;
+-                GameSfx(0x1C, &c->obj.pos);
+-            }
+-        }
+-        if (c->obj.layer_type == 1 && old_layer == -1) {
+-            GameSfx(0x47, &c->obj.pos);
+-        } else if (c->obj.layer_type == -1 && old_layer == 1) {
+-            GameSfx(0x47, &c->obj.pos);
++                GameSfx(nw_terpc_material_sound(0, old_roof, NW_TERPC_SOUND_EXIT), &c->obj.pos);
++            }
++        }
++        if (old_layer == -1 || c->obj.layer_type == -1) {
++            int sfx = old_layer == -1
++                    ? nw_terpc_material_sound(1, c->obj.layer_type, NW_TERPC_SOUND_ENTER)
++                    : nw_terpc_material_sound(1, old_layer, NW_TERPC_SOUND_EXIT);
++            if (sfx >= 0) {
++                GameSfx(sfx, &c->obj.pos);
++            }
+         }
+@@ -4250,3 +4213,4 @@
+                     } else if (c->obj.character == 0 &&
+-                               c->obj.surface_type == 7 && CRemap[151] != -1) {
++                               (nw_terpc_material_flags(0, c->obj.surface_type) & NW_TERPC_MAT_SPECIAL_DEATH) &&
++                               CRemap[151] != -1) {
+                         i = 0xD;
+@@ -4289,3 +4253,3 @@
+                 c->obj.boing |= 2;
+-                GameSfx(2, &c->obj.pos);
++                GameSfx(nw_terpc_material_sound(0, c->obj.surface_type, NW_TERPC_SOUND_BOUNCE), &c->obj.pos);
+                 NewRumble(&player->rumble, 0x7F);

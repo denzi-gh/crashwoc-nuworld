@@ -72,6 +72,9 @@ class Package(unittest.TestCase):
         for name in ("NuWorld.sym", "NuWorld.pdb", "NuWorld.map"):
             (self.build / name).write_text(name)
         (self.build / "NuWorld").write_bytes(b"\x7fELF\x02\x01\x01" + bytes(64))
+        (self.build / "shaders").mkdir()
+        for name in package.SHADERS:
+            (self.build / "shaders" / name).write_text(f"// {name}\nvoid main() {{}}\n")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -105,7 +108,9 @@ class Package(unittest.TestCase):
         names = sorted(p.name for p in staged.iterdir())
         self.assertEqual(names, ["LICENSE.txt", "NuWorld.exe", "NuWorld.sym", "NuWorldUpdater.exe", "README.txt",
                                  "SDL3.dll", "THIRD_PARTY_NOTICES.txt", "crashpad_handler.exe", "msvcp140.dll",
-                                 "vcruntime140.dll"])
+                                 "shaders", "vcruntime140.dll"])
+        for name in package.SHADERS:
+            self.assertEqual((staged / "shaders" / name).read_bytes(), (self.build / "shaders" / name).read_bytes())
         symbols = out / "crashwoc-nuworld-windows-x64-symbols"
         self.assertEqual(sorted(p.name for p in symbols.iterdir()), ["NuWorld.map", "NuWorld.pdb"])
         readme = (staged / "README.txt").read_bytes()
@@ -114,6 +119,8 @@ class Package(unittest.TestCase):
         self.assertEqual(readme.count(b"\n"), readme.count(b"\r\n"))
         notices = (staged / "THIRD_PARTY_NOTICES.txt").read_text()
         self.assertIn("sdl3 licence", notices)
+        self.assertIn("bcdec 0.985 (MIT License)", notices)
+        self.assertIn('Copyright (c) 2022 Sergii Kudlai',notices)
         self.assertIn("imgui licence", notices)
         self.assertRegex(notices, r"miniz \S+ \(MIT License\)")
         self.assertIn("monocypher licence", notices)
@@ -126,7 +133,9 @@ class Package(unittest.TestCase):
         zip_path = self.root / "out" / "CrashWOC-NuWorld-v9.9.9-windows-x64.zip"
         with zipfile.ZipFile(zip_path) as z:
             self.assertIn("CrashWOC-NuWorld/NuWorld.exe", z.namelist())
-            self.assertEqual(len(z.namelist()), 10)
+            for name in package.SHADERS:
+                self.assertIn(f"CrashWOC-NuWorld/shaders/{name}", z.namelist())
+            self.assertEqual(len(z.namelist()), 10 + len(package.SHADERS))
         symbols_path = self.root / "out" / "CrashWOC-NuWorld-v9.9.9-windows-x64-symbols.zip"
         with zipfile.ZipFile(symbols_path) as z:
             self.assertEqual(sorted(z.namelist()), ["CrashWOC-NuWorld/NuWorld.map", "CrashWOC-NuWorld/NuWorld.pdb"])
@@ -147,7 +156,16 @@ class Package(unittest.TestCase):
         self.assertEqual(modes["CrashWOC-NuWorld/NuWorld"], 0o755)
         self.assertEqual(modes["CrashWOC-NuWorld/NuWorldUpdater"], 0o755)
         self.assertEqual(modes["CrashWOC-NuWorld/README.txt"], 0o644)
-        self.assertEqual(len(modes), 7)
+        for name in package.SHADERS:
+            self.assertEqual(modes[f"CrashWOC-NuWorld/shaders/{name}"], 0o644)
+        self.assertEqual(len(modes), 7 + len(package.SHADERS))
+
+    def test_missing_shader_is_refused(self):
+        (self.build / "shaders" / package.SHADERS[0]).unlink()
+        report = io.StringIO()
+        with contextlib.redirect_stderr(report):
+            self.assertFalse(quiet(package.stage, self.build, "linux-x86_64", self.root / "dist"))
+        self.assertIn(package.SHADERS[0], report.getvalue())
 
     def test_game_data_is_refused(self):
         out = self.root / "dist"
@@ -171,6 +189,35 @@ class DenyPaths(unittest.TestCase):
             with contextlib.redirect_stdout(report):
                 self.assertFalse(deny_gamedata.check(deny_gamedata.files_under([tmp])))
             self.assertEqual(len(re.findall(r"SLES_503\.86: ", report.getvalue())), 2)  # name and ELF magic
+
+    def test_converted_pc_formats(self):
+        """An NXG CUT or ANP converted from the disc is the game's data too: by its name, and by its signature."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "SURF_NXG.CUT").write_bytes(b"CUT2\x01\x00\x00\x00" + bytes(56))
+            (root / "renamed.bin").write_bytes(b"ANIP\x01\x00\x01\x00" + bytes(56))
+            (root / "notes.txt").write_text("CUT2 is the cutscenes' signature")
+            report = io.StringIO()
+            with contextlib.redirect_stdout(report):
+                self.assertFalse(deny_gamedata.check(deny_gamedata.files_under([tmp])))
+            text = report.getvalue()
+            self.assertEqual(len(re.findall(r"SURF_NXG\.CUT: ", text)), 2)  # type and signature
+            self.assertIn("renamed.bin: PC container ANIP", text)
+            self.assertNotIn("notes.txt", text)
+
+    def test_ats_by_version(self):
+        """The port's own ATS scripts (V2) may be committed; the disc's (V1) may not, whatever their comments."""
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "mine.ats").write_text(";;\n;; Script ATS V2\n;;\n\nats 2 Mine\ntime        frames 60\n")
+            (root / "comments.ats").write_text(";; nothing yet\n")
+            self.assertTrue(quiet(deny_gamedata.check, deny_gamedata.files_under([tmp])))
+            (root / "crtxblnk.ats").write_text("scriptname CrtxBlnk\nStart:\n\trate 1 0\n\ttex 0\n")
+            report = io.StringIO()
+            with contextlib.redirect_stdout(report):
+                self.assertFalse(deny_gamedata.check(deny_gamedata.files_under([tmp])))
+            self.assertIn("crtxblnk.ats: game file type (ATS V1", report.getvalue())
+            self.assertNotIn("mine.ats", report.getvalue())
 
 
 if __name__ == "__main__":

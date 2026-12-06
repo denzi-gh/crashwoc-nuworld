@@ -1,0 +1,22 @@
+;;
+;; Script ATS V2
+;; Aku Aku's mask
+;; Golden while the player's mask is the golden one.
+;; game.signal.2 is the game's word for it.
+;; In place of the original script akuaku (ats\akuaku\akuaku.ats).
+;;
+
+ats 2 akuaku
+
+time        frames 60
+
+sequence plain {
+	frames      0..0
+	step        1
+}
+
+sequence other {
+	frames      1..1
+	step        1
+	while       game.signal.2
+}

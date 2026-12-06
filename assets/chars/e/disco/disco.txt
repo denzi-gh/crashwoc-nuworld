@@ -1,0 +1,7 @@
+anim {
+	file boogie
+	action 34
+	speed 0.8
+	cycle
+	except_levels space
+}

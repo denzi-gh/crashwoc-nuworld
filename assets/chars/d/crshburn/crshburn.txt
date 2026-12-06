@@ -1,0 +1,5 @@
+anim {
+	file crumble
+	action 1
+	except_levels space
+}

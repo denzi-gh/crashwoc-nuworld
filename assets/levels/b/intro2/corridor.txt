@@ -1,0 +1,4 @@
+scene           main    levels\b\intro\corridor.gsc
+render_group    2
+next_cut_scene  levels\b\intro\inchambr
+on_end          next

@@ -1,0 +1,36 @@
+--- a/src/game/chase.c
++++ b/src/game/chase.c
+@@ -30,6 +30,11 @@ struct nuvec_s chase_midpos[3] = {0};
+ s32 LIGHTCHASECHARACTERS = 1;
+ 
+ extern struct ldata_s *LDATA;
++#ifdef NW_HOST
++/* src/port/lightpc.h: mode pc's points and shading for the chaser just lit (docs/lgt-spec.md). */
++_Bool nw_lightpc_pc(void);
++void nw_lightpc_apply(const struct Nearest_Light_s *nl, float fade);
++#endif
+ extern struct rail_s Rail[];
+ extern struct objtab_s ObjTab[201];
+ extern struct nugscn_s *world_scene[];
+@@ -802,10 +807,17 @@ void DrawChases(s32 render) {
+                 }
+                 if (render != 0) {
+                     if (USELIGHTS != 0 && LIGHTCHASECHARACTERS != 0) {
+-                        SetLights(&chase->lights[j].pDir1st->Colour, &chase->lights[j].pDir1st->Direction,
+-                                  &chase->lights[j].pDir2nd->Colour, &chase->lights[j].pDir2nd->Direction,
+-                                  &chase->lights[j].pDir3rd->Colour, &chase->lights[j].pDir3rd->Direction,
+-                                  &chase->lights[j].AmbCol);
++#ifdef NW_HOST
++                        if (nw_lightpc_pc()) {
++                            nw_lightpc_apply(&chase->lights[j], 1.0f); /* NuWorld's lights (docs/lgt-spec.md) */
++                        } else
++#endif
++                        {
++                            SetLights(&chase->lights[j].pDir1st->Colour, &chase->lights[j].pDir1st->Direction,
++                                      &chase->lights[j].pDir2nd->Colour, &chase->lights[j].pDir2nd->Direction,
++                                      &chase->lights[j].pDir3rd->Colour, &chase->lights[j].pDir3rd->Direction,
++                                      &chase->lights[j].AmbCol);
++                        }
+                     }
+                     NuHGobjRndrMtxDwa(model->obj, &m, 1, 0, tmtx, dwa);
+                 }

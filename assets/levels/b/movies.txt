@@ -1,0 +1,7 @@
+;; The movies (docs/formats/cut-nxg.md): game/cut.c's movie number and its first shot; a movie is that shot and the chain of
+;; its next_cut_scene, each shot as its TXT says (an NXG CUT beside its .cut, else the .cut). Movies 0 and 1 are the
+;; opening's (port/opening); a movie not listed here, or whose TXTs are missing, plays from game/cut.c's tables.
+movie   0   levels\b\logos\logosr       ;; the logos and the title (csd_titles)
+movie   1   levels\b\intro2\stationr    ;; the intro (csd_intro1and2), from the station
+movie   3   levels\b\outro\outrosml    ;; the ending (csd_outro)
+movie   4   levels\b\outro\outro       ;; the ending with every gem (csd_outro2)

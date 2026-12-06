@@ -1,0 +1,6 @@
+anim {
+	file iconanim
+	action 34
+	cycle
+	except_levels space
+}

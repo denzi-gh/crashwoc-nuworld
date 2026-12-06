@@ -39,13 +39,18 @@
 #include "gfx/view.h"
 #include "platform/audio.h"
 #include "platform/input.h"
+#include "port/animpc.h"
 #include "port/capture.h"
+#include "port/cutstart.h"
 #include "port/disc.h"
 #include "port/dump.h"
 #include "port/game.h"
 #include "port/hz.h"
 #include "port/rev.h"
 #include "port/level.h"
+#include "gfx/fog.h"
+#include "port/lightpc_option.h"
+#include "port/opening.h"
 #include "port/padscript.h"
 #include "port/options.h"
 #include "port/presence.h"
@@ -552,6 +557,7 @@ static char *nw_game_argv[] = { nw_game_arg0, NULL };
 #define NW_GAME_PARK_MS 1000
 #define NW_SCENE_CHECK_FRAMES 3
 #define NW_CAPTURE_MS 300000
+#define NW_CAPTURE_SLOW_MS 2000
 #define NW_DUMP_MS 3600000
 #define NW_LEVEL_CHECK_MS 600000
 #define NW_SETTINGS_SAVE_MS 1000       /* how long settings stay unchanged before they are saved */
@@ -573,6 +579,8 @@ static void nw_overlay_conflict(void *user, const char *key)
 }
 
 /* The file system stays open for the game. */
+void nw_terpc_surfaces_init(void);
+
 static int nw_boot_prepare(const char *data_dir, NwClockMode mode, bool hardware_speed)
 {
     static NwVfs vfs;
@@ -593,6 +601,8 @@ static int nw_boot_prepare(const char *data_dir, NwClockMode mode, bool hardware
         }
         return 2;
     }
+    /* Companion files in overlays may belong to a scene added by the selected revision. */
+    vfs.canon = nw_rev ? &nw_canon_table : NULL;
     for (int i = 0; i < nw_overlay_count; i++) {
         if (!nw_vfs_overlay(&vfs, nw_overlays[i], nw_overlay_conflict, (void *)nw_overlays[i])) {
             nw_log_error(NW_LOG_LOAD, "--overlay: %s", SDL_GetError());
@@ -619,7 +629,6 @@ static int nw_boot_prepare(const char *data_dir, NwClockMode mode, bool hardware
         nw_log_error(NW_LOG_APP, "--revision 1.03 runs only the PAL v1.03 disc, not %s", vfs.manifest->name);
         return 2;
     }
-    vfs.canon = nw_rev ? &nw_canon_table : NULL;
     unsigned canon_files = 0;
     for (size_t i = 0; vfs.canon && i < vfs.canon->count; i++) {
         canon_files += vfs.canon->files[i].disc == vfs.manifest;
@@ -644,6 +653,7 @@ static int nw_boot_prepare(const char *data_dir, NwClockMode mode, bool hardware
     if (kept) {
         nw_log_info(NW_LOG_GAME, "60 Hz: %d data values are not retail's and stay", kept);
     }
+    nw_terpc_surfaces_init();
     if (!nw_game_init(mode, (unsigned)hz)) {
         nw_log_error(NW_LOG_APP, "no vblank clock: %s", SDL_GetError());
         return 1;
@@ -734,6 +744,7 @@ static void nw_print_stub_hits(const char *mode, NwGameState state)
     unsigned stubs = nw_stub_report(stdout, &probes);
     printf("%s: %u stubs and %u near-match functions hit; the game thread %s\n", mode, stubs, probes,
            nw_game_state_name(state));
+    nw_animpc_log_report(); /* a run with NUWORLD_ANIMPC: what the animation clips answered or how they compared */
 }
 
 static int nw_boot_check(const char *data_dir, int vblanks, int loads, NwClockMode mode, bool hardware_speed)
@@ -1249,7 +1260,7 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         nw_log_info(NW_LOG_APP, "%s plays the retail game: no [game] switches",
                     nw_pad_script ? "--pad-script" : "--revision 1.03");
     } else {
-        nw_profile_apply(&(NwProfile){ .title_menu = !settings.retail_menu,
+        nw_profile_apply(&(NwProfile){ .title_menu = !settings.retail_menu && !nw_opening_enabled(), /* [prototype] */
                                        .movement = settings.movement,
                                        .air_indicator = settings.air_indicator,
                                        .boss_health = settings.boss_health,
@@ -1465,16 +1476,20 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     return nw_boot_exit(state == NW_GAME_FATAL ? 1 : 0, parked);
 }
 
-static int nw_capture(const char *data_dir, const char *list, const char *dir, bool hardware_speed)
+static int nw_capture(const char *data_dir, const char *list, const char *dir, const char *audio, bool hardware_speed)
 {
     char *root = nw_data_root(data_dir);
     char *out = dir ? nw_paths_dir(dir, NULL, true) : root ? nw_paths_dir(root, NW_PATHS_CAPTURES, true) : NULL;
     SDL_free(root);
+    nw_capture_on_stuck(nw_crash_stuck);
     if (!nw_capture_start(list) || !out) {
         fprintf(stderr, NW_APP_NAME ": --capture: no vblanks in %s or no folder for them\n", list);
         SDL_free(out);
         return 2;
     }
+    /* A capture reads no controller, and looking for them can cost it the run: with several captures at once the
+       system's list of HID devices has kept the drawing thread for more than the ten seconds a frame may take. */
+    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI, "0");
     int code = nw_boot_prepare(data_dir, NW_CLOCK_STEPPED, hardware_speed);
     NwPlatform platform;
     if (code || !nw_window_open(&platform, data_dir)) {
@@ -1484,24 +1499,62 @@ static int nw_capture(const char *data_dir, const char *list, const char *dir, b
     SDL_HideWindow(platform.window);
     SDL_GL_SetSwapInterval(0);
     nw_stub_set_continue(true);
+    /* NUWORLD_SILHOUETTES=1: the heroes' silhouettes (port/silhouette.c) in a capture, which reads no settings. */
+    const char *silhouettes = SDL_getenv("NUWORLD_SILHOUETTES");
+    if (silhouettes && SDL_strcmp(silhouettes, "1") == 0) {
+        nw_backend_set_options(&(NwRenderOptions){ .silhouettes = true });
+    }
+    /* NUWORLD_CAPTURE_PROFILE: the game options a capture leaves off, for the same reason, as a list: boss_pics (the
+       hub's boss pictures, gameplay/bosspics.c), bug_fixes (with them the shadows cut to their casters' shapes). */
+    const char *profile = SDL_getenv("NUWORLD_CAPTURE_PROFILE");
+    if (profile && *profile) {
+        nw_profile_request(&(NwProfile){ .boss_pics = SDL_strstr(profile, "boss_pics") != NULL,
+                                         .bug_fixes = SDL_strstr(profile, "bug_fixes") != NULL });
+    }
+    /* NUWORLD_CAPTURE_VIDEO: the render paths the defaults leave out, as a list: scale=N, msaa=N, gems, clouds, fog=N,
+       bloom, exposure (the last two need the level's HDR). */
+    const char *video = SDL_getenv("NUWORLD_CAPTURE_VIDEO");
+    if (video && *video) {
+        NwRenderOptions o = { .scale = 1, .silhouettes = silhouettes && SDL_strcmp(silhouettes, "1") == 0 };
+        const char *at;
+        if ((at = SDL_strstr(video, "scale="))) o.scale = SDL_atoi(at + 6);
+        if ((at = SDL_strstr(video, "msaa="))) o.msaa = SDL_atoi(at + 5);
+        o.gems = SDL_strstr(video, "gems") != NULL;
+        o.clouds = SDL_strstr(video, "clouds") != NULL;
+        nw_backend_set_options(&o);
+        nw_lightpc_set_bloom(SDL_strstr(video, "bloom") != NULL);
+        nw_lightpc_set_auto_exposure(SDL_strstr(video, "exposure") != NULL);
+        /* fog=N (percent), noblur, nohaze: the screen effects one at a time. */
+        nw_fog_options((at = SDL_strstr(video, "fog=")) ? SDL_atoi(at + 4) : 100, !SDL_strstr(video, "noblur"),
+                       !SDL_strstr(video, "nohaze"));
+    }
+    if (audio && !nw_capture_audio_start(audio)) {
+        fprintf(stderr, NW_APP_NAME ": capture audio: %s\n", SDL_GetError());
+        nw_window_close(&platform);
+        SDL_free(out);
+        return 1;
+    }
     if (!nw_game_start(nw_game_main, 1, nw_game_argv)) {
         fprintf(stderr, NW_APP_NAME ": no game thread: %s\n", SDL_GetError());
+        nw_capture_audio_stop();
         nw_window_close(&platform);
         SDL_free(out);
         return 1;
     }
     uint64_t start = SDL_GetTicks();
     bool saved = true;
-    while (!nw_capture_finished() && nw_game_state() == NW_GAME_RUNNING &&
+    while (!nw_capture_finished() && !nw_capture_failed() && nw_game_state() == NW_GAME_RUNNING &&
            SDL_GetTicks() - start < NW_CAPTURE_MS) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
         }
         int width, height, vblank;
         SDL_GetWindowSizeInPixels(platform.window, &width, &height);
+        uint64_t t0 = SDL_GetTicks();
         const NwPacket *p = nw_backend_frame(width, height, -1.0);
+        uint64_t t1 = SDL_GetTicks();
         uint64_t seq = nw_capture_wanted(&vblank);
-        if (seq && p && p->seq == seq) {
+        if (seq && p && p->seq == seq && vblank >= 0) {
             char *path = NULL;
             SDL_asprintf(&path, "%s%d.png", out, vblank);
             if (!path || !nw_backend_save(path)) {
@@ -1509,13 +1562,25 @@ static int nw_capture(const char *data_dir, const char *list, const char *dir, b
                 saved = false;
             }
             SDL_free(path);
+        }
+        if (seq && p && p->seq == seq) {
             nw_capture_release();
         }
+        uint64_t t2 = SDL_GetTicks();
         SDL_GL_SwapWindow(platform.window);
+        uint64_t t3 = SDL_GetTicks();
+        if (t3 - t0 > NW_CAPTURE_SLOW_MS) { /* a capture that fails on a slow machine says where the time went */
+            nw_log_warn(NW_LOG_APP, "capture: a slow frame: draw %d ms, save %d ms, present %d ms (packet %llu)",
+                        (int)(t1 - t0), (int)(t2 - t1), (int)(t3 - t2), (unsigned long long)(p ? p->seq : 0));
+        }
     }
-    bool finished = nw_capture_finished();
+    bool finished = nw_capture_finished() && !nw_capture_failed();
     bool parked = nw_game_parked();
     NwGameState state = nw_game_state();
+    if (!nw_capture_audio_stop()) {
+        fprintf(stderr, NW_APP_NAME ": capture audio: write failed\n");
+        saved = false;
+    }
     fflush(stderr);
     nw_print_stub_hits("capture", state);
     if (state == NW_GAME_FATAL) {
@@ -1778,9 +1843,10 @@ int main(int argc, char *argv[])
     int max_frames = 0; /* 0 = run until the window is closed */
     const char *import = NULL, *import_save = NULL, *data_dir = NULL, *scene = NULL, *scene_check = NULL;
     const char *export_card = NULL, *export_slots = NULL;
-    const char *capture = NULL, *capture_dir = NULL;
+    const char *capture = NULL, *capture_dir = NULL, *capture_audio = NULL;
     const char *dump = NULL, *dump_dir = NULL;
     const char *poke = NULL;
+    const char *cut = NULL; /* --cut <shot>: the intro from that shot (port/cutstart.h) */
     const char *dump_after = NULL;
     bool dump_heap = true;
     bool verify = false, setup = false, check_data = false, check_scenes = false, check_disc = false;
@@ -1802,11 +1868,12 @@ int main(int argc, char *argv[])
         if ((strcmp(argv[i], "--import") == 0 || strcmp(argv[i], "--import-save") == 0 ||
              strcmp(argv[i], "--data-dir") == 0 ||
              strcmp(argv[i], "--scene-check") == 0 || strcmp(argv[i], "--capture") == 0 ||
-             strcmp(argv[i], "--capture-dir") == 0 || strcmp(argv[i], "--hardware-speed") == 0 ||
+             strcmp(argv[i], "--capture-dir") == 0 || strcmp(argv[i], "--capture-audio") == 0 ||
+             strcmp(argv[i], "--hardware-speed") == 0 ||
              strcmp(argv[i], "--dump") == 0 || strcmp(argv[i], "--dump-dir") == 0 ||
              strcmp(argv[i], "--poke") == 0 || strcmp(argv[i], "--dump-after") == 0 ||
-             strcmp(argv[i], "--level") == 0 || strcmp(argv[i], "--pad-script") == 0 ||
-             strcmp(argv[i], "--aspect") == 0 || strcmp(argv[i], "--revision") == 0 ||
+             strcmp(argv[i], "--level") == 0 || strcmp(argv[i], "--cut") == 0 ||
+             strcmp(argv[i], "--pad-script") == 0 || strcmp(argv[i], "--aspect") == 0 || strcmp(argv[i], "--revision") == 0 ||
              strcmp(argv[i], "--overlay") == 0 || strcmp(argv[i], "--log") == 0 ||
              strcmp(argv[i], "--log-file") == 0 || strcmp(argv[i], "--crash-test") == 0) &&
             i + 1 >= argc) {
@@ -1866,6 +1933,8 @@ int main(int argc, char *argv[])
             capture = argv[++i];
         } else if (strcmp(argv[i], "--capture-dir") == 0) {
             capture_dir = argv[++i];
+        } else if (strcmp(argv[i], "--capture-audio") == 0) {
+            capture_audio = argv[++i];
         } else if (strcmp(argv[i], "--dump") == 0) {
             dump = argv[++i];
         } else if (strcmp(argv[i], "--dump-dir") == 0) {
@@ -1878,6 +1947,8 @@ int main(int argc, char *argv[])
             dump_after = argv[++i];
         } else if (strcmp(argv[i], "--level") == 0) {
             nw_run_level = argv[++i];
+        } else if (strcmp(argv[i], "--cut") == 0) {
+            cut = argv[++i];
         } else if (strcmp(argv[i], "--pad-script") == 0) {
             nw_pad_script = argv[++i];
         } else if (strcmp(argv[i], "--overlay") == 0) {
@@ -1933,9 +2004,13 @@ int main(int argc, char *argv[])
         nw_crash_test(crash_test);
     }
     /* The checks, tests and comparisons read the retail disc. */
-    if (nw_overlay_count && (boot_check || capture || dump || check_data || check_scenes || check_disc || check_canon ||
+    if (nw_overlay_count && (boot_check || dump || check_data || check_scenes || check_disc || check_canon ||
                              scene || scene_check || verify || import || import_save || export_card)) {
-        fprintf(stderr, NW_APP_NAME ": --overlay is for the game window only\n");
+        fprintf(stderr, NW_APP_NAME ": --overlay requires a game window or --capture\n");
+        return 2;
+    }
+    if (capture_audio && !capture) {
+        fprintf(stderr, NW_APP_NAME ": --capture-audio requires --capture\n");
         return 2;
     }
     if (import) {
@@ -1982,6 +2057,13 @@ int main(int argc, char *argv[])
     if (trace_sound) {
         nw_trace_sound_start();
     }
+    if (cut) {
+        /* NEW GAME as --level intro,37 has it (the intro, then the hub), unless the run says where to go itself. */
+        nw_cut_start(cut);
+        if (!nw_run_level && !poke) {
+            nw_run_level = "intro,37";
+        }
+    }
     if ((poke && !nw_poke_start(poke)) || (dump_after && !nw_dump_after(dump_after))) {
         return 2;
     }
@@ -1997,7 +2079,7 @@ int main(int argc, char *argv[])
         nw_wide_set(aspect, 16.0f / 9.0f);
     }
     if (capture) {
-        return nw_capture(data_dir, capture, capture_dir, speed > 0);
+        return nw_capture(data_dir, capture, capture_dir, capture_audio, speed > 0);
     }
     if (dump) {
         return nw_dump_run(data_dir, dump, dump_dir, dump_heap, speed > 0);

@@ -1,0 +1,39 @@
+;; LEVELS\B\INTRO2\STATION.CUT: shot 0 of movie 1, csd_intro1and2[0] in game/cut.c. Written by tools/cut_txt.py from the game's tables;
+;; edit only below "The port's own".
+fpsec           30          ;; SetCutMovieRate
+scene           main    levels\b\intro\space.gsc
+sfx             173     per_language
+holdaudio                   ;; the shot waits for its track to play
+ats             ats\splash\ripples.ats
+render_group    1
+next_cut_scene  levels\b\intro2\corridor
+on_end          next
+
+;; The movie's cast, loaded before its first shot.
+character       levels\b\intro\cortex.ghg CS_Cortex_group
+character       levels\b\intro\csdingo.ghg CS_Dingo_group
+character       levels\b\intro\csngin.ghg CS_NGin_group
+character       levels\b\intro\csntro.ghg CS_Ntro_group
+character       levels\b\intro\cstiny.ghg CS_Tiny_group
+character       levels\b\intro\csuka.ghg CS_Uka_group
+character       levels\b\intro\graph.ghg CS_Graph_group
+character       levels\b\intro\hcrash.ghg CS_HoloCrash_group
+character       levels\b\intro2\cscrash.ghg cscrash_group
+character       levels\b\intro2\cscoco.ghg cscoco_group
+character       levels\b\intro2\board.ghg cssurfboard_group
+character       levels\b\intro2\csscoota.ghg csscoota_group
+character       levels\b\intro2\purra.ghg purra_group
+character       levels\b\intro\csaku.ghg csaku_group
+character       levels\b\intro2\tsunami.ghg tsunami_group
+character       levels\b\intro\firemask.ghg firemask_group
+character       levels\b\intro\windmask.ghg wind_group
+character       levels\b\intro\watermsk.ghg water_group
+character       levels\b\intro\earthmsk.ghg earth_group
+character       levels\b\intro\csuka.ghg csuka_group
+character       levels\b\intro2\bigpurra.ghg bigpurra_group
+character       levels\b\intro2\towel.ghg towel_group
+character       levels\b\intro2\door.ghg door_group
+character       levels\b\intro2\laptop.ghg laptop_group
+character       levels\b\intro2\contdoor.ghg contdoor_group
+character       levels\b\intro2\vchair.ghg vchair_group
+character       levels\b\intro2\volcano.ghg volcano_group

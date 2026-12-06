@@ -1,0 +1,316 @@
+;; The Spanish subtitles (docs/sub-format.md). The game shows a line while its voice plays.
+;;
+;;   voice NAME.VAG [length]     the voice file the lines below belong to; length in milliseconds
+;;   start end "text"            one line, from start to end milliseconds into that voice
+;;   text ID "text"              a line a cutscene's TXT shows by number (subtitle { text_id ID })
+;;
+;; "Speaker: words" draws the speaker's name in its own colour. A line starting with ; is a comment.
+
+voice ESAIR01.VAG 11569
+      0    2220  "Lo-Lo: Crash Bandicoot, ¿eh?"
+   2220    4760  "Lo-Lo: Oh, he oído hablar mucho de ti."
+   4760    8480  "Lo-Lo: ¿Eres el héroe al que tengo que hacer volar por los aires?"
+   8480   11480  "Lo-Lo: ¡Me parece que exageraban demasiado!"
+
+voice ESAIR02.VAG 2201
+      0    2000  "Lo-Lo: Parece que hay brisa, ¿no?"
+
+voice ESAIR04.VAG 2987
+      0    2987  "Lo-Lo: No estás acostumbrado a este clima, ¿verdad, enclenque?"
+
+voice ESAIR06.VAG 3558
+      0    3300  "Lo-Lo: ¡Vaya, al muchacho naranja le gusta volar!"
+
+voice ESAKU24.VAG 16298
+      0    3080  "Aku Aku: ¡Felicidades, Crash y Coco!"
+   3080    8120  "Aku Aku: Al vencer a Rok-Ko y a Crunch, habéis abierto la siguiente zona de portales."
+   8120   11920  "Aku Aku: Volved al hub central si queréis guardar vuestro progreso."
+  11920   16120  "Aku Aku: Desde ahí, veréis que la ruta al siguiente grupo de portales está abierta."
+
+voice ESAKUINT.VAG 8490
+      0    5720  "Aku Aku: Coco, Cortex ha reunido toda una flota de estaciones espaciales que están a punto de atacar al planeta."
+   5720    8440  "Aku Aku: Usa los láseres de tu nave para destruirlas."
+
+voice ESCOC25.VAG 5379
+      0    2700  "Coco: ¡Crash! ¡Los generadores, elimínalos!"
+   2700    5300  "Coco: Neo debe estar usándolos para crear tornados."
+
+voice ESCOR13.VAG 1123
+      0    1000  "Cortex: ¿Te rindes?"
+
+voice ESCOR14.VAG 1582
+      0    1582  "Cortex: ¡Maldito seas, bandicoot!"
+
+voice ESCOR15.VAG 2826
+      0    2800  "Cortex: ¡Ja, ja, ja! ¡Por fin, el mundo es nuestro!"
+
+voice ESCOR16.VAG 7238
+      0    5600  "Cortex: ¿Ya lo dejas? Y en un nivel tan fácil."
+   5600    7100  "Cortex: Bien, gracias."
+
+voice ESCOR17.VAG 2713
+      0    2480  "Cortex: Entonces, se acabó la partida."
+
+voice ESCOR18.VAG 6025
+      0    2400  "Cortex: ¡Por fin, el mundo es nuestro!"
+   2860    6025  "Cortex: ¡JA, JA, JA!"
+
+voice ESCOR19.VAG 7316
+      0    7080  "Cortex: ¡Caramba! Nuestro héroe de pacotilla se rinde."
+
+voice ESCOR44.VAG 3210
+      0    3160  "Cortex: ¡Tráelo, bandicoot cerebro de mosquito!"
+
+voice ESCOR45.VAG 17090
+      0    5000  "Cortex: ¡Crash Bandicoot, mi vieja pesadilla! ¿Cómo demonios estás?"
+   5000    7000  "Cortex: ¿Sigues reuniendo cristales, eh?"
+   7000   10380  "Cortex: Es difícil abandonar las viejas costumbres, ¿verdad?"
+  10660   14000  "Cortex: Yo he dedicado mi tiempo a algo mucho más intrigante."
+  14000   17000  "Cortex: Te presento a Crunch, mi última creación."
+
+voice ESCOR46.VAG 15622
+      0    3700  "Cortex: Crunch, ya te reunirás con Crash dentro de muy poco..."
+   3700    5240  "Cortex: ¿No es estupendo?"
+   5240    7640  "Cortex: Una prueba de mi genio científico."
+   7640    9540  "Cortex: Un verdadero guerrero bandicoot."
+   9540   11240  "Cortex: No como tú, Crash."
+  11240   13760  "Cortex: Bueno, todos cometemos errores."
+  13760   15620  "Cortex: Basta de charla por ahora."
+
+voice ESCOR47.VAG 20482
+      0    7480  "Cortex: Ah... ah... ¡Estoy trabajando en ello, Uka Uka! Escucha, Crash. Quizás hayas vencido a Rok-Ko,"
+   7680   12000  "Cortex: pero hay otras tres máscaras Elementales en su lugar de procedencia que son mucho más"
+  12000   20400  "Cortex: poderosas. ¡JA! ¡Estoy seguro de que Wa-Wa, el Elemental del Agua, te va a hacer picadillo para que no vuelvas a molestar!"
+
+voice ESCOR49.VAG 7629
+      0    5000  "Cortex: ¡Oh, Crunch, no seas tonto! Utilizará las máscaras Elementales, Uka."
+   5000    7629  "Cortex: No tienes que preocuparte por nada en absoluto."
+
+voice ESCOR50.VAG 17189
+      0    3380  "Cortex: ¡Me estás dejando en ridículo delante de mis subalternos!"
+   3380    8620  "Cortex: ¡Has derrotado a las máscaras Elementales y sigues recogiendo esos inútiles cristales!"
+   9640   13920  "Cortex: Bueno, hasta aquí has llegado, ¡pero se acabó!"
+  13920   17189  "Cortex: Py-Ro, el Elemental del Fuego, se encargará de eso."
+
+voice ESCOR51.VAG 8333
+      0    3300  "Cortex: ¡Crunch! ¡Harás lo que te diga!"
+   3300    8333  "Cortex: Tú y Py-Ro derrotaréis a Crash y a sus molestos amigos."
+
+voice ESCOR52.VAG 14952
+      0    3600  "Cortex: ¡Enhorabuena, Crash! Debes estar orgulloso."
+   3600   11040  "Cortex: No solo has recogido todos los cristales en un tiempo récord, sino que también has derrotado a los Elementales."
+  11040   14952  "Cortex: Deja que Crunch y yo seamos los primeros en felicitarte..."
+
+voice ESCOR54.VAG 4349
+      0    4349  "Cortex: Crash, has sido un chico malo. Pero eso se va a terminar."
+
+voice ESCOR56.VAG 14806
+      0    2980  "Cortex: Bueno, aquí estamos de nuevo."
+   2980    8380  "Cortex: No quiero resultar irónico, pero ¿no crees que es un poco extraño que nos encontremos"
+   8380   11620  "Cortex: siempre cuando alguien quiere dominar el mundo?"
+  11620   14780  "Cortex: ¿Por qué no te rindes? ¡Y ME DEJAS GANAR, POR UNA VEZ!"
+
+voice ESCOR09.VAG 8560
+      0    5000  "Cortex: ¡Prepárate para mi venganza, Crash Bandicoot!"
+   5060    8560  "Cortex: ¡MUAJAJAJAJA!"
+
+voice ESCRN01.VAG 8586
+      0    2680  "Crunch: ¿Este es el que sabotea tu plan maestro?"
+   2680    4680  "Crunch: ¡JA! Es broma, ¿no?"
+   4680    8080  "Crunch: ¡Acabaré con esta rata de alcantarilla en cinco segundos!"
+
+voice ESCRN02.VAG 6530
+      0    6440  "Crunch: Por fin. Tengo tu miserable cuello naranja entre mis manos."
+
+voice ESCRN06.VAG 10351
+      0    5680  "Crunch: ¡Sí! ¡Mi líquido amigo y yo te vamos a machacar!"
+   5740   10160  "Crunch: ¡Uh! ¡Te voy a machacar en pedazos!"
+
+voice ESCRN07.VAG 2366
+      0    2320  "Crunch: ¡Te vamos a dejar sonado!"
+
+voice ESCRN08.VAG 7403
+      0    3140  "Crunch: ¡No necesito la ayuda de otra máscara!"
+   3140    6360  "Crunch: ¡Podría deshacerme de Crash con el brazo de metal atado a...!"
+   6410    6740  "Crunch: ¡AH!"
+
+voice ESCRN09.VAG 6059
+      0    3920  "Crunch: ¡Vamos, Cortex! ¡No necesito la ayuda de una máscara humeante!"
+   3920    5420  "Crunch: ¡Puedo acabar con Crash yo solo!"
+
+voice ESCRN10.VAG 2008
+      0    2000  "Crunch: Terminemos esto."
+
+voice ESCRN12.VAG 6146
+      0    4760  "Crunch: ¡Destrozando tu pobre traza de bandicoot a puñetazos!"
+   4760    6000  "Crunch: ¡Venga por esto!"
+
+voice ESCRN19.VAG 2500
+      0    2000  "Crunch: ¡Hora de que te ganes tus alas!"
+
+voice ESCRN21.VAG 9225
+      0    4500  "Crunch: No te preocupes, doctor Cortex. Ahora que mis poderes Elementales han"
+   4500    9200  "Crunch: llegado a su capacidad máxima, ¡este listillo va a desear no haber nacido!"
+
+voice ESERTH01.VAG 17326
+      0    4200  "Rok-Ko: ¿Qué miras, cabeza de chorlito? Soy Rok-Ko, el Elemental de la Tierra."
+   4350   11100  "Rok-Ko: Uka Uka y el doctor Cortex me despertaron de mi letargo, ¡y ahora soy libre para destruir todo lo que se cruce en mi camino!"
+  11100   16800  "Rok-Ko: Ni se te ocurra pensar que vas a coger esos cristales, enano, porque, si lo haces, ¡te enterraré vivo!"
+
+voice ESERTH02.VAG 3930
+      0    3360  "Rok-Ko: ¡¿Quieres hacerme pedazos, bandicoot?! ¿Eh? ¡¿Eso es lo que quieres?!"
+
+voice ESERTH05.VAG 4986
+      0    4760  "Rok-Ko: ¡Oh! ¡Voy a sacudirte como a una alfombra!"
+
+voice ESERTH07.VAG 6526
+      0    6300  "Rok-Ko: Bueno, bueno, parece que el bandicoot ha estado ocupado recogiendo cristales. ¡Te lo advertí, bandicoot!"
+
+voice ESFIRE02.VAG 16686
+      0    7300  "Py-Ro: Parece que mis hermanos han tenido algún problema contigo, mi pequeño amigo naranja, pero no sé muy bien por qué."
+   9560   13340  "Py-Ro: ¿No tienes calor? ¡¿Es seguro ese abrigo de piel?!"
+  14540   16540  "Py-Ro: ¡PARECE INFLAMABLE!"
+
+voice ESFIRE05.VAG 5823
+      0    5680  "Py-Ro: Mmm, ¡me apetece comerme un bandicoot bien hecho!"
+
+voice ESFIRE06.VAG 4665
+      0    4000  "Py-Ro: Espero que hayas traído el bronceador, ¡te vas a QUEMAR!"
+
+voice ESFIRE07.VAG 7627
+      0    7000  "Py-Ro: ¡Ah! ¡Nuestro gran héroe, Crash, reducido a un montón de cenizas!"
+
+voice ESINTRO1.VAG 138049
+  10200   14300  "Uka Uka: ¡TORPES! ¡LELOS! ¡MENTECATOS!"
+  14300   17200  "Uka Uka: ¡¿ES QUE NO SABÉIS HACER NADA BIEN?!"
+  17200   22500  "Uka Uka: ¡Según esto, tu historial maléfico es patético!"
+  22500   27700  "Cortex: ¡Uka Uka! ¡No es culpa nuestra, sino de ese maldito bandicoot!"
+  27750   32700  "Uka Uka: No dejaré que nada se interponga en el camino del mal,"
+  32700   36700  "Uka Uka: ¡sobre todo, ningún marsupial naranja sin cerebro!"
+  36700   40200  "Uka Uka: ¡Hay que DESHACERSE de Crash!"
+  40200   46200  "N. Gin: Uka Uka, ¿tengo que recordarte que Crash siempre consigue derrotarnos?"
+  46200   49200  "N. Gin: ¡Quizá es demasiado bueno para nosotros!"
+  49200   52200  "Uka Uka: ¡BASTA DE EXCUSAS, CRETINOS!"
+  52200   58480  "Uka Uka: ¡Espero que alguno de vosotros tenga un buen plan o algo parecido!"
+  58480   62340  "Cortex: ¿Cómo me meto en estos líos...?"
+  62340   66200  "N. Tropy: Habrá algo que podamos hacer."
+  66200   73060  "N. Tropy: Doctor, ¿no has estado trabajando en una nueva arma secreta en el laboratorio?"
+  73060   74860  "Cortex: No sé de qué me hablas, N. Tropy."
+  74980   79920  "N. Gin: ¡Doctor Cortex! ¡Creo que se refiere al arma supersecreta"
+  79920   85200  "N. Gin: en la que has estado trabajando día y noche desde la última vez que Crash te derrotó!"
+  85200   88200  "Uka Uka: ¡BASTA DE DISCUSIONES! ¿Tenemos algún plan?"
+  88200   92700  "Cortex: Bueno, tras muchos esfuerzos científicos he conseguido crear"
+  92700   97780  "Cortex: una superarma genéticamente avanzada de una potencia incalculable."
+  97800  102800  "Cortex: Pero le falta un elemento indispensable, una fuente de energía."
+ 102800  106200  "Uka Uka: Elemento... ¡Elementos...!"
+ 106200  109200  "Uka Uka: ¡SÍ! ¡Los Elementales!"
+ 109200  112200  "Cortex: ¡Los Elementales! ¡Eso es!"
+ 112200  119900  "Cortex: Si los liberamos, su fuerza destructora puede crear energía suficiente para hacer funcionar mi arma secreta."
+ 119900  125420  "Cortex: ¡Tendríamos un arma capaz de destruir montañas y hundir ciudades enteras!"
+ 125420  129200  "Uka Uka: ¡Y eliminar a Crash Bandicoot de la Tierra para siempre!"
+ 129200  133820  "Cortex: ¡Prepárate para mi venganza, Crash Bandicoot!"
+ 133820  137240  "Cortex: ¡MUAJAJAJAJA!"
+
+voice ESINTRO2.VAG 227937
+   5500   10560  "Coco: ¡Vamos, Crash! ¡Guau! ¡Vas muy bien, Crash!"
+  20400   21300  "Aku Aku: ¿Qué ocurre?"
+  23740   26400  "Aku Aku: ¡No! ¡No puede ser!"
+  27640   29200  "Aku Aku: ¡Oh, no!"
+  32480   37600  "Coco: ¡¿Qué pasa?! ¡Oh, no...! ¡Cuidado, Crash!"
+  46000   47200  "Aku Aku: ¿Estáis todos bien?"
+  47200   51180  "Aku Aku: Parece que mi hermano gemelo, el malvado Uka Uka, vuelve a hacer de las suyas."
+  52000   54360  "Aku Aku: Debo averiguar qué está tramando."
+  54360   55460  "Aku Aku: Os veo luego."
+  63640   66000  "Uka Uka: ¡Ah, hola, hermanito!"
+  66000   69100  "Aku Aku: Has llamado mi atención, Uka Uka."
+  69100   72800  "Aku Aku: ¿Qué malévolo plan os traéis esta vez entre manos tú y el doctor Cortex?"
+  72800   74800  "Uka Uka: Plan ninguno."
+  74800   77900  "Uka Uka: Solo unos viejos amigos de visita."
+  81800   86000  "Aku Aku: ¡Los Elementales! ¿Por qué los has soltado, Uka Uka?"
+  86000   90000  "Aku Aku: ¡¿No recuerdas lo que ocurrió la última vez que estuvieron libres?!"
+  90000   96000  "Uka Uka: Solo tienen la culpa de algunos terremotos y esa pequeña era glacial que hubo hace un par de siglos."
+  96000   98000  "Uka Uka: Te preocupas demasiado, hermanito."
+  98000  101000  "Aku Aku: ¡No los puedes controlar, Uka Uka!"
+ 101000  103000  "Aku Aku: ¡Son demasiado peligrosos!"
+ 103000  107300  "Aku Aku: ¡Esto puede resultar desastroso para todos!"
+ 107660  108760  "Py-Ro: ¡Ja, ja, ja!"
+ 108820  116000  "Py-Ro: ¡Al revés, Aku Aku! ¡Causará desastres para TI y para ese maravilloso planeta al que tanto quieres!"
+ 116000  117000  "Py-Ro: ¡A POR ÉL!"
+ 122000  124000  "Aku Aku: ¡No te saldrás con la tuya!"
+ 126000  128000  "Uka Uka: ¡¿QUIÉN NOS VA A DETENER?!"
+ 135000  139000  "Aku Aku: Crash, Coco, es justo lo que me temía."
+ 139000  147000  "Aku Aku: Uka Uka y el doctor Cortex han liberado a un grupo de máscaras destructivas, los Elementales."
+ 147880  154000  "Aku Aku: Tenemos que encontrar un modo de detenerlos antes de que acaben con la Tierra y sus habitantes."
+ 155000  163000  "Aku Aku: El único modo de acabar con la naturaleza destructiva de los Elementales es conseguir apresarlos utilizando los cristales."
+ 163000  169000  "Aku Aku: Es posible devolver a cada uno de ellos a su estado de hibernación reuniendo cinco de estos cristales."
+ 169000  171000  "Aku Aku: Debemos darnos prisa."
+ 171000  175000  "Aku Aku: Coco, ¿está lista la nueva cámara de portales que estabas diseñando?"
+ 175000  180000  "Coco: Casi he terminado. ¡Un ajuste por aquí, otro por allá y todo estará listo!"
+ 180000  182000  "Aku Aku: ¡Estupendo, Coco!"
+ 182000  187680  "Aku Aku: Ahora tenemos una oportunidad magnífica para probarla. Hay que darse prisa."
+ 217000  221000  "Coco: ¡Bien! Todos los sistemas están listos y funcionando."
+ 221000  225000  "Aku Aku: Es hora de inclinar la balanza a nuestro favor."
+
+voice LOGOS.VAG 36241
+  13300   22340  "Narrador: A Universal Interactive Studios production."
+  22340   24000  "Narrador: Developed by Traveller's Tales."
+  24000   33000  "Narrador: Crash Bandicoot, The Wrath of Cortex."
+
+voice ESOUTRO1.VAG 21798
+      0    2840  "Cortex: ¡¿ES QUE NO PUEDO GANAR NUNCA?!"
+   3340    5340  "Cortex: ¡¿QUÉ QUIERES DE MÍ, CRETINO?!"
+   5440   12040  "Uka Uka: ¡CORTEX! ¿Te das cuenta de que, aunque Crash haya reunido todos los cristales, aún no tiene las gemas?"
+  12140   18480  "Uka Uka: Con ellas, podemos resucitar a las máscaras por última vez ¡y eliminar al bandicoot para siempre!"
+
+voice ESOUTRO2.VAG 107316
+      0    3000  "Cortex: ¡¿ES QUE NO PUEDO GANAR NUNCA?!"
+   3000    5340  "Cortex: ¡¿QUÉ QUIERES DE MÍ, CRETINO?!"
+   5740    8000  "Cortex: ¡No, Uka Uka...! ¡Puedo explicarlo!"
+   8000   10000  "Uka Uka: ¡ES DEMASIADO TARDE PARA ESO!"
+  15000   17000  "Cortex: Creo que no deberías haber hecho eso."
+  19000   23000  "Crunch: Oh, no... ¿Dónde estoy...?"
+  23000   25000  "Crunch: Un momento..."
+  25000   28080  "Crunch: ¡Ese dichoso científico ya no me controla!"
+  28700   31000  "Crunch: ¿Dónde está ese idiota?"
+  31000   33000  "Aku Aku: Ahora no hay tiempo para eso, Crunch."
+  33000   37000  "Ordenador: PELIGRO. SOBRECARGA EN LA ESTACIÓN ESPACIAL MALÉFICA."
+  37000   39000  "Ordenador: SÁLVESE QUIEN PUEDA."
+  39000   43000  "Cortex: ¡Creo que tu pistola de energía ha provocado una pequeña reacción en cadena!"
+  43000   45000  "Cortex: ¡Sería mejor que nos fuéramos de aquí...!"
+  45000   47000  "Uka Uka: ¡ES TODO CULPA TUYA!"
+  47000   50000  "Uka Uka: Si no hubieras escurrido el bulto, nada de esto hubiera pasado."
+  50000   52000  "Crunch: ¡Esto no tiene buena pinta...!"
+  52000   55000  "Coco: ¿Alguien necesita que lo lleven?"
+  61680   65480  "Crunch: Crash, Coco, Aku Aku, gracias a todos."
+  65480   69600  "Crunch: Si no fuera por vosotros, todavía estaría en manos del doctor Cortex."
+  69600   72420  "Crunch: Gracias por creer en mí, chicos..."
+  72420   74500  "Coco: ¡De nada, Crunch!"
+  74500   78480  "Coco: Oye, ¿crees que no volveremos a ver al doctor Cortex y a Uka Uka?"
+  78480   83040  "Aku Aku: Me gustaría creerlo, niños, pero... lo dudo mucho."
+  84720   87960  "Uka Uka: ¡TORPES! ¡INÚTILES! ¡MENTECATOS!"
+  87960   90800  "Uka Uka: ¡HEMOS ATERRIZADO EN MITAD DE NINGÚN SITIO!"
+  92560   96720  "Cortex: ¡NO, ESPERA! ¡PUEDO EXPLICARLO!"
+  96720  100620  "Cortex: ¡ME VENGARÉ, CRASH BANDICOOT! ¡YA LO VERÁS!"
+
+voice ESUKA17.VAG 8218
+      0    5000  "Uka Uka: ¡CORTEX! ¡¿CUÁNDO VAIS TÚ Y TU SUPERARMA A LIBRARNOS DE LAS INTROMISIONES DEL BANDICOOT?!"
+   5000    8000  "Uka Uka: ¡ESTÁIS EMPEZANDO A IMPACIENTARME!"
+
+voice ESUKA18.VAG 10976
+      0    4760  "Uka Uka: ¡CORTEX! ¡¿POR QUÉ SIGUE REUNIENDO LOS CRISTALES ESE MARSUPIAL SIN CEREBRO?!"
+   4760    6890  "Uka Uka: ¡HA ACABADO CON ROK-KO Y CON WA-WA!"
+   7160   10720  "Uka Uka: ¡ESTOY EMPEZANDO A DUDAR DE LA EFICACIA DE TU SUPERARMA!"
+
+voice ESWA01.VAG 11725
+      0    5500  "Wa-Wa: Crash Bandicoot, ¿cómo tienes el valor de presentarte en mis dominios sin invitación?"
+   6500    8000  "Wa-Wa: ¡NO ME CONTESTES!"
+   9000   11000  "Wa-Wa: ¡TE VOY A ENSEÑAR MODALES!"
+
+voice ESWA02.VAG 1668
+      0    1560  "Wa-Wa: ¡No me toquéis los niveles!"
+
+voice ESWA04.VAG 3720
+      0    3720  "Wa-Wa: ¡TE VAN A TENER QUE PONER A SECAR CUANDO ACABE CONTIGO!"
+
+voice ESWA08.VAG 4361
+      0    3600  "Wa-Wa: ¡AAAAAH! ¡VEN AQUÍ, ESPONJA NARANJA!"

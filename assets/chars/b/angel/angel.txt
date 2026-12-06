@@ -1,0 +1,14 @@
+anim {
+	file angelbsc
+	action 29
+	blend_in 12
+	blend_out 12
+	except_levels avalanch garden toonarmy space_a cast_bug space
+}
+anim {
+	file ccagldia
+	action 29
+	blend_in 12
+	blend_out 12
+	levels avalanch garden toonarmy space_a cast_bug
+}

@@ -1,0 +1,76 @@
+anim {
+	file usfire2
+	action 6
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file hubin
+	action 12
+	blend_in 12
+	levels space
+}
+anim {
+	file hubout
+	action 13
+	blend_out 12
+	levels space
+}
+anim {
+	file usfire5
+	action 6
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file hubin
+	action 12
+	blend_in 12
+	levels space
+}
+anim {
+	file hubout
+	action 13
+	blend_out 12
+	levels space
+}
+anim {
+	file usfire6
+	action 6
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file hubin
+	action 12
+	blend_in 12
+	levels space
+}
+anim {
+	file hubout
+	action 13
+	blend_out 12
+	levels space
+}
+anim {
+	file usfire7
+	action 6
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file hubin
+	action 12
+	blend_in 12
+	levels space
+}
+anim {
+	file hubout
+	action 13
+	blend_out 12
+	levels space
+}

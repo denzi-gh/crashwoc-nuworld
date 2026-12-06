@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "app.h"
+#include "gfx/pcfx.h"
 #include "gfx/interp.h"
 #include "gfx/rndr.h"
 #include "nu3d/nucamera.h"
@@ -20,6 +21,7 @@
 #include "numath/nutrig.h"
 #include "numath/nuvec.h"
 #include "nups2/nups2types.h"
+#include "port/gscnpc_bridge.h"
 #include "port/wide.h"
 
 int NuPs2ScreenSwap(int vsync);
@@ -150,7 +152,8 @@ void NuRndrOTFlush(void)
 }
 
 /* Buckets by view z (XFormVuTriZ), far to near; retail drops a batch over 0x800 triangles or with no item left. */
-void nw_rndr_ot_batch(struct numtx_s *mtx, struct numtl_s *mtl, const NwGpuMesh *mesh, struct nutristream_s *batch)
+void nw_rndr_ot_batch(struct numtx_s *mtx, struct numtl_s *mtl, const NwGpuMesh *mesh, struct nutristream_s *batch,
+                      bool grass)
 {
     static float depth[NW_OT_TRIS];
     static uint16_t bucket[NW_OT_TRIS];
@@ -185,6 +188,7 @@ void nw_rndr_ot_batch(struct numtx_s *mtx, struct numtl_s *mtl, const NwGpuMesh 
         }
     }
     item->cmd.mesh = mesh;
+    item->cmd.grass = grass;
     item->cmd.count = n;
     item->idx = idx;
     nw_rndr_ot_insert(item, batchz);
@@ -325,6 +329,12 @@ void NuRndrWater(void)
     NwVuSpriteVertex q[4], *v;
 
     if (NuRndrWaterLevel > -10000.0f && NuRndrWaterLevel > global_camera.mtx._31 - 0.5f) {
+        if (nw_pcfx_enabled()) {
+            /* With the PC's own screen effects the one frame this draws (a level whose camera starts under the
+               height nothing ever set) is left out: it works in the legacy effects' surface. */
+            NuRndrWaterLevel = -10000.0f;
+            return;
+        }
         struct numtx_s *pcs = NuCameraGetPCSMtx();
         int ang = NuAtan2D(global_camera.mtx._11, global_camera.mtx._21);
         nearpnt.x = 0.0f;
@@ -629,11 +639,14 @@ static float nw_rndr_radius(const struct nuvec_s *min, const struct nuvec_s *max
 }
 
 /* Returns retail's clip state: 0 out of view, 1 in view, 2 partly. */
-int NuRndrGScnObj(struct nugobj_s *gobj, struct numtx_s *wm)
+static int nw_rndr_scene_object(struct nugobj_s *gobj, struct numtx_s *wm, bool grass)
 {
     struct numtx_s mtx;
     struct numtx_s offset;
     int clip = -1;
+    if (nw_gsp_draw_object(gobj, wm, &clip)) {
+        return clip; /* a PC scene's object: the PC renderer's meshes (gfx/scenepc.h) */
+    }
     int n = gobj->ngobjs;
     int instanced = n > 1;
     NwInterpScope scope = nw_interp_begin(wm, gobj, wm, nw_rndr_radius(&gobj->min, &gobj->max));
@@ -666,10 +679,11 @@ int NuRndrGScnObj(struct nugobj_s *gobj, struct numtx_s *wm)
                     nw_interp_at((uint32_t)n, g, pass);
                     rndrstream_3d = &mtl->rs;
                     if (geom->tristream) {
-                        nw_rndr_ot_batch(m, mtl, geom->dmastream, geom->tristream);
+                        nw_rndr_ot_batch(m, mtl, geom->dmastream, geom->tristream, grass);
                     } else if (geom->dmastream) {
                         NwCmd *c = nw_rndr_cmd(rndrstream_3d, NW_CMD_DRAW);
                         c->mesh = geom->dmastream;
+                        c->grass = grass;
                     }
                 }
             }
@@ -680,6 +694,7 @@ int NuRndrGScnObj(struct nugobj_s *gobj, struct numtx_s *wm)
                 if (fgeom->dmastream) {
                     NwCmd *c = nw_rndr_cmd(rndrstream_3d, NW_CMD_SPRITES);
                     c->sprites = fgeom->dmastream;
+                    c->grass = grass;
                 }
             }
         }
@@ -689,12 +704,25 @@ int NuRndrGScnObj(struct nugobj_s *gobj, struct numtx_s *wm)
     return clip;
 }
 
+int NuRndrGScnObj(struct nugobj_s *gobj, struct numtx_s *wm)
+{
+    return nw_rndr_scene_object(gobj, wm, false);
+}
+
+int nw_rndr_grass(struct nugobj_s *gobj, struct numtx_s *wm)
+{
+    return nw_rndr_scene_object(gobj, wm, true);
+}
+
 /* As NuRndrGScnObj but along next_gobj, never through the ordering table, no forced material table under one. */
 int NuRndrGobj(struct nugobj_s *gobj, struct numtx_s *wm)
 {
     struct numtx_s mtx;
     struct numtx_s offset;
     int clip = -1;
+    if (nw_gsp_draw_object(gobj, wm, &clip)) {
+        return clip;
+    }
     int instanced = gobj->next_gobj != 0;
     NwInterpScope scope = nw_interp_begin(wm, gobj, wm, nw_rndr_radius(&gobj->min, &gobj->max));
     for (uint32_t link = 0; gobj; gobj = gobj->next_gobj, link++) {
@@ -744,12 +772,13 @@ int NuRndrGobj(struct nugobj_s *gobj, struct numtx_s *wm)
     return clip;
 }
 
-/* Like retail it skips next_gobj and ignores njoints and joints; skinskipix is -1 in retail and nothing sets it. */
-int NuRndrGobjSkin(struct nugobj_s *gobj, struct numtx_s *wm, int njoints, struct numtx_s *joints, u32 *weights,
-                   int vis)
+static NwMorphWeights retail_weights(const u32 *packet)
 {
-    (void)njoints;
-    (void)joints;
+    return packet ? (NwMorphWeights){(const float *)(packet + 6), packet[5]} : (NwMorphWeights){0};
+}
+
+static int render_skin(struct nugobj_s *gobj, struct numtx_s *wm, NwMorphWeights weights, int vis)
+{
     if (!vis) {
         return vis;
     }
@@ -772,9 +801,15 @@ int NuRndrGobjSkin(struct nugobj_s *gobj, struct numtx_s *wm, int njoints, struc
     return vis;
 }
 
-/* Skin palette is INV_WT x mtx_array, dwa[ix] the layer's weights; hgobj_enabled is 1 in retail, nothing clears it. */
-int NuHGobjRndrMtxDwa(struct NUHGOBJ_s *hobj, struct numtx_s *wm, int nlayers, short *layer, struct numtx_s *mtx_array,
-                      float **dwa)
+int NuRndrGobjSkin(struct nugobj_s *gobj, struct numtx_s *wm, int njoints, struct numtx_s *joints, u32 *weights, int vis)
+{
+    (void)njoints;
+    (void)joints;
+    return render_skin(gobj, wm, retail_weights(weights), vis);
+}
+
+static int render_hgobj(struct NUHGOBJ_s *hobj, struct numtx_s *wm, int nlayers, short *layer,
+                        struct numtx_s *mtx_array, float **dwa, const NwMorphWeights *faces)
 {
     struct numtx_s mtx;
     int rv = 0;
@@ -813,7 +848,7 @@ int NuHGobjRndrMtxDwa(struct NUHGOBJ_s *hobj, struct numtx_s *wm, int nlayers, s
         if (ix < 0 || ix >= hobj->num_layers) {
             continue;
         }
-        float *weights = dwa ? dwa[ix] : 0;
+        NwMorphWeights weights = faces ? faces[ix] : retail_weights(dwa ? (const u32 *)dwa[ix] : NULL);
         struct NULAYERDATA_s *l = &hobj->layers[ix];
         for (int set = 0; set < 2; set++) {
             struct nugobj_s **gobjs = set ? l->blend_gobjs : l->gobjs;
@@ -831,17 +866,29 @@ int NuHGobjRndrMtxDwa(struct NUHGOBJ_s *hobj, struct numtx_s *wm, int nlayers, s
             NuMtxMulArrayVU0(nw_rndr_joints(hobj->num_joints), hobj->INV_WT, mtx_array, hobj->num_joints);
             if (l->skin_gobj) {
                 nw_interp_at((uint32_t)ix, 2, 0);
-                rv |= NuRndrGobjSkin(l->skin_gobj, wm, hobj->num_joints, mtx_array, (u32 *)weights, vis);
+                rv |= render_skin(l->skin_gobj, wm, weights, vis);
             }
             if (l->blend_skin_gobj) {
                 nw_interp_at((uint32_t)ix, 3, 0);
-                rv |= NuRndrGobjSkin(l->blend_skin_gobj, wm, hobj->num_joints, mtx_array, (u32 *)weights, vis);
+                rv |= render_skin(l->blend_skin_gobj, wm, weights, vis);
             }
         }
     }
     nw_rndr_model_end();
     nw_interp_end(scope);
     return rv;
+}
+
+int NuHGobjRndrMtxDwa(struct NUHGOBJ_s *hobj, struct numtx_s *wm, int nlayers, short *layer,
+                      struct numtx_s *palette, float **dwa)
+{
+    return render_hgobj(hobj, wm, nlayers, layer, palette, dwa, NULL);
+}
+
+int nw_rndr_hgobj(struct NUHGOBJ_s *model, struct numtx_s *world, int count, short *layers,
+                  struct numtx_s *palette, const NwMorphWeights *faces)
+{
+    return render_hgobj(model, world, count, layers, palette, NULL, faces);
 }
 
 void NuHGobjRndr(void *hobj, struct numtx_s *mtx, int nlayers, short *layer)
@@ -1099,10 +1146,37 @@ void NuRndrTrail(int trailpt, struct nurndrtrail_s *trail, int trailcount)
 _Static_assert(sizeof(NwPtl) == sizeof(struct debpart_s), "debpart_s");
 _Static_assert(sizeof(((NwPtlList *)0)->tri) == sizeof(((struct debdma_s *)0)->tri), "debdma_s.tri");
 
+/* src/port/ptlpcbridge.c: the look of an effect read from a PTL 22 file, for the PC path (gfx/pcptl.h); NULL: the
+   legacy path draws the group. */
+const NwPcPtl *nw_ptlpc_look(const struct debdma_s *list);
+
 /* Sets are linked by NEXT tags (LinkDmaParticalSets' offset), RET on the last; mode's screen clamp is moot here. */
+const void *nw_rndr_particle_own[4];
+const float *nw_rndr_particle_own_xform[4];
+bool nw_rndr_particle_own_hidden[4];
+
 void NuRndrParticleGroup(struct debchunk_s *chunk, struct debdma_s *list, struct numtl_s *mtl, struct numtx_s *mtx,
                          int mode, float time)
 {
+    struct numtx_s moved;
+    bool own = false;
+    for (int k = 0; k < 4; k++) {
+        if (nw_rndr_particle_own[k] && nw_rndr_particle_own[k] == (const void *)list && nw_rndr_particle_own_hidden[k]) {
+            return;
+        }
+        if (nw_rndr_particle_own[k] && nw_rndr_particle_own[k] == (const void *)list && nw_rndr_particle_own_xform[k]) {
+            const float *a = &mtx->_00, *b = nw_rndr_particle_own_xform[k];
+            float *d = &moved._00;
+            for (int r = 0; r < 4; r++) {
+                for (int c = 0; c < 4; c++) {
+                    d[r * 4 + c] = a[r * 4] * b[c] + a[r * 4 + 1] * b[4 + c] + a[r * 4 + 2] * b[8 + c] + a[r * 4 + 3] * b[12 + c];
+                }
+            }
+            mtx = &moved;
+            own = true;
+            break;
+        }
+    }
     NwPtlList *l;
     NwPtl *ptls;
     (void)mode;
@@ -1120,7 +1194,9 @@ void NuRndrParticleGroup(struct debchunk_s *chunk, struct debdma_s *list, struct
     NuRndrSetLocalMtx(mtx, 1);
     NuRndrStreamAddMtl(rndrstream_ptl, mtl);
     NwInterpScope scope = nw_interp_begin(chunk, list, mtx, 0.0f);
-    nw_rndr_particles(rndrstream_ptl, n * 32, &l, &ptls);
+    NwCmd *cmd = nw_rndr_particles(rndrstream_ptl, n * 32, &l, &ptls);
+    cmd->ptl_own = own;
+    ((NwRecord *)cmd)->pcptl = nw_ptlpc_look(list);
     nw_interp_end(scope);
     memset(l, 0, sizeof(*l));
     l->head[1] = list->grav;
@@ -1131,6 +1207,26 @@ void NuRndrParticleGroup(struct debchunk_s *chunk, struct debdma_s *list, struct
     for (uint32_t i = 0; i < n; i++) {
         memcpy(&ptls[i * 32], sets[i]->parts, sizeof(sets[i]->parts));
     }
+}
+
+/* A mode pc emitter's particles (src/port/ptlpcbridge.c): the record NuRndrParticleGroup makes, with every particle
+   at once instead of sets of 32, drawn by the PC path with look. src and obj key its interpolation. */
+void nw_rndr_pc_particles(const void *src, const void *obj, const NwPtl *parts, uint32_t n, struct numtl_s *mtl,
+                          struct numtx_s *mtx, float grav, float time, const int32_t uv[8], const NwPcPtl *look)
+{
+    NwPtlList *l;
+    NwPtl *ptls;
+    NuRndrSetLocalMtx(mtx, 1);
+    NuRndrStreamAddMtl(rndrstream_ptl, mtl);
+    NwInterpScope scope = nw_interp_begin(src, obj, mtx, 0.0f);
+    NwCmd *cmd = nw_rndr_particles(rndrstream_ptl, n, &l, &ptls);
+    ((NwRecord *)cmd)->pcptl = look;
+    nw_interp_end(scope);
+    memset(l, 0, sizeof(*l));
+    l->head[1] = grav;
+    l->head[3] = time;
+    memcpy(l->uv, uv, sizeof(l->uv));
+    memcpy(ptls, parts, n * sizeof(*ptls));
 }
 
 /* Retail's packet: RET tag, S-32 unpack to VU 0x63, count at u32 [5]; NuHGobjEvalDwa* write weights from [6] on. */

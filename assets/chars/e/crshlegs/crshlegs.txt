@@ -1,0 +1,7 @@
+anim {
+	file cutbttm
+	action 16
+	blend_in 6
+	blend_out 6
+	except_levels space
+}

@@ -1,0 +1,8 @@
+anim {
+	file subidle
+	action 98
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}

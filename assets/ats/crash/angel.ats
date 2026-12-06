@@ -1,0 +1,22 @@
+;;
+;; Script ATS V2
+;; Crash as an angel
+;; The angel's image while the player is one.
+;; game.signal.1 is the game's word for it.
+;; In place of the original script angel (ats\crash\angel.ats).
+;;
+
+ats 2 angel
+
+time        frames 60
+
+sequence plain {
+	frames      0..0
+	step        1
+}
+
+sequence other {
+	frames      1..1
+	step        1
+	while       game.signal.1
+}

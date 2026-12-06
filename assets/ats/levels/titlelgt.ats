@@ -1,0 +1,17 @@
+;;
+;; Script ATS V2
+;; The title's lightning
+;; A flash of two frames now and then.
+;; In place of the original script TitleLgt (ats\levels\titlelgt.ats).
+;;
+
+ats 2 TitleLgt
+
+time        frames 60
+
+sequence flash {
+	image       1 2
+	rest        0
+	period      64
+	jitter      15/16 42
+}

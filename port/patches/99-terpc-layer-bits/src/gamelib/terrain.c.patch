@@ -1,0 +1,272 @@
+--- a/src/gamelib/terrain.c
++++ b/src/gamelib/terrain.c
+@@ -1434,3 +1434,3 @@
+ 
+-void NewScan(struct nuvec_s *ppos, s32 extramask, s32 platscan) {
++void NewScan(struct nuvec_s *ppos, u64 extramask, s32 platscan) {
+     struct nuvec_s pos;
+@@ -1503,3 +1503,3 @@
+                     if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+-                        (tminz < ter->maxz) && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
++                        (tminz < ter->maxz) && TerrainLayerMatches(ter->info[1], extramask) &&
+                         (hitdata < maxdata || nw_terpc_hit_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata))) {
+@@ -1624,3 +1624,3 @@
+                     if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+-                        (tminz < ter->maxz) && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
++                        (tminz < ter->maxz) && TerrainLayerMatches(ter->info[1], extramask) &&
+                         (hitdata < maxdata || nw_terpc_hit_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata))) {
+@@ -1661,3 +1661,3 @@
+                 if (maxx >= lo[0] && minx <= hi[0] && maxz >= lo[2] && minz <= hi[2] &&
+-                    (ter->info[1] == 0 || (ter->info[1] & extramask)) &&
++                    TerrainLayerMatches(ter->info[1], extramask) &&
+                     (hitdata < maxdata || nw_terpc_hit_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata))) {
+@@ -1709,3 +1709,3 @@
+                                 if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+-                                    (tminz < ter->maxz) && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
++                                    (tminz < ter->maxz) && TerrainLayerMatches(ter->info[1], extramask) &&
+                                     (hitdata < maxdata || nw_terpc_hit_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata))) {
+@@ -1745,3 +1745,3 @@
+ 
+-void NewScanRot(struct nuvec_s *ppos, s32 extramask) {
++void NewScanRot(struct nuvec_s *ppos, u64 extramask) {
+     struct nuvec_s pos;
+@@ -1822,3 +1822,3 @@
+                     if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+-                        (tminz < ter->maxz) && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
++                        (tminz < ter->maxz) && TerrainLayerMatches(ter->info[1], extramask) &&
+                         (hitdata < maxdata || nw_terpc_motion_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata, 0))) {
+@@ -1944,3 +1944,3 @@
+                     if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+-                        (tminz < ter->maxz) && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
++                        (tminz < ter->maxz) && TerrainLayerMatches(ter->info[1], extramask) &&
+                         (hitdata < maxdata || nw_terpc_motion_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata, 0))) {
+@@ -2011,3 +2011,3 @@
+                     for (c = group->count; c > 0; c--, ter++) {
+-                        if (((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) && (hitdata < maxdata || nw_terpc_motion_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata, 0))) {
++                        if (TerrainLayerMatches(ter->info[1], extramask) && (hitdata < maxdata || nw_terpc_motion_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata, 0))) {
+                             rotpnts[0].x = ter->pnts[0].x;
+@@ -2118,3 +2118,3 @@
+                             if ((tmaxx >= ter->minx) && (tminx < ter->maxx) && (tmaxz >= ter->minz) &&
+-                                (tminz < ter->maxz) && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
++                                (tminz < ter->maxz) && TerrainLayerMatches(ter->info[1], extramask) &&
+                                 (hitdata < maxdata || nw_terpc_motion_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata, 0))) {
+@@ -3567,2 +3567,3 @@
+         group = (TerrainGroupType *)mbuf2->model;
++        u64 layer_mask = nw_terpc_query_mask(NW_TERPC_QUERY_MOVEMENT, 0xFFFFu);
+         if (TerI->yscale == 1.0f) {
+@@ -3570,2 +3571,6 @@
+                 for (c = group->count, ter = (tertype *)(group + 1); c > 0; c--) {
++                    if (!TerrainLayerMatches(ter->info[1], layer_mask)) {
++                        ter++;
++                        continue;
++                    }
+                     *HitData++ = ter;
+@@ -3584,2 +3589,6 @@
+                 for (c = group->count, ter = (tertype *)(group + 1); c > 0; c--) {
++                    if (!TerrainLayerMatches(ter->info[1], layer_mask)) {
++                        ter++;
++                        continue;
++                    }
+                     pnts[0].x = ter->pnts[0].x;
+@@ -3671,2 +3680,6 @@
+                 for (c = group->count, ter = (tertype *)(group + 1); c > 0; c--) {
++                    if (!TerrainLayerMatches(ter->info[1], layer_mask)) {
++                        ter++;
++                        continue;
++                    }
+                     tertype *scaled = (HitData < MaxData || nw_terpc_hit_room(TerI->hitdata, &HitData, &LastWrite, &MaxData))
+@@ -4147,3 +4160,3 @@
+     pos = *ppos;
+-    NewScan(&pos, 0, 0);
++    NewScan(&pos, nw_terpc_query_mask(NW_TERPC_QUERY_SHADOW, 0), 0);
+     NewCast(&pos, 5.0f);
+@@ -4153,3 +4166,3 @@
+ 
+-f32 NewShadowMask(struct nuvec_s *ppos, f32 size, s32 extramask) {
++f32 NewShadowMask(struct nuvec_s *ppos, f32 size, u64 extramask) {
+     struct nuvec_s pos;
+@@ -4177,3 +4190,3 @@
+     pos = *ppos;
+-    NewScan(&pos, 0, 0);
++    NewScan(&pos, nw_terpc_query_mask(NW_TERPC_QUERY_SHADOW, 0), 0);
+     NewCast(&pos, tol);
+@@ -4183,3 +4196,3 @@
+ 
+-f32 NewShadowTolMask(struct nuvec_s *ppos, f32 size, f32 tol, s32 extramask) {
++f32 NewShadowTolMask(struct nuvec_s *ppos, f32 size, f32 tol, u64 extramask) {
+     struct nuvec_s pos;
+@@ -4207,3 +4220,3 @@
+     pos = *ppos;
+-    NewScan(&pos, 0, 1);
++    NewScan(&pos, nw_terpc_query_mask(NW_TERPC_QUERY_SHADOW, 0), 1);
+     NewCast(&pos, 5.0f);
+@@ -4213,3 +4226,3 @@
+ 
+-f32 NewShadowMaskPlat(struct nuvec_s *ppos, f32 size, s32 extramask) {
++f32 NewShadowMaskPlat(struct nuvec_s *ppos, f32 size, u64 extramask) {
+     struct nuvec_s pos;
+@@ -4228,3 +4241,3 @@
+ 
+-f32 NewShadowMaskPlatRot(struct nuvec_s *ppos, f32 size, s32 extramask) {
++f32 NewShadowMaskPlatRot(struct nuvec_s *ppos, f32 size, u64 extramask) {
+     struct nuvec_s pos;
+@@ -4252,3 +4265,3 @@
+     pos = *ppos;
+-    NewScan(&pos, 0, 1);
++    NewScan(&pos, nw_terpc_query_mask(NW_TERPC_QUERY_SHADOW, 0), 1);
+     NewCast(&pos, tol);
+@@ -4258,3 +4271,3 @@
+ 
+-f32 NewShadowTolMaskPlat(struct nuvec_s *ppos, f32 size, f32 tol, s32 extramask) {
++f32 NewShadowTolMaskPlat(struct nuvec_s *ppos, f32 size, f32 tol, u64 extramask) {
+     struct nuvec_s pos;
+@@ -4455,5 +4468,5 @@
+     if (handel == 0) {
+-        return NewScanHandelFull(pos, vel, platscan, 0, size);
++        return NewScanHandelFull(pos, vel, platscan, nw_terpc_query_mask(NW_TERPC_QUERY_HANDLE, 0), size);
+     } else {
+-        return NewScanHandelSubset(handel, pos, vel, 0, size);
++        return NewScanHandelSubset(handel, pos, vel, nw_terpc_query_mask(NW_TERPC_QUERY_HANDLE, 0), size);
+     }
+@@ -4584,3 +4597,3 @@
+     TerI->impactadj = 0.00001f;
+-    ScanTerrain(1, 0);
++    ScanTerrain(1, nw_terpc_query_mask(NW_TERPC_QUERY_MOVEMENT, 0));
+ 
+@@ -4795,3 +4808,3 @@
+     TerI->impactadj = 0.00001f;
+-    ScanTerrain(1, 0);
++    ScanTerrain(1, nw_terpc_query_mask(NW_TERPC_QUERY_MOVEMENT, 0));
+ 
+@@ -4927,3 +4940,3 @@
+     TerI->impactadj = 0.00001f;
+-    ScanTerrain(0, 0);
++    ScanTerrain(0, nw_terpc_query_mask(NW_TERPC_QUERY_RAY, 0));
+     DerotateMovementVector();
+@@ -4939,3 +4952,3 @@
+ 
+-s32 NewRayCastMask(struct nuvec_s *vpos, struct nuvec_s *vvel, f32 size, s32 extramask) {
++s32 NewRayCastMask(struct nuvec_s *vpos, struct nuvec_s *vvel, f32 size, u64 extramask) {
+     if (CurTerr == 0) {
+@@ -4996,3 +5009,3 @@
+     TerI->impactadj = impactadj;
+-    ScanTerrain(platscan, 0);
++    ScanTerrain(platscan, nw_terpc_query_mask(NW_TERPC_QUERY_RAY, 0));
+     DerotateMovementVector();
+@@ -5009,3 +5022,3 @@
+ s32 NewRayCastSetMask(struct nuvec_s *vpos, struct nuvec_s *vvel, f32 size, f32 timeadj,
+-                      f32 impactadj, s32 platscan, s32 extramask) {
++                      f32 impactadj, s32 platscan, u64 extramask) {
+     if (CurTerr == 0) {
+@@ -5043,3 +5056,3 @@
+ 
+-short *NewScanHandelFull(struct nuvec_s *vpos, struct nuvec_s *vvel, s32 platscan, s32 extramask,
++short *NewScanHandelFull(struct nuvec_s *vpos, struct nuvec_s *vvel, s32 platscan, u64 extramask,
+                          f32 size) {
+@@ -5151,3 +5164,3 @@
+                                     (tminz < ter->maxz) && (tmaxy >= ter->miny) && (tminy < ter->maxy) &&
+-                                    ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
++                                    TerrainLayerMatches(ter->info[1], extramask) &&
+                                     (HitData < MaxData || (dynamic ? nw_terpc_handle_room(&scandata, &HitData, &LastWrite, &MaxData, &platform_start)
+@@ -5251,4 +5264,3 @@
+                                     (tminz < ter->maxz) && (tmaxy >= ter->miny) && (tminy < ter->maxy) &&
+-                                    (platinrange = 1, ((ter->info[1] == 0) ||
+-                                                           ((ter->info[1] & extramask) != 0)) &&
++                                    (platinrange = 1, TerrainLayerMatches(ter->info[1], extramask) &&
+                                                           (HitData < MaxData || (dynamic ? nw_terpc_handle_room(&scandata, &HitData, &LastWrite, &MaxData, &platform_start)
+@@ -5283,3 +5295,3 @@
+                             platinrange = 1;
+-                            if (((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
++                            if (TerrainLayerMatches(ter->info[1], extramask) &&
+                                 (HitData < MaxData || (dynamic ? nw_terpc_handle_room(&scandata, &HitData, &LastWrite, &MaxData, &platform_start)
+@@ -5422,3 +5434,3 @@
+ 
+-short *NewScanHandelSubset(short *handel, struct nuvec_s *vpos, struct nuvec_s *vvel, s32 extramask,
++short *NewScanHandelSubset(short *handel, struct nuvec_s *vpos, struct nuvec_s *vvel, u64 extramask,
+                            f32 size) {
+@@ -5536,3 +5548,3 @@
+                             (tmaxy >= (*curter)->miny) && (tminy < (*curter)->maxy) &&
+-                            (((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0)) &&
++                            TerrainLayerMatches((*curter)->info[1], extramask) &&
+                             (HitData < MaxData || (dynamic ? nw_terpc_handle_room(&scandata, &HitData, &LastWrite, &MaxData, &platform_start)
+@@ -5555,3 +5567,3 @@
+                     for (lp = *CurData; lp > 0; lp--, curter++) {
+-                        if ((((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0)) &&
++                        if (TerrainLayerMatches((*curter)->info[1], extramask) &&
+                             (((*curter)->pnts[0].x > tminx) || ((*curter)->pnts[1].x > tminx) ||
+@@ -5589,3 +5601,3 @@
+                         (tmaxy >= (*curter)->miny) && (tminy < (*curter)->maxy) &&
+-                        (((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0)) &&
++                        TerrainLayerMatches((*curter)->info[1], extramask) &&
+                         (HitData < MaxData || (dynamic ? nw_terpc_handle_room(&scandata, &HitData, &LastWrite, &MaxData, &platform_start)
+@@ -5637,3 +5649,3 @@
+ 
+-void ScanTerrainHandel(s32 extramask, short *Handel) {
++void ScanTerrainHandel(u64 extramask, short *Handel) {
+     s32 HitCnt;
+@@ -5761,3 +5773,3 @@
+                             (tmaxy >= (*curter)->miny) && (tminy < (*curter)->maxy) &&
+-                            (((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0)) &&
++                            TerrainLayerMatches((*curter)->info[1], extramask) &&
+                             (HitData < MaxData || nw_terpc_motion_room(TerI->hitdata, &HitData, &LastWrite, &MaxData, 0))) {
+@@ -5778,3 +5790,3 @@
+                     for (lp = *CurData; lp > 0; lp--, curter++) {
+-                        if ((((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0)) &&
++                        if (TerrainLayerMatches((*curter)->info[1], extramask) &&
+                             (((*curter)->pnts[0].x > tminx) || ((*curter)->pnts[1].x > tminx) ||
+@@ -5809,3 +5821,3 @@
+                     (tmaxy >= (*curter)->miny) && (tminy < (*curter)->maxy) &&
+-                    (((*curter)->info[1] == 0) || (((*curter)->info[1] & extramask) != 0)) &&
++                    TerrainLayerMatches((*curter)->info[1], extramask) &&
+                     (HitData < MaxData || nw_terpc_motion_room(TerI->hitdata, &HitData, &LastWrite, &MaxData, 0))) {
+@@ -5876,3 +5888,3 @@
+     TerI->impactadj = impactadj;
+-    ScanTerrainHandel(0, handel);
++    ScanTerrainHandel(nw_terpc_query_mask(NW_TERPC_QUERY_HANDLE, 0), handel);
+     DerotateMovementVector();
+@@ -5938,3 +5950,3 @@
+ 
+-void ScanTerrainPlatform(s32 msituid, s32 extramask) {
++void ScanTerrainPlatform(s32 msituid, u64 extramask) {
+     s32 hitcnt;
+@@ -6075,3 +6087,3 @@
+                     platinrange = 1;
+-                    if (((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) && (hitdata < maxdata || nw_terpc_motion_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata, &TerI->PlatScanStart))) {
++                    if (TerrainLayerMatches(ter->info[1], extramask) && (hitdata < maxdata || nw_terpc_motion_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata, &TerI->PlatScanStart))) {
+                         rotpnts[0].x = ter->pnts[0].x;
+@@ -6182,3 +6194,3 @@
+                             platinrange = 1;
+-                            if (((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0)) &&
++                            if (TerrainLayerMatches(ter->info[1], extramask) &&
+                                 (hitdata < maxdata || nw_terpc_motion_room(TerI->hitdata, &hitdata, &lastwrite, &maxdata, &TerI->PlatScanStart))) {
+@@ -6290,3 +6302,4 @@
+     TerI->impactadj = 0.0f;
+-    ScanTerrainPlatform(TerrainPlatforms(CurTerr)[platid].terrno, 0);
++    ScanTerrainPlatform(TerrainPlatforms(CurTerr)[platid].terrno,
++                        nw_terpc_query_mask(NW_TERPC_QUERY_RAY, 0));
+     DerotateMovementVector();
+@@ -6304,3 +6317,3 @@
+ 
+-void ScanTerrain(s32 platscan, s32 extramask) {
++void ScanTerrain(s32 platscan, u64 extramask) {
+     s32 a;
+@@ -6448,3 +6461,3 @@
+                                             && (tminy < ter->maxy)
+-                                            && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))
++                                            && TerrainLayerMatches(ter->info[1], extramask)
+                                             && (HitData < MaxData || nw_terpc_motion_room(TerI->hitdata, &HitData, &LastWrite, &MaxData, &TerI->PlatScanStart))
+@@ -6581,3 +6594,3 @@
+                                     && (tminy < ter->maxy)
+-                                    && ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))
++                                    && TerrainLayerMatches(ter->info[1], extramask)
+                                     && (HitData < MaxData || nw_terpc_motion_room(TerI->hitdata, &HitData, &LastWrite, &MaxData, &TerI->PlatScanStart))
+@@ -6732,3 +6745,3 @@
+                             if (
+-                                ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))
++                                TerrainLayerMatches(ter->info[1], extramask)
+                                 && (HitData < MaxData || nw_terpc_motion_room(TerI->hitdata, &HitData, &LastWrite, &MaxData, &TerI->PlatScanStart))
+@@ -6897,3 +6910,3 @@
+                                     && (tminy < ter->maxy)
+-                                    && (platinrange = 1, ((ter->info[1] == 0) || ((ter->info[1] & extramask) != 0))
++                                    && (platinrange = 1, TerrainLayerMatches(ter->info[1], extramask)
+                                     && (HitData < MaxData || nw_terpc_motion_room(TerI->hitdata, &HitData, &LastWrite, &MaxData, &TerI->PlatScanStart)))

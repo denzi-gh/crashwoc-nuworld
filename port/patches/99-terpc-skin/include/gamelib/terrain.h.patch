@@ -1,0 +1,6 @@
+--- a/include/gamelib/terrain.h
++++ b/include/gamelib/terrain.h
+@@ -94,2 +94,3 @@
+ #define NW_TERPC_SHAPE_RECORD 0xC2
++#define NW_TERPC_SKIN_EMPTY 0xD6
+ #define NW_TERPC_EDGE_TAG 0xA0

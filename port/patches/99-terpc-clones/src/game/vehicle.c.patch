@@ -1,0 +1,45 @@
+--- a/src/game/vehicle.c
++++ b/src/game/vehicle.c
+@@ -2939,6 +2939,7 @@
+     Atlas->lastquat = Atlas->rotquat;
+     Atlas->lastnormal = SetNuVec(0.0f, 1.0f, 0.0f);
+     Atlas->platformid = -1;
++    Atlas->platform_generation = 0;
+     if (cre != 0) {
+         InitTrail();
+         Atlas->owner->obj.scale = Atlas->owner->obj.SCALE = 1.0f;
+@@ -3538,6 +3539,7 @@
+     NuVecScale(&rel, &up, -0.02f);
+     NewRayCastSetHandel(&pos, &rel, atlas->ball_radius, 0.0f, 0.0f, atlas->terrhandle);
+     atlas->platformid = TerrainPlatId();
++    atlas->platform_generation = TerrainPlatGeneration(atlas->platformid);
+     atlas->platformnormal = ShadNorm;
+     atlas->shadowy = NewShadowMask(&atlas->ball_pos, atlas->ball_radius, -1);
+     if (atlas->shadowy == 2000000.0f || (atlas->onground & 1) == 0 ||
+@@ -3597,11 +3599,15 @@
+     if (AtlasFrame == 0x11E) {
+         tttt++;
+     }
++    if (atlas->platform_generation != TerrainPlatGeneration(atlas->platformid)) {
++        atlas->platformid = -1;
++    }
+     if (atlas->platformid != -1) {
+         onplat = 1;
+     } else if (NewRayCastSetHandel(&atlas->ball_pos, &v000, atlas->ball_radius, 0.01f, 0.0f, atlas->terrhandle) & 0x10) {
+         onplat = 2;
+         atlas->platformid = TerrainPlatId();
++        atlas->platform_generation = TerrainPlatGeneration(atlas->platformid);
+         atlas->platformnormal = ShadNorm;
+         if (atlas->platformid == -1) {
+             onplat = 0;
+@@ -3611,6 +3617,10 @@
+         return;
+     }
+     TerrainPlatGetMtx(atlas->platformid, &oldmtx, &curmtx);
++    if (!curmtx) {
++        atlas->platformid = -1;
++        return;
++    }
+     NuVecInvMtxTransform(&local, &atlas->ball_pos, oldmtx);
+     NuVecMtxTransform(&moved, &local, curmtx);
+     NuVecSub(&delta, &moved, &atlas->ball_pos);

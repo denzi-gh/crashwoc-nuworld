@@ -1,0 +1,28 @@
+;;
+;; Script ATS V2
+;; The original language in a V2 file: a legacy_script track.
+;; This is the V1 script CrtxBlnk (ats\cortex\crtxblnk.ats) as a program converts it: the same
+;; commands, values apart by spaces, under the V2 head. The game's own interpreter runs it, so
+;; it blinks on the same frames as the original and draws the same random numbers.
+;; blink.ats is the same eye written by hand as a sequence.
+;;
+
+ats 2 CrtxBlnk
+
+time        frames 60
+
+legacy_script {
+	scriptname CrtxBlnk
+
+Start:
+	rate 1 0            ;; two game frames an image
+	tex 0
+
+BlinkLoop:
+	wait 0 180          ;; open for a random while
+	tex 1
+	wait 0 7            ;; shut for a random moment
+	tex 2
+	tex 0
+	goto BlinkLoop
+}

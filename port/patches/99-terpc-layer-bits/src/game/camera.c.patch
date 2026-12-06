@@ -1,0 +1,7 @@
+--- a/src/game/camera.c
++++ b/src/game/camera.c
+@@ -1639,3 +1639,3 @@
+         }
+-        height = NewShadowMask(&tmp, 0.0f, -1);
++        height = NewShadowMask(&tmp, 0.0f, nw_terpc_query_mask(NW_TERPC_QUERY_CAMERA, (u64)-1));
+         if (height == 2000000.0f) {

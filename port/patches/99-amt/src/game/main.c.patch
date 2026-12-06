@@ -1,0 +1,25 @@
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -251,6 +251,13 @@ extern void edobjObjectReset(void);
+ extern void edobjFileLoadObjects(char *name);
+ extern void edanimParamReset(void);
+ extern int edanimFileLoad(char *name);
++/* A level's animated objects can come from AMT when the retail ANM is absent. */
++#ifdef NW_HOST
++int nw_animpc_has_objects(const char *anm);
++#define NW_LEVEL_HAS_OBJECTS(name) (NuFileSize(name) > 0 || nw_animpc_has_objects(name))
++#else
++#define NW_LEVEL_HAS_OBJECTS(name) (NuFileSize(name) > 0)
++#endif
+ extern void edgraClumpsReset(void);
+ extern int edgraFileLoad(char *name);
+ extern void edgraInitAllClumps(void);
+@@ -585,7 +592,7 @@ void InitWorld(void)
+     edanimParamReset();
+     LOAD_MESSAGE("loading .anm file");
+     sprintf(tbuf, "%s.anm", LevelFileName);
+-    if (NuFileSize(tbuf) > 0) {
++    if (NW_LEVEL_HAS_OBJECTS(tbuf)) {
+         edanimFileLoad(tbuf);
+     }
+ 

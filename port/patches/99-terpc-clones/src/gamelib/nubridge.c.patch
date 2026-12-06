@@ -1,0 +1,27 @@
+--- a/src/gamelib/nubridge.c
++++ b/src/gamelib/nubridge.c
+@@ -211,18 +211,18 @@
+         bridge->yang = yang;
+         for (i = 0; i < sections; i++) {
+             bridge->inst[i] = instance[i];
++            NuMtxSetIdentity(&bridge->mtx[i]);
++            NuMtxPreRotateY(&bridge->mtx[i], bridge->yang);
++            t = i;
++            bridge->mtx[i]._30 = delta.x * t / (sections - 1) + start->x;
++            bridge->mtx[i]._31 = delta.y * t / (sections - 1) + start->y;
++            bridge->mtx[i]._32 = delta.z * t / (sections - 1) + start->z;
+             if (bridge->inst[i] != 0) {
+                 bridge->platinst[i] = NewPlatInst(&bridge->mtx[i], NuBridgeLookupInstanceIndex(instance[i]));
+                 PlatInstRotate(bridge->platinst[i], 1);
+             } else {
+                 bridge->platinst[i] = -1;
+             }
+-            NuMtxSetIdentity(&bridge->mtx[i]);
+-            NuMtxPreRotateY(&bridge->mtx[i], bridge->yang);
+-            t = i;
+-            bridge->mtx[i]._30 = delta.x * t / (sections - 1) + start->x;
+-            bridge->mtx[i]._31 = delta.y * t / (sections - 1) + start->y;
+-            bridge->mtx[i]._32 = delta.z * t / (sections - 1) + start->z;
+             bridge->pos[i].left.x = delta.x * t / (sections - 1) + start->x - side.x * width * 0.5f;
+             bridge->pos[i].left.y = delta.y * t / (sections - 1) + start->y;
+             bridge->pos[i].left.z = delta.z * t / (sections - 1) + start->z - side.z * width * 0.5f;

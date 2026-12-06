@@ -29,8 +29,14 @@ bool nw_game_start(NwGameEntry entry, int argc, char **argv);
 /* Any thread. */
 NwGameState nw_game_state(void);
 uint64_t nw_game_edges(void);
+/* The clock's edges as one step of the game sees them: read the first time the step asks, and the same until the
+   game hands its frame over. The clock's own thread counts on meanwhile, so nw_game_edges can change between two
+   objects of one frame; what must be one moment for the whole frame (the lights' animations, the sky's drives)
+   asks here. The game's thread only. */
+uint64_t nw_game_step_edges(void);
 /* Edges plus the fraction of a period since the last one (nw_clock_time). */
 double nw_game_edge_time(void);
+double nw_game_tick_seconds(void);
 /* Edges at the clock's rate plus what the running EE thread spent since the last one. */
 uint64_t nw_game_us(void);
 /* Stepped, it emits the edges it passes so IOP-only loops go on; in real time it stops short of the next edge. */

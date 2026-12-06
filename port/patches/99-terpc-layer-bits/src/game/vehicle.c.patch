@@ -1,0 +1,7 @@
+--- a/src/game/vehicle.c
++++ b/src/game/vehicle.c
+@@ -8169,3 +8169,3 @@
+                 Start.y += 10.0f;
+-                if (NewRayCastMask(&Start, &Rel, 0.0f, 0xFF) != 0) {
++                if (NewRayCastMask(&Start, &Rel, 0.0f, nw_terpc_query_mask(NW_TERPC_QUERY_VEHICLE, (u64)-1)) != 0) {
+                     struct nuvec_s Temp;

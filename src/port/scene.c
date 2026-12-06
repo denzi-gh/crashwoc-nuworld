@@ -8,6 +8,7 @@
 
 #include "gfx/gsc.h"
 #include "gfx/packet.h"
+#include "port/hgobjpc_bridge.h"
 #include "nu3d/nucamera.h"
 #include "nu3d/nufont.h"
 #include "nu3d/nugobj.h"
@@ -145,8 +146,12 @@ static void nw_scene_count(const struct nugobj_s *gobj, NwSceneInfo *info, float
     for (; gobj; gobj = gobj->next_gobj) {
         info->objects++;
         for (const struct nugeom_s *geom = gobj->geom; geom; geom = geom->next) {
-            const NwVifSkin *s = geom->skindma ? &((const NwGpuSkin *)geom->skindma)->skin : NULL;
-            info->tris += geom->dmastream ? ((const NwGpuMesh *)geom->dmastream)->mesh.ntris : 0;
+            /* a PC model's piece may have no vertices of its own: its part's then */
+            NwVifMesh rigid;
+            NwVifSkin skin;
+            const NwVifMesh *r = nw_hgp_piece_mesh(geom->dmastream, &rigid);
+            const NwVifSkin *s = nw_hgp_piece_skin((const NwGpuSkin *)geom->skindma, &skin);
+            info->tris += r ? r->ntris : 0;
             info->tris += s ? s->ntris : 0;
             for (uint32_t v = 0; s && v < s->nverts; v++) {
                 for (int k = 0; k < 3; k++) {
@@ -154,6 +159,8 @@ static void nw_scene_count(const struct nugobj_s *gobj, NwSceneInfo *info, float
                     hi[k] = fmaxf(hi[k], s->verts[v].pos[k]);
                 }
             }
+            nw_vif_free(&rigid);
+            nw_vif_skin_free(&skin);
         }
     }
 }

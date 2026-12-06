@@ -29,7 +29,8 @@ extern const size_t nw_hubgem_toml_size;
 
 extern s32 Level, Demo, GameMode, Paused, cutmovie, new_level, new_mode, fadeval, last_level, editor_active;
 extern s32 PLAYERCOUNT, stick_bits, stick_bits_db, gamesfx_effect_volume, WallSplCount;
-extern struct nuvec_s WallSplList[128];
+extern struct nuvec_s *nw_terpc_wall_points(void);
+extern bool nw_terpc_wall_add(const struct nuvec_s *segment, int retail_limit);
 extern int PANELOFF, NuRndrShadMaskCount;
 extern u16 new_lev_flags;
 extern float tumble_time, tumble_duration;
@@ -531,9 +532,9 @@ bool nw_hubgem_camera(struct cammtx_s *cam)
 
 static bool nw_hubgem_has_wall(int n, float x0, float z0, float x1, float z1)
 {
+    const struct nuvec_s *points = nw_terpc_wall_points();
     for (int i = 0; i + 1 < n; i += 2) {
-        if (WallSplList[i].x == x0 && WallSplList[i].z == z0 && WallSplList[i + 1].x == x1 &&
-            WallSplList[i + 1].z == z1) {
+        if (points[i].x == x0 && points[i].z == z0 && points[i + 1].x == x1 && points[i + 1].z == z1) {
             return true;
         }
     }
@@ -550,30 +551,29 @@ void nw_hubgem_walls(void)
         return;
     }
     NW_DEVIATION(hub_gem);
+    struct nuvec_s *points = nw_terpc_wall_points();
     int n = 0;
     for (int i = 0; i + 1 < WallSplCount; i += 2) {
-        float mx = (WallSplList[i].x + WallSplList[i + 1].x) * 0.5f;
-        float mz = (WallSplList[i].z + WallSplList[i + 1].z) * 0.5f;
+        float mx = (points[i].x + points[i + 1].x) * 0.5f;
+        float mz = (points[i].z + points[i + 1].z) * 0.5f;
         if (mx >= d->wall_open[0] && mz >= d->wall_open[1] && mx <= d->wall_open[2] && mz <= d->wall_open[3]) {
             continue;
         }
-        WallSplList[n++] = WallSplList[i];
-        WallSplList[n++] = WallSplList[i + 1];
-    }
-    for (int k = 0; k + 1 < d->wall_points && n + 2 <= 128; k++) {
-        float x0 = d->wall_add[2 * k], z0 = d->wall_add[2 * k + 1];
-        float x1 = d->wall_add[2 * k + 2], z1 = d->wall_add[2 * k + 3];
-        if (nw_hubgem_has_wall(n, x0, z0, x1, z1)) {
-            continue;
-        }
-        WallSplList[n].x = x0;
-        WallSplList[n].y = 0.0f;
-        WallSplList[n++].z = z0;
-        WallSplList[n].x = x1;
-        WallSplList[n].y = 0.0f;
-        WallSplList[n++].z = z1;
+        points[n++] = points[i];
+        points[n++] = points[i + 1];
     }
     WallSplCount = n;
+    for (int k = 0; k + 1 < d->wall_points; k++) {
+        float x0 = d->wall_add[2 * k], z0 = d->wall_add[2 * k + 1];
+        float x1 = d->wall_add[2 * k + 2], z1 = d->wall_add[2 * k + 3];
+        if (nw_hubgem_has_wall(WallSplCount, x0, z0, x1, z1)) {
+            continue;
+        }
+        struct nuvec_s segment[] = { { x0, 0.0f, z0 }, { x1, 0.0f, z1 } };
+        if (!nw_terpc_wall_add(segment, 128)) {
+            break;
+        }
+    }
 }
 
 void nw_hubgem_collide(struct obj_s *obj)

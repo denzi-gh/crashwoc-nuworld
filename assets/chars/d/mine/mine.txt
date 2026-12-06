@@ -1,0 +1,6 @@
+anim {
+	file bob
+	action 34
+	cycle
+	except_levels space
+}

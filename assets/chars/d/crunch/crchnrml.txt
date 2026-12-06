@@ -1,0 +1,126 @@
+anim {
+	file b\uscrn02
+	action 6
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file b\hubin
+	action 12
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file b\hubout
+	action 13
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file c\uscrn07
+	action 6
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file b\hubin
+	action 12
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file b\hubout
+	action 13
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file c\uscrn10
+	action 6
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file b\hubin
+	action 12
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file b\hubout
+	action 13
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file c\uscrn19
+	action 6
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file b\hubin
+	action 12
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file b\hubout
+	action 13
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file b\uscrn21
+	action 6
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file b\hubin
+	action 12
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file b\hubout
+	action 13
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file b\uscrn12
+	action 6
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file b\hubin
+	action 12
+	blend_in 12
+	blend_out 12
+	levels space
+}
+anim {
+	file b\hubout
+	action 13
+	blend_in 12
+	blend_out 12
+	levels space
+}

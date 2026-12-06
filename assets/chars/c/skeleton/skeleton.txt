@@ -1,0 +1,686 @@
+anim {
+	file \a\crash\f\fall
+	action 25
+	blend_in 12
+	except_levels space
+}
+anim {
+	file \a\crash\a\bodyslam
+	action 65
+	blend_in 6
+	blend_out 6
+	except_levels space
+}
+anim {
+	file \a\crash\a\crawl
+	action 2
+	blend_in 12
+	blend_out 6
+	cycle
+	except_levels space
+}
+anim {
+	file \a\crash\a\crchdwn
+	action 3
+	speed 1.6
+	blend_in 6
+	blend_out 6
+	except_levels space
+}
+anim {
+	file \a\crash\a\crchidle
+	action 4
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}
+anim {
+	file \a\crash\a\crchstnd
+	action 5
+	speed 1.6
+	blend_in 6
+	blend_out 6
+	except_levels space
+}
+anim {
+	file \a\crash\a\land
+	action 48
+	blend_out 6
+	except_levels space
+}
+anim {
+	file \a\crash\a\run
+	action 58
+	speed 1.3
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}
+anim {
+	file \a\crash\a\runjump
+	action 68
+	blend_in 6
+	except_levels space
+}
+anim {
+	file \a\crash\a\slidattk
+	action 67
+	blend_in 6
+	blend_out 6
+	except_levels space
+}
+anim {
+	file \a\crash\a\sprint
+	action 72
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}
+anim {
+	file \a\crash\a\starjump
+	action 45
+	blend_in 6
+	blend_out 6
+	except_levels space
+}
+anim {
+	file \a\crash\a\tiptoe
+	action 83
+	speed 1.6
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}
+anim {
+	file \a\crash\a\walk
+	action 116
+	speed 1.2
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}
+anim {
+	file \a\crash\b\angelbsc
+	action 29
+	blend_in 6
+	blend_out 6
+	except_levels water_b space
+}
+anim {
+	file \a\crash\b\die
+	action 14
+	blend_in 6
+	blend_out 6
+	except_levels space
+}
+anim {
+	file \a\crash\b\hngabout
+	action 32
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}
+anim {
+	file \a\crash\b\hngpulup
+	action 54
+	speed 1.2
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}
+anim {
+	file \a\crash\b\hngwalk
+	action 77
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}
+anim {
+	file \a\crash\b\idle
+	action 34
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}
+anim {
+	file \a\crash\b\itch
+	action 35
+	blend_in 12
+	blend_out 12
+	idle
+	except_levels cold_a avalanch snow cold_b space
+}
+anim {
+	file \a\crash\b\jump
+	action 44
+	blend_out 12
+	except_levels space
+}
+anim {
+	file \a\crash\b\sbdyslam
+	action 75
+	blend_in 6
+	blend_out 6
+	joints_only
+	except_levels space
+}
+anim {
+	file \a\crash\b\scratch
+	action 36
+	blend_in 12
+	blend_out 12
+	idle
+	except_levels cold_a avalanch snow cold_b space
+}
+anim {
+	file \a\crash\b\sigh
+	action 61
+	blend_in 12
+	blend_out 12
+	except_levels cold_a avalanch snow cold_b space
+}
+anim {
+	file \a\crash\b\splatup
+	action 31
+	blend_out 6
+	except_levels space
+}
+anim {
+	file \a\crash\b\wade
+	action 114
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}
+anim {
+	file \a\crash\b\wumpatrk
+	action 37
+	blend_in 12
+	blend_out 12
+	idle
+	except_levels cold_a avalanch snow cold_b space
+}
+anim {
+	file \a\crash\c\coldfing
+	action 41
+	blend_in 12
+	blend_out 12
+	cycle
+	idle
+	levels cold_a avalanch snow cold_b
+}
+anim {
+	file \a\crash\c\cptrdown
+	action 90
+	blend_in 12
+	blend_out 12
+	cycle
+	levels fire_r cold_b
+}
+anim {
+	file \a\crash\c\cptridle
+	action 98
+	blend_in 12
+	blend_out 12
+	cycle
+	levels fire_r cold_b
+}
+anim {
+	file \a\crash\c\cptrleft
+	action 101
+	blend_in 12
+	blend_out 12
+	cycle
+	levels fire_r cold_b
+}
+anim {
+	file \a\crash\c\cptrrght
+	action 103
+	blend_in 12
+	blend_out 12
+	cycle
+	levels fire_r cold_b
+}
+anim {
+	file \a\crash\c\cptrup
+	action 112
+	blend_in 12
+	blend_out 12
+	cycle
+	levels fire_r cold_b
+}
+anim {
+	file \a\crash\c\gldridle
+	action 98
+	blend_in 6
+	blend_out 6
+	cycle
+	levels farm weath_b airship
+}
+anim {
+	file \a\crash\c\gldrleft
+	action 101
+	blend_in 6
+	blend_out 6
+	cycle
+	levels farm weath_b airship
+}
+anim {
+	file \a\crash\c\gldrrght
+	action 103
+	blend_in 6
+	blend_out 6
+	cycle
+	levels farm weath_b airship
+}
+anim {
+	file \a\crash\c\iceskid
+	action 64
+	speed 1.2
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}
+anim {
+	file \a\crash\c\iceslide
+	action 63
+	speed 1.2
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}
+anim {
+	file \a\crash\c\mechrun
+	action 104
+	speed 2
+	blend_in 6
+	blend_out 6
+	cycle
+	levels droid ballsof
+}
+anim {
+	file \a\crash\c\mechwalk
+	action 113
+	speed 1.6
+	blend_in 6
+	blend_out 6
+	cycle
+	levels droid fire_b ballsof
+}
+anim {
+	file \a\crash\c\shiver
+	action 40
+	speed 1.6
+	blend_in 12
+	blend_out 12
+	cycle
+	idle
+	levels cold_a avalanch snow cold_b
+}
+anim {
+	file \a\crash\d\bloondth
+	action 15
+	blend_in 6
+	blend_out 6
+	except_levels cold_a avalanch snow space_b cold_b space
+}
+anim {
+	file \a\crash\d\clddeath
+	action 15
+	speed 0.7
+	levels cold_a avalanch snow space_b cold_b
+}
+anim {
+	file \a\crash\d\cptrspin
+	action 105
+	cycle
+	levels fire_r cold_b
+}
+anim {
+	file \a\crash\d\dive
+	action 117
+	blend_in 6
+	blend_out 6
+	except_levels earth_b fire_b water_b weath_b space_b space
+}
+anim {
+	file \a\crash\d\drown
+	action 23
+	blend_in 30
+	blend_out 30
+	except_levels space
+}
+anim {
+	file \a\crash\d\kartdrv
+	action 104
+	speed 2
+	blend_in 12
+	blend_out 12
+	cycle
+	speed_by_distance
+	levels western
+}
+anim {
+	file \a\crash\d\mchjump
+	action 99
+	speed 1.5
+	blend_out 12
+	levels droid fire_b ballsof
+}
+anim {
+	file \a\crash\d\mchsjump
+	action 100
+	blend_out 12
+	levels droid fire_b ballsof
+}
+anim {
+	file \a\crash\d\mechidle
+	action 98
+	blend_in 12
+	blend_out 12
+	cycle
+	levels droid fire_b ballsof
+}
+anim {
+	file \a\crash\d\mosqdrve
+	action 98
+	blend_in 12
+	blend_out 12
+	cycle
+	joints_only
+	levels fire_fly
+}
+anim {
+	file \a\crash\d\subidle
+	action 98
+	blend_in 6
+	blend_out 6
+	cycle
+	levels water coral seashell
+}
+anim {
+	file \a\crash\e\bzidle
+	action 78
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}
+anim {
+	file \a\crash\e\bzshoot
+	action 79
+	blend_out 6
+	except_levels space
+}
+anim {
+	file \a\crash\e\bzshufle
+	action 80
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}
+anim {
+	file \a\crash\e\frzldzl
+	action 18
+	blend_in 6
+	blend_out 6
+	except_levels cold_a avalanch coral snow cold_b seashell space
+}
+anim {
+	file \a\crash\e\gayjump
+	action 46
+	blend_in 6
+	blend_out 6
+	except_levels space
+}
+anim {
+	file \a\crash\e\kartjump
+	action 99
+	blend_in 12
+	blend_out 12
+	levels western
+}
+anim {
+	file \a\crash\e\pickear
+	action 38
+	blend_in 12
+	blend_out 12
+	idle
+	except_levels cold_a avalanch snow cold_b space
+}
+anim {
+	file \a\crash\e\stubbs
+	action 16
+	blend_in 12
+	blend_out 12
+	levels western
+}
+anim {
+	file \a\crash\e\taunt
+	action 39
+	blend_in 12
+	blend_out 12
+	idle
+	except_levels cold_a avalanch snow cold_b space
+}
+anim {
+	file \a\crash\e\teeter
+	action 81
+	blend_in 6
+	blend_out 6
+	cycle
+	except_levels space
+}
+anim {
+	file \a\crash\e\tubdie
+	action 89
+	blend_in 12
+	blend_out 12
+	levels earth west_b
+}
+anim {
+	file \a\crash\e\tubidle
+	action 104
+	blend_in 12
+	blend_out 12
+	cycle
+	levels earth west_b
+}
+anim {
+	file \a\crash\e\tubleft
+	action 101
+	blend_in 12
+	blend_out 12
+	cycle
+	levels earth west_b
+}
+anim {
+	file \a\crash\e\tubright
+	action 103
+	blend_in 12
+	blend_out 12
+	cycle
+	levels earth west_b
+}
+anim {
+	file \a\crash\f\cuttop
+	action 16
+	blend_in 6
+	blend_out 6
+	levels castle castle_c
+}
+anim {
+	file \a\crash\f\gotgem
+	action 86
+	blend_in 12
+	levels hub
+}
+anim {
+	file \a\crash\f\jpdeath
+	action 89
+	blend_in 12
+	blend_out 12
+	levels west_a jungle
+}
+anim {
+	file \a\crash\f\jpdrive
+	action 104
+	blend_in 12
+	blend_out 12
+	cycle
+	levels west_a jungle
+}
+anim {
+	file \a\crash\f\jpleft
+	action 101
+	blend_in 12
+	blend_out 12
+	cycle
+	levels west_a jungle
+}
+anim {
+	file \a\crash\f\jpntrdth
+	action 91
+	blend_in 12
+	blend_out 12
+	levels west_a jungle
+}
+anim {
+	file \a\crash\f\jpright
+	action 103
+	blend_in 12
+	blend_out 12
+	cycle
+	levels west_a jungle
+}
+anim {
+	file \a\crash\f\nogem
+	action 85
+	blend_in 12
+	levels hub
+}
+anim {
+	file \a\crash\f\runll
+	action 50
+	speed 1.3
+	blend_in 12
+	blend_out 12
+	cycle
+	levels castle_c ballsof
+}
+anim {
+	file \a\crash\f\runlr
+	action 57
+	speed 1.3
+	blend_in 12
+	blend_out 12
+	cycle
+	levels castle_c ballsof
+}
+anim {
+	file \a\crash\f\splat
+	action 17
+	blend_in 6
+	blend_out 6
+	levels castle
+}
+anim {
+	file \a\crash\g\fmrun
+	action 104
+	speed 2.4
+	blend_in 12
+	blend_out 12
+	cycle
+	speed_by_distance
+	levels fire_b
+}
+anim {
+	file \a\crash\g\freeze
+	action 30
+	levels space_b
+}
+anim {
+	file \a\crash\g\gundown
+	action 109
+	blend_in 12
+	blend_out 12
+	cycle
+	levels droid fire_b ballsof
+}
+anim {
+	file \a\crash\g\gunfwd
+	action 107
+	blend_in 12
+	blend_out 12
+	cycle
+	levels droid fire_b ballsof
+}
+anim {
+	file \a\crash\g\gunlft
+	action 110
+	blend_in 12
+	blend_out 12
+	cycle
+	levels droid fire_b ballsof
+}
+anim {
+	file \a\crash\g\gunrgh
+	action 111
+	blend_in 12
+	blend_out 12
+	cycle
+	levels droid fire_b ballsof
+}
+anim {
+	file \a\crash\g\gunup
+	action 108
+	blend_in 12
+	blend_out 12
+	cycle
+	levels droid fire_b ballsof
+}
+anim {
+	file \a\crash\g\jpstill
+	action 98
+	blend_in 12
+	blend_out 12
+	cycle
+	levels west_a jungle
+}
+anim {
+	file \a\crash\g\shootfwd
+	action 92
+	blend_out 12
+	levels droid fire_b ballsof
+}
+anim {
+	file \a\crash\g\shootlft
+	action 95
+	blend_out 12
+	levels droid fire_b ballsof
+}
+anim {
+	file \a\crash\g\shootrgh
+	action 96
+	blend_out 12
+	levels droid fire_b ballsof
+}
+anim {
+	file \a\crash\g\shootup
+	action 93
+	blend_out 12
+	levels droid fire_b ballsof
+}

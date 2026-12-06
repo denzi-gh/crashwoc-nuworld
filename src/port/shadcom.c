@@ -7,8 +7,11 @@
 
 #include "gameplay/gameplay.h"
 #include "gfx/rndr.h"
+#include "nu3d/nucamera.h"
 #include "nw_convert.h"
 #include "port/heap.h"
+#include "port/lightpc.h"
+#include "port/shadcom_option.h"
 
 #define shadcom_srcfile ".\\shadcom.c"
 #define NW_SHD_TEX 0x10 /* the native texture after an entry's header */
@@ -106,13 +109,38 @@ struct shaddata_s *ShadDataLoad(char *file, union variptr_u *buffer)
     return data;
 }
 
+static SDL_AtomicInt shd_option; /* 0 auto, 1 on, 2 off */
+
+void nw_shd_set_option(int mode)
+{
+    SDL_SetAtomicInt(&shd_option, SDL_clamp(mode, 0, 2));
+}
+
+/* Whether a painted shadow at mtx shows. Auto: not where the sun's PC shadows reach, which fade out from 85% of
+   their range around the camera (pcshadow.glsl), so a character farther away keeps the game's. */
+static bool shd_drawn(const struct numtx_s *mtx)
+{
+    const char *env = SDL_getenv("NUWORLD_SHD");
+    int mode = !env ? SDL_GetAtomicInt(&shd_option) : !SDL_strcmp(env, "on") ? 1 : !SDL_strcmp(env, "off") ? 2 : 0;
+    if (mode != 0) {
+        return mode == 1;
+    }
+    if (!nw_lightpc_shadows()) {
+        return true;
+    }
+    const struct numtx_s *cam = NuCameraGetMtx();
+    float dx = mtx->_30 - cam->_30, dy = mtx->_31 - cam->_31, dz = mtx->_32 - cam->_32;
+    float reach = nw_lightpc_level()->shadow_range * 0.85f;
+    return dx * dx + dy * dy + dz * dz >= reach * reach;
+}
+
 /* The atlas's 4-bit texels hold four frames in their bits; palids[frame & 3] shows one over the CLUT. */
 void ShadRndr(struct numtx_s *mtx, struct shadentry_s *shad, f32 frame, f32 scale)
 {
     static const float corner[4][2] = { { -1.0f, 1.0f }, { 1.0f, 1.0f }, { -1.0f, -1.0f }, { 1.0f, -1.0f } };
     struct nuvtx_tc1_s vtx[4];
     struct numtx_s m;
-    if (shad == NULL || shad->mtl == NULL) {
+    if (shad == NULL || shad->mtl == NULL || !shd_drawn(mtx)) {
         return;
     }
     int last = (s32)frame - 1;

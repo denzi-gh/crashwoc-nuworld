@@ -103,10 +103,16 @@ function(nw_embed target name file)
 endfunction()
 # Every PNG of a directory: build/gen/<name>.c defines <name>[] ({ name, data, size }) and <name>_count.
 function(nw_embed_dir target name dir)
-  file(GLOB files CONFIGURE_DEPENDS ${dir}/*.png)
+  set(bundle OFF)
+  if(ARGV3 STREQUAL "ALL")
+    set(bundle ON)
+    file(GLOB_RECURSE files CONFIGURE_DEPENDS LIST_DIRECTORIES false ${dir}/*)
+  else()
+    file(GLOB files CONFIGURE_DEPENDS ${dir}/*.png)
+  endif()
   set(out ${CMAKE_CURRENT_BINARY_DIR}/gen/${name}.c)
   add_custom_command(OUTPUT ${out}
-    COMMAND ${CMAKE_COMMAND} -DDIR=${dir} -DOUT=${out} -DNAME=${name} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_dir.cmake
+    COMMAND ${CMAKE_COMMAND} -DDIR=${dir} -DOUT=${out} -DNAME=${name} -DBUNDLE=${bundle} -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_dir.cmake
     DEPENDS ${files} ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed_dir.cmake
     VERBATIM)
   target_sources(${target} PRIVATE ${out})
@@ -132,13 +138,164 @@ add_executable(crashwoc-nuworld
   src/platform/gpu.c
   src/platform/log.c
   src/platform/platform.c
+  src/gfx/cloudvol.c
   src/gfx/gl.c
+  src/gfx/scenetexture.c
   src/gfx/vu.c
   src/frontend/debug.cpp
   src/frontend/help.c
   src/frontend/ui.cpp
   src/frontend/wizard.cpp)
 set_target_properties(crashwoc-nuworld PROPERTIES OUTPUT_NAME NuWorld)
+set(nw_shader_files
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/vu.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/vu.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/gem.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/sky.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/clouds.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/earth.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/fx.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pclit.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pclit.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/modelpc.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/modelpcdepth.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/modelpcgem.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/modelpcfx.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/modelpcfx.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/modelpcflat.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcshadow.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcworld.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcvolume.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcvolmix.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcvolmix.geom.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcvolmix.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcsky.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcsky.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcfog.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcfx.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcfx.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/post.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/postmeter.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/postexposure.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/postbloom.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/present.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pctone.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcdepth.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcdepth.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcreceive.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcreceive.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcptl.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcptl.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/ukaaura.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/ukaaura.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/scenepc.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/scenepc.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/scenepcdepth.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/scenepcdepth.frag.glsl)
+# Copy on every build, including shader-only edits that do not relink the executable.
+add_custom_target(nuworld_shaders
+  COMMAND ${CMAKE_COMMAND} -E make_directory $<TARGET_FILE_DIR:crashwoc-nuworld>/shaders
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different ${nw_shader_files} $<TARGET_FILE_DIR:crashwoc-nuworld>/shaders
+  SOURCES ${nw_shader_files}
+  VERBATIM)
+add_dependencies(crashwoc-nuworld nuworld_shaders)
+# The ATS curve and burst samplers (src/script), pure C.
+add_library(nuworld_script STATIC src/script/curves.c src/script/bursts.c)
+target_include_directories(nuworld_script PUBLIC src)
+if(NOT WIN32)
+  target_link_libraries(nuworld_script PUBLIC m)
+endif()
+# What every PC file format shares (src/port/nucorepc): the container, the schema, the .TXT reader. Pure C.
+add_library(nuworld_nucorepc STATIC
+  src/port/nucorepc/arena.c
+  src/port/nucorepc/error.c
+  src/port/nucorepc/file.c
+  src/port/nucorepc/schema.c
+  src/port/nucorepc/txt.c)
+target_include_directories(nuworld_nucorepc PUBLIC src)
+target_compile_options(nuworld_nucorepc PRIVATE -Wall -Wextra)
+# The PC animation data (src/port/nuanimpc): curves and transforms, shared by the cutscenes and the animation clips.
+add_library(nuworld_nuanimpc STATIC
+  src/port/nuanimpc/actions.c
+  src/port/nuanimpc/bind.c
+  src/port/nuanimpc/clip.c
+  src/port/nuanimpc/curve.c
+  src/port/nuanimpc/objects.c
+  src/port/nuanimpc/paths.c
+  src/port/nuanimpc/pose.c
+  src/port/nuanimpc/transform.c)
+target_link_libraries(nuworld_nuanimpc PUBLIC nuworld_nucorepc)
+target_compile_options(nuworld_nuanimpc PRIVATE -Wall -Wextra)
+if(NOT WIN32)
+  target_link_libraries(nuworld_nuanimpc PUBLIC m)
+endif()
+# The PC collision (src/port/terrainpc, docs/ter-pc-spec.md): NOME_PC.TER and surfaces.txt. Pure C.
+add_library(nuworld_terrainpc STATIC
+  src/port/terrainpc/bvh.c
+  src/port/terrainpc/collision.c
+  src/port/terrainpc/file.c
+  src/port/terrainpc/records.c
+  src/port/terrainpc/surfaces.c)
+target_link_libraries(nuworld_terrainpc PUBLIC nuworld_nucorepc)
+target_compile_options(nuworld_terrainpc PRIVATE -Wall -Wextra)
+if(NOT WIN32)
+  target_link_libraries(nuworld_terrainpc PUBLIC m)
+endif()
+# The PC scene (src/port/gsp, docs/gsp-spec.md): NOME.GSP, signature GSP0, and its rules. Pure C.
+add_library(nuworld_gsp STATIC
+  src/port/gsp/file.c
+  src/port/gsp/scene.c
+  src/port/gsp/probes.c
+  src/port/gsp/visibility.c)
+target_link_libraries(nuworld_gsp PUBLIC nuworld_nuanimpc)
+target_compile_options(nuworld_gsp PRIVATE -Wall -Wextra)
+# The PC model (src/port/hgp, docs/formats/hgp.md): NAME.HGP, signature HGP0, and its rules. Pure C.
+add_library(nuworld_hgp STATIC
+  src/port/hgp/file.c
+  src/port/hgp/model.c)
+target_link_libraries(nuworld_hgp PUBLIC nuworld_gsp)
+target_compile_options(nuworld_hgp PRIVATE -Wall -Wextra)
+# A level's sky and atmosphere, NAME_PC.SKY (src/port/skypc, docs/formats/sky.md): pure C.
+add_library(nuworld_skypc STATIC
+  src/port/skypc/eval.c
+  src/port/skypc/file.c
+  src/port/skypc/lgtsun.c)
+target_link_libraries(nuworld_skypc PUBLIC nuworld_nucorepc)
+target_compile_options(nuworld_skypc PRIVATE -Wall -Wextra)
+if(NOT WIN32)
+  target_link_libraries(nuworld_skypc PUBLIC m)
+endif()
+# A scene's irradiance volume, baked from its GSP (src/port/irrvbake, docs/lgt-spec.md phase 5): pure C.
+add_library(nuworld_irrvbake STATIC src/port/irrvbake/bake.c)
+target_link_libraries(nuworld_irrvbake PUBLIC nuworld_gsp)
+target_compile_options(nuworld_irrvbake PRIVATE -Wall -Wextra)
+if(NOT WIN32)
+  target_link_libraries(nuworld_irrvbake PUBLIC m)
+endif()
+add_executable(nuworld_irrv_bake EXCLUDE_FROM_ALL tools/irrv_bake.c)
+target_link_libraries(nuworld_irrv_bake PRIVATE nuworld_irrvbake nuworld_skypc SDL3::SDL3)
+target_compile_options(nuworld_irrv_bake PRIVATE -Wall -Wextra)
+# The PC cutscenes (src/port/gcutpc, docs/formats/cut-nxg.md): pure C, nothing of the decomp or of the PS2 cutscenes.
+add_library(nuworld_gcutpc STATIC
+  src/port/gcutpc/camera.c
+  src/port/gcutpc/character.c
+  src/port/gcutpc/config.c
+  src/port/gcutpc/locator.c
+  src/port/gcutpc/movie.c
+  src/port/gcutpc/movies.c
+  src/port/gcutpc/player.c
+  src/port/gcutpc/rigid.c
+  src/port/gcutpc/scene.c)
+target_link_libraries(nuworld_gcutpc PUBLIC nuworld_nuanimpc)
+target_compile_options(nuworld_gcutpc PRIVATE -Wall -Wextra)
+# The PC particle effects (src/port/ptlpc, docs/formats/ptl.md): PTL 22 text and its mode retail values. Pure C.
+add_library(nuworld_ptlpc STATIC src/port/ptlpc/look.c src/port/ptlpc/names.c src/port/ptlpc/read.c
+    src/port/ptlpc/retail.c src/port/ptlpc/sim.c)
+target_link_libraries(nuworld_ptlpc PUBLIC nuworld_nucorepc)
+target_compile_options(nuworld_ptlpc PRIVATE -Wall -Wextra)
+if(NOT WIN32)
+  target_link_libraries(nuworld_ptlpc PUBLIC m)
+endif()
 add_library(nuworld_fonts STATIC)
 nw_embed(nuworld_fonts nw_font_regular ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/AtkinsonHyperlegible-Regular.ttf)
 nw_embed(nuworld_fonts nw_font_bold ${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/AtkinsonHyperlegible-Bold.ttf)
@@ -216,11 +373,19 @@ target_include_directories(nuworld_vfs PUBLIC src)
 target_compile_options(nuworld_vfs PRIVATE -Wall -Wextra)
 target_link_libraries(nuworld_vfs PUBLIC SDL3::SDL3)
 
+add_executable(nuworld_vfs_export EXCLUDE_FROM_ALL tools/vfs_export.c)
+target_link_libraries(nuworld_vfs_export PRIVATE nuworld_vfs)
+target_compile_options(nuworld_vfs_export PRIVATE -Wall -Wextra)
+add_executable(nuworld_obj_io EXCLUDE_FROM_ALL tools/obj_io.c)
+target_link_libraries(nuworld_obj_io PRIVATE nuworld_vfs nuworld_nuanimpc)
+target_compile_options(nuworld_obj_io PRIVATE -Wall -Wextra)
+
 add_library(nuworld_gfx STATIC
   src/gfx/gem.c
   src/gfx/gsc.c
   src/gfx/interp.c
   src/gfx/mtl.c
+  src/gfx/modelpcmtl.c
   src/gfx/packet.c
   src/gfx/portrait.c
   src/gfx/tex.c
@@ -313,6 +478,104 @@ add_dependencies(crashwoc-nuworld nuworld-updater)
 
 if(NUWORLD_TESTS)
   enable_testing()
+  add_executable(nuworld_test_bursts tests/c/test_bursts.c)
+  target_link_libraries(nuworld_test_bursts PRIVATE nuworld_script)
+  add_test(NAME bursts COMMAND nuworld_test_bursts)
+  add_executable(nuworld_test_gcutpc tests/c/test_gcutpc.c)
+  target_link_libraries(nuworld_test_gcutpc PRIVATE nuworld_gcutpc)
+  target_compile_options(nuworld_test_gcutpc PRIVATE -Wall -Wextra)
+  add_test(NAME gcutpc COMMAND nuworld_test_gcutpc)
+  add_executable(nuworld_test_terrainpc tests/c/test_terrainpc.c)
+  target_link_libraries(nuworld_test_terrainpc PRIVATE nuworld_terrainpc SDL3::SDL3)
+  target_compile_options(nuworld_test_terrainpc PRIVATE -Wall -Wextra)
+  add_test(NAME terrainpc COMMAND nuworld_test_terrainpc)
+  add_executable(nuworld_test_ptlpc_sim tests/c/test_ptlpc_sim.c)
+  target_link_libraries(nuworld_test_ptlpc_sim PRIVATE nuworld_ptlpc)
+  target_compile_options(nuworld_test_ptlpc_sim PRIVATE -Wall -Wextra)
+  add_test(NAME ptlpc_sim COMMAND nuworld_test_ptlpc_sim)
+  add_executable(nuworld_test_gsp tests/c/test_gsp.c)
+  target_link_libraries(nuworld_test_gsp PRIVATE nuworld_gsp SDL3::SDL3)
+  target_compile_options(nuworld_test_gsp PRIVATE -Wall -Wextra)
+  add_test(NAME gsp COMMAND nuworld_test_gsp)
+  add_executable(nuworld_test_hgp tests/c/test_hgp.c)
+  target_link_libraries(nuworld_test_hgp PRIVATE nuworld_hgp SDL3::SDL3)
+  target_compile_options(nuworld_test_hgp PRIVATE -Wall -Wextra)
+  add_test(NAME hgp COMMAND nuworld_test_hgp)
+  add_executable(nuworld_test_gsp_visibility tests/c/test_gsp_visibility.c)
+  target_link_libraries(nuworld_test_gsp_visibility PRIVATE nuworld_gsp)
+  target_compile_options(nuworld_test_gsp_visibility PRIVATE -Wall -Wextra)
+  add_test(NAME gsp-visibility COMMAND nuworld_test_gsp_visibility)
+  add_executable(nuworld_test_gsp_maps_gl tests/c/test_gsp_maps_gl.c src/gfx/gl.c src/gfx/scenetexture.c)
+  target_link_libraries(nuworld_test_gsp_maps_gl PRIVATE nuworld_port)
+  target_compile_options(nuworld_test_gsp_maps_gl PRIVATE -Wall -Wextra)
+  add_test(NAME gsp-maps-gl COMMAND nuworld_test_gsp_maps_gl ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/scenepc.frag.glsl ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/present.frag.glsl)
+  set_tests_properties(gsp-maps-gl PROPERTIES SKIP_RETURN_CODE 77)
+  add_executable(nuworld_test_postfx_gl tests/c/test_postfx_gl.c src/gfx/gl.c src/gfx/pcprog.c src/gfx/postfx.c src/gfx/pctarget.c)
+  target_link_libraries(nuworld_test_postfx_gl PRIVATE nuworld_port)
+  target_compile_options(nuworld_test_postfx_gl PRIVATE -Wall -Wextra)
+  add_dependencies(nuworld_test_postfx_gl nuworld_shaders)
+  add_test(NAME postfx-gl COMMAND nuworld_test_postfx_gl)
+  set_tests_properties(postfx-gl PROPERTIES SKIP_RETURN_CODE 77)
+  add_executable(nuworld_test_pcsky_gl tests/c/test_pcsky_gl.c src/gfx/gl.c src/gfx/pcprog.c src/gfx/pcsky.c)
+  target_link_libraries(nuworld_test_pcsky_gl PRIVATE nuworld_port nuworld_skypc)
+  target_compile_options(nuworld_test_pcsky_gl PRIVATE -Wall -Wextra)
+  add_dependencies(nuworld_test_pcsky_gl nuworld_shaders)
+  add_test(NAME pcsky-gl COMMAND nuworld_test_pcsky_gl)
+  set_tests_properties(pcsky-gl PROPERTIES SKIP_RETURN_CODE 77)
+  add_executable(nuworld_test_pcfx_gl tests/c/test_pcfx_gl.c src/gfx/gl.c src/gfx/pcprog.c src/gfx/pcsky.c src/gfx/pcfx.c)
+  target_link_libraries(nuworld_test_pcfx_gl PRIVATE nuworld_port nuworld_skypc)
+  target_compile_options(nuworld_test_pcfx_gl PRIVATE -Wall -Wextra)
+  add_dependencies(nuworld_test_pcfx_gl nuworld_shaders)
+  add_test(NAME pcfx-gl COMMAND nuworld_test_pcfx_gl)
+  set_tests_properties(pcfx-gl PROPERTIES SKIP_RETURN_CODE 77)
+  add_executable(nuworld_test_pclit_gl tests/c/test_pclit_gl.c src/gfx/gl.c src/gfx/pcprog.c src/gfx/pcworld_bin.c
+                 src/gfx/pcshadow_point.c)
+  target_link_libraries(nuworld_test_pclit_gl PRIVATE nuworld_port)
+  target_compile_options(nuworld_test_pclit_gl PRIVATE -Wall -Wextra)
+  add_dependencies(nuworld_test_pclit_gl nuworld_shaders)
+  add_test(NAME pclit-gl COMMAND nuworld_test_pclit_gl)
+  set_tests_properties(pclit-gl PROPERTIES SKIP_RETURN_CODE 77)
+  add_executable(nuworld_test_pcvolume_gl tests/c/test_pcvolume_gl.c src/gfx/gl.c src/gfx/pcprog.c src/gfx/pcvolume.c
+                 src/gfx/pcvolume_rec.c)
+  target_link_libraries(nuworld_test_pcvolume_gl PRIVATE nuworld_port)
+  target_compile_options(nuworld_test_pcvolume_gl PRIVATE -Wall -Wextra)
+  add_dependencies(nuworld_test_pcvolume_gl nuworld_shaders)
+  add_test(NAME pcvolume-gl COMMAND nuworld_test_pcvolume_gl)
+  set_tests_properties(pcvolume-gl PROPERTIES SKIP_RETURN_CODE 77)
+  add_executable(nuworld_test_pctarget_gl tests/c/test_pctarget_gl.c src/gfx/gl.c src/gfx/pctarget.c)
+  target_link_libraries(nuworld_test_pctarget_gl PRIVATE nuworld_port)
+  target_compile_options(nuworld_test_pctarget_gl PRIVATE -Wall -Wextra)
+  add_test(NAME pctarget-gl COMMAND nuworld_test_pctarget_gl)
+  set_tests_properties(pctarget-gl PROPERTIES SKIP_RETURN_CODE 77)
+  add_executable(nuworld_test_skypc tests/c/test_skypc.c)
+  target_link_libraries(nuworld_test_skypc PRIVATE nuworld_skypc)
+  target_compile_options(nuworld_test_skypc PRIVATE -Wall -Wextra)
+  add_test(NAME skypc COMMAND nuworld_test_skypc)
+  add_executable(nuworld_test_irrvbake tests/c/test_irrvbake.c)
+  target_link_libraries(nuworld_test_irrvbake PRIVATE nuworld_irrvbake)
+  target_compile_options(nuworld_test_irrvbake PRIVATE -Wall -Wextra)
+  add_test(NAME irrvbake COMMAND nuworld_test_irrvbake)
+  set_tests_properties(irrvbake PROPERTIES TIMEOUT 15)
+  add_executable(nuworld_test_nuanimpc tests/c/test_nuanimpc.c)
+  target_link_libraries(nuworld_test_nuanimpc PRIVATE nuworld_nuanimpc)
+  target_compile_options(nuworld_test_nuanimpc PRIVATE -Wall -Wextra)
+  add_test(NAME nuanimpc COMMAND nuworld_test_nuanimpc)
+  add_executable(nuworld_test_nuanimpc_actions tests/c/test_nuanimpc_actions.c)
+  target_link_libraries(nuworld_test_nuanimpc_actions PRIVATE nuworld_nuanimpc)
+  target_compile_options(nuworld_test_nuanimpc_actions PRIVATE -Wall -Wextra)
+  add_test(NAME nuanimpc-actions COMMAND nuworld_test_nuanimpc_actions)
+  add_executable(nuworld_test_nuanimpc_objects tests/c/test_nuanimpc_objects.c)
+  target_link_libraries(nuworld_test_nuanimpc_objects PRIVATE nuworld_nuanimpc)
+  target_compile_options(nuworld_test_nuanimpc_objects PRIVATE -Wall -Wextra)
+  add_test(NAME nuanimpc-objects COMMAND nuworld_test_nuanimpc_objects)
+  add_executable(nuworld_test_gcutpc_txt tests/c/test_gcutpc_txt.c)
+  target_link_libraries(nuworld_test_gcutpc_txt PRIVATE nuworld_gcutpc)
+  target_compile_options(nuworld_test_gcutpc_txt PRIVATE -Wall -Wextra)
+  add_test(NAME gcutpc-txt COMMAND nuworld_test_gcutpc_txt ${CMAKE_CURRENT_SOURCE_DIR}/assets/levels)
+  add_executable(nuworld_test_gcutpc_player tests/c/test_gcutpc_player.c)
+  target_link_libraries(nuworld_test_gcutpc_player PRIVATE nuworld_gcutpc)
+  target_compile_options(nuworld_test_gcutpc_player PRIVATE -Wall -Wextra)
+  add_test(NAME gcutpc-player COMMAND nuworld_test_gcutpc_player)
   add_executable(nuworld_test_vfs tests/c/test_vfs.c)
   target_compile_options(nuworld_test_vfs PRIVATE -Wall -Wextra)
   target_link_libraries(nuworld_test_vfs PRIVATE nuworld_frontend)
@@ -334,6 +597,7 @@ if(NUWORLD_TESTS)
   add_executable(nuworld_test_particle_gl tests/c/test_particle_gl.c src/gfx/gl.c src/gfx/vu.c)
   target_compile_options(nuworld_test_particle_gl PRIVATE -Wall -Wextra)
   target_link_libraries(nuworld_test_particle_gl PRIVATE nuworld_gfx)
+  add_dependencies(nuworld_test_particle_gl nuworld_shaders)
   add_test(NAME particle-gl COMMAND nuworld_test_particle_gl)
   set_tests_properties(particle-gl PROPERTIES SKIP_RETURN_CODE 77)
   add_executable(nuworld_test_settings tests/c/test_settings.c)

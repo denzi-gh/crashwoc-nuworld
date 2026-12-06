@@ -35,6 +35,7 @@ typedef struct NwSettingKey {
 
 /* Raised when a default changes for files that already hold the old value; nw_settings_load moves them over. */
 #define NW_SETTINGS_VERSION 2
+static const char *const water_names[] = { "retail", "enhanced", "enhanced_high" };
 
 #define NW_FIELD(f) .offset = offsetof(NwSettings, f), .size = sizeof(((NwSettings *)0)->f)
 
@@ -224,6 +225,8 @@ static const char *nw_settings_gpu_format(const void *field, char *buf, int size
 static const char *const nw_settings_windows[NW_WINDOW_MODES] = { "windowed", "borderless", "fullscreen" };
 static const char *const nw_settings_vsyncs[NW_VSYNC_MODES] = { "off", "on", "adaptive" };
 static const char *const nw_settings_filters[NW_FILTERS] = { "retail", "nearest", "bilinear" };
+static const char *const nw_settings_shadows[3] = { "off", "low", "high" };
+static const char *const nw_settings_shd[3] = { "auto", "on", "off" };
 _Static_assert(sizeof(NwWindowMode) == sizeof(int) && sizeof(NwVsync) == sizeof(int) &&
                    sizeof(NwTexFilter) == sizeof(int) && sizeof(NwPromptStyle) == sizeof(int),
                "NW_SETTING_ENUM fields are int-sized");
@@ -307,6 +310,45 @@ static const NwSettingKey nw_settings_keys[] = {
       .names = nw_settings_filters, .help = "texture filter: retail (PS2, per texture), nearest or bilinear" },
     { .table = "video", .name = "gems", .kind = NW_SETTING_BOOL, NW_FIELD(gems),
       .help = "true: gems, crystals and relics as cut stone and polished metal; false: PS2" },
+    { .table = "video", .name = "clouds", .kind = NW_SETTING_BOOL, NW_FIELD(clouds),
+      .help = "true: the intro island's sky live, its clouds volumetric, gathering over the sun as the storm "
+              "comes; false: PS2 (a painted sky, flat clouds)" },
+    { .table = "video", .name = "silhouettes", .kind = NW_SETTING_BOOL, NW_FIELD(silhouettes),
+      .help = "true: the heroes in the door at the intro's end as their own models, black against the light; "
+              "false: PS2 (a picture of them)" },
+    { .table = "video", .name = "pc_lights", .kind = NW_SETTING_BOOL, NW_FIELD(pc_lights),
+      .help = "true: characters, crates and objects lit per pixel by every light of the level that reaches them; "
+              "false: PS2 (the three nearest lights at the centre of each)" },
+    { .table = "video", .name = "pc_shadows", .kind = NW_SETTING_ENUM, NW_FIELD(pc_shadows), .hi = 3,
+      .names = nw_settings_shadows,
+      .help = "with pc_lights: the sun's and the lamps' real shadows; off, low (maps of 1024 at most: cheaper, "
+               "softer) or high" },
+    { .table = "video", .name = "shd_shadows", .kind = NW_SETTING_ENUM, NW_FIELD(shd_shadows), .hi = 3,
+      .names = nw_settings_shd,
+      .help = "the game's painted shadows under the characters: auto (not where the sun's real shadows reach, "
+              "which draw their own), on (always, as the game) or off" },
+    { .table = "video", .name = "pc_hdr", .kind = NW_SETTING_BOOL, NW_FIELD(pc_hdr),
+      .help = "with pc_lights: compose the whole scene in linear light with one exposure and display curve; "
+              "also available on converted levels (new levels choose it themselves); false: the original rendering" },
+    { .table = "video", .name = "pc_bloom", .kind = NW_SETTING_BOOL, NW_FIELD(pc_bloom),
+      .help = "with HDR: a soft glow around bright scene lights; explicit level settings override" },
+    { .table = "video", .name = "pc_auto_exposure", .kind = NW_SETTING_BOOL, NW_FIELD(pc_auto_exposure),
+      .help = "with HDR: adapt brightness gradually to the scene; explicit level settings override" },
+    { .table = "video", .name = "pc_indirect", .kind = NW_SETTING_BOOL, NW_FIELD(pc_indirect),
+      .help = "with pc_lights: the light bounced around a scene, where the scene was given it, on the old levels "
+              "too (the new ones always have it); false: only the level's flat ambient on the old ones" },
+    { .table = "video", .name = "pc_sky", .kind = NW_SETTING_BOOL, NW_FIELD(pc_sky),
+      .help = "a level's own sky and fog description (NAME_PC.SKY), where the level has one; false: the game's sky "
+              "and fog everywhere" },
+    { .table = "video", .name = "pc_effects", .kind = NW_SETTING_BOOL, NW_FIELD(pc_effects),
+      .help = "the fog, the blur under it, the heat and underwater haze and the glows drawn by the PC's own passes; "
+              "false: the game's original passes, the reference they are compared with" },
+    { .table = "video", .name = "pc_fog_layers", .kind = NW_SETTING_BOOL, NW_FIELD(pc_fog_layers),
+      .help = "with pc_effects: the fog lies under glass, water and every blended surface, and each takes it by its "
+              "own distance; false: over all of them by the distance of what is behind, as the game does" },
+    { .table = "video", .name = "water", .kind = NW_SETTING_ENUM, NW_FIELD(water), .hi = 3, .names = water_names,
+      .help = "retail, enhanced (depth, shores, foam and ripples), enhanced_high (painted flow and screen-space/"
+              "cubemap reflections); old true/false values mean enhanced/retail" },
     { .table = "video", .name = "draw_distance", .kind = NW_SETTING_INT, NW_FIELD(draw_distance), .lo = 100,
       .hi = NW_DRAW_DISTANCE_MAX, .help = "100-400, object draw distance, % of PS2" },
     { .table = "video", .name = "fog", .kind = NW_SETTING_INT, NW_FIELD(fog), .lo = 0, .hi = 100,
@@ -446,6 +488,18 @@ void nw_settings_defaults(NwSettings *s)
     s->msaa = 0;
     s->filter = NW_FILTER_RETAIL;
     s->gems = true;
+    s->clouds = true;
+    s->silhouettes = true;
+    s->pc_lights = false;
+    s->pc_shadows = 2;
+    s->shd_shadows = 0;
+    s->pc_hdr = false;
+    s->pc_bloom = s->pc_auto_exposure = false;
+    s->pc_indirect = false;
+    s->pc_sky = true;
+    s->pc_effects = true;
+    s->pc_fog_layers = true;
+    s->water = false;
     s->draw_distance = 400;
     s->fog = 40;
     s->blur = false;
@@ -514,7 +568,9 @@ static int nw_settings_doc(const char *path, NwDoc *doc)
 static void nw_settings_take(const NwSettingKey *k, const NwDocValue *v, NwSettings *s)
 {
     char *field = (char *)s + k->offset, text[NW_GPU_NAME];
-    if (k->kind == NW_SETTING_BOOL && v->type == NW_DOC_BOOL) {
+    if (k->offset == offsetof(NwSettings, water) && k->kind == NW_SETTING_ENUM && v->type == NW_DOC_BOOL) {
+        s->water = v->i != 0; /* settings written before the three water levels */
+    } else if (k->kind == NW_SETTING_BOOL && v->type == NW_DOC_BOOL) {
         *(bool *)field = v->i != 0;
     } else if (k->kind == NW_SETTING_INT && v->type == NW_DOC_INT) {
         int i = v->i < k->lo ? k->lo : v->i > k->hi ? k->hi : (int)v->i;
@@ -754,7 +810,7 @@ bool nw_settings_save(const NwSettings *s, const char *root)
         text = ok ? nw_doc_write(&doc, help, &size) : NULL;
         nw_doc_free(&doc);
         ok = text && SDL_SaveFile(tmp, text, size);
-        if (ok && !SDL_RenamePath(tmp, path)) {
+        if (ok && !nw_paths_replace(tmp, path)) {
             char why[256];
             SDL_strlcpy(why, SDL_GetError(), sizeof(why));
             SDL_RemovePath(tmp);

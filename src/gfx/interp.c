@@ -1,4 +1,5 @@
 #include "gfx/interp.h"
+#include "port/nuanimpc/affine.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -32,116 +33,6 @@ static bool nw_grow(void **items, uint32_t *cap, uint32_t n, size_t size)
     return true;
 }
 
-/* An affine matrix as rotation, axis lengths and position. */
-typedef struct NwPose {
-    float q[4]; /* x, y, z, w */
-    float s[3]; /* the axes' lengths, the first negative for a mirror */
-    float p[3];
-} NwPose;
-
-static bool nw_pose(NwPose *o, const float m[16])
-{
-    if (m[3] != 0.0f || m[7] != 0.0f || m[11] != 0.0f || m[15] != 1.0f) {
-        return false;
-    }
-    float r[3][3];
-    for (int i = 0; i < 3; i++) {
-        float len = sqrtf(m[i * 4] * m[i * 4] + m[i * 4 + 1] * m[i * 4 + 1] + m[i * 4 + 2] * m[i * 4 + 2]);
-        if (!(len > 1e-12f)) {
-            return false;
-        }
-        o->s[i] = len;
-        for (int j = 0; j < 3; j++) {
-            r[i][j] = m[i * 4 + j] / len;
-        }
-        o->p[i] = m[12 + i];
-    }
-    float det = r[0][0] * (r[1][1] * r[2][2] - r[1][2] * r[2][1]) - r[0][1] * (r[1][0] * r[2][2] - r[1][2] * r[2][0]) +
-                r[0][2] * (r[1][0] * r[2][1] - r[1][1] * r[2][0]);
-    if (det < 0.0f) {
-        o->s[0] = -o->s[0];
-        for (int j = 0; j < 3; j++) {
-            r[0][j] = -r[0][j];
-        }
-    }
-    for (int i = 0; i < 3; i++) {
-        for (int k = i + 1; k < 3; k++) {
-            if (fabsf(r[i][0] * r[k][0] + r[i][1] * r[k][1] + r[i][2] * r[k][2]) > 1e-3f) {
-                return false; /* sheared */
-            }
-        }
-    }
-    /* Row i is where axis i goes: the rotation's column i. */
-    float trace = r[0][0] + r[1][1] + r[2][2];
-    float *q = o->q;
-    if (trace > 0.0f) {
-        float s = sqrtf(trace + 1.0f) * 2.0f;
-        q[3] = 0.25f * s;
-        q[0] = (r[1][2] - r[2][1]) / s;
-        q[1] = (r[2][0] - r[0][2]) / s;
-        q[2] = (r[0][1] - r[1][0]) / s;
-    } else if (r[0][0] > r[1][1] && r[0][0] > r[2][2]) {
-        float s = sqrtf(1.0f + r[0][0] - r[1][1] - r[2][2]) * 2.0f;
-        q[3] = (r[1][2] - r[2][1]) / s;
-        q[0] = 0.25f * s;
-        q[1] = (r[1][0] + r[0][1]) / s;
-        q[2] = (r[2][0] + r[0][2]) / s;
-    } else if (r[1][1] > r[2][2]) {
-        float s = sqrtf(1.0f + r[1][1] - r[0][0] - r[2][2]) * 2.0f;
-        q[3] = (r[2][0] - r[0][2]) / s;
-        q[0] = (r[1][0] + r[0][1]) / s;
-        q[1] = 0.25f * s;
-        q[2] = (r[2][1] + r[1][2]) / s;
-    } else {
-        float s = sqrtf(1.0f + r[2][2] - r[0][0] - r[1][1]) * 2.0f;
-        q[3] = (r[0][1] - r[1][0]) / s;
-        q[0] = (r[2][0] + r[0][2]) / s;
-        q[1] = (r[2][1] + r[1][2]) / s;
-        q[2] = 0.25f * s;
-    }
-    return true;
-}
-
-static void nw_pose_mtx(float m[16], const NwPose *o)
-{
-    float x = o->q[0], y = o->q[1], z = o->q[2], w = o->q[3];
-    float r[3][3] = {
-        { 1.0f - 2.0f * (y * y + z * z), 2.0f * (x * y + z * w), 2.0f * (x * z - y * w) },
-        { 2.0f * (x * y - z * w), 1.0f - 2.0f * (x * x + z * z), 2.0f * (y * z + x * w) },
-        { 2.0f * (x * z + y * w), 2.0f * (y * z - x * w), 1.0f - 2.0f * (x * x + y * y) },
-    };
-    for (int i = 0; i < 3; i++) {
-        for (int j = 0; j < 3; j++) {
-            m[i * 4 + j] = r[i][j] * o->s[i];
-        }
-        m[i * 4 + 3] = 0.0f;
-        m[12 + i] = o->p[i];
-    }
-    m[15] = 1.0f;
-}
-
-static void nw_slerp(float out[4], const float a[4], const float b[4], float t)
-{
-    float d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
-    float sign = d < 0.0f ? -1.0f : 1.0f;
-    d *= sign;
-    float wa = 1.0f - t, wb = t * sign;
-    if (d < 0.9995f) {
-        float theta = acosf(d), sn = sinf(theta);
-        wa = sinf((1.0f - t) * theta) / sn;
-        wb = sinf(t * theta) / sn * sign;
-    }
-    float len = 0.0f;
-    for (int i = 0; i < 4; i++) {
-        out[i] = a[i] * wa + b[i] * wb;
-        len += out[i] * out[i];
-    }
-    len = sqrtf(len);
-    for (int i = 0; i < 4; i++) {
-        out[i] /= len;
-    }
-}
-
 static float nw_quat_near(const float a[4], const float b[4])
 {
     return fabsf(a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3]);
@@ -151,16 +42,7 @@ static float nw_quat_near(const float a[4], const float b[4])
 
 void nw_interp_mtx(float out[16], const float a[16], const float b[16], float t)
 {
-    NwPose pa, pb, o;
-    if (nw_pose(&pa, a) && nw_pose(&pb, b) && (pa.s[0] < 0.0f) == (pb.s[0] < 0.0f)) {
-        nw_slerp(o.q, pa.q, pb.q, t);
-        for (int i = 0; i < 3; i++) {
-            o.s[i] = pa.s[i] + (pb.s[i] - pa.s[i]) * t;
-            o.p[i] = pa.p[i] + (pb.p[i] - pa.p[i]) * t;
-        }
-        nw_pose_mtx(out, &o);
-        return;
-    }
+    if (nw_pose_blend(out, a, b, t)) return;
     for (int i = 0; i < 16; i++) {
         out[i] = a[i] + (b[i] - a[i]) * t;
     }
@@ -235,7 +117,7 @@ static struct {
     uint64_t serial;
     NwFrame now, was;
     float (*bones)[16];
-    int8_t *parents;
+    int16_t *parents;
     uint32_t nbones, bonecap, parentcap;
     NwCam cams[2][NW_CAMS];
     uint32_t ncams, camkey;
@@ -298,7 +180,7 @@ static uint32_t nw_interp_object(const void *src, const void *obj, const void *p
         return 0;
     }
     NwObj *o = &f->objs[f->n];
-    NwPose p;
+    NwPose p = { 0 };
     float scale = 1.0f;
     memset(o, 0, sizeof(*o));
     memcpy(o->wm, pose, sizeof(o->wm));
@@ -375,7 +257,8 @@ void nw_interp_joints(const void *joints, const void *parents, size_t stride, ui
     }
     memcpy(nw_ik.bones[nw_ik.nbones], joints, (size_t)n * sizeof(*nw_ik.bones));
     for (uint32_t i = 0; i < n; i++) {
-        nw_ik.parents[nw_ik.nbones + i] = ((const int8_t *)parents)[i * stride];
+        uint8_t up = ((const uint8_t *)parents)[i * stride]; /* the game's byte: 0xFF none, up to 254 joints */
+        nw_ik.parents[nw_ik.nbones + i] = up == 0xFF ? -1 : (int16_t)up;
     }
     o->bones = nw_ik.nbones;
     o->nbones = n;
@@ -393,7 +276,8 @@ void nw_interp_cmd(NwCmd *c)
     c->key = 0;
     c->scope = 0;
     if (!nw_ik.obj || !nw_ik.scope || op == NW_CMD_CLEAR || op == NW_CMD_RECT || op == NW_CMD_TARGET ||
-        op == NW_CMD_VOLUMES || op == NW_CMD_WAVES) {
+        op == NW_CMD_VOLUMES || op == NW_CMD_WAVES || op == NW_CMD_PCSKY || op == NW_CMD_PCFOG ||
+        op == NW_CMD_PCBLUR || op == NW_CMD_PCHAZE || op == NW_CMD_PCCANDLES || op == NW_CMD_PCSPOT) {
         return;
     }
     uint64_t key = nw_mix(nw_mix(nw_mix(nw_ik.obj, nw_ik.at), nw_ik.n++), op);
@@ -560,7 +444,7 @@ static void nw_interp_identify(void)
 static uint32_t nw_interp_body(NwPacket *p, const NwObj *o)
 {
     uint32_t index;
-    int8_t *parents;
+    int16_t *parents;
     NwBody *body = nw_packet_body(p, o->nbones, &index, &parents);
     if (!body) {
         return UINT32_MAX;
@@ -568,7 +452,7 @@ static uint32_t nw_interp_body(NwPacket *p, const NwObj *o)
     memcpy(body->wm, o->wm, sizeof(body->wm));
     if (o->nbones) {
         memcpy(p->bones[body->first], nw_ik.bones[o->bones], (size_t)o->nbones * sizeof(*p->bones));
-        memcpy(parents, nw_ik.parents + o->bones, o->nbones);
+        memcpy(parents, nw_ik.parents + o->bones, o->nbones * sizeof(*parents));
     }
     return index + 1;
 }
@@ -905,7 +789,7 @@ static void nw_interp_body_pair(const NwPacket *a, const NwPacket *b, NwBodyPair
     bp->bound = false;
     if (ba->count != bb->count || (uint64_t)ba->first + ba->count > a->nbones ||
         (uint64_t)bb->first + bb->count > b->nbones ||
-        (bb->count && memcmp(a->parents + ba->first, b->parents + bb->first, bb->count) != 0)) {
+        (bb->count && memcmp(a->parents + ba->first, b->parents + bb->first, bb->count * sizeof(*b->parents)) != 0)) {
         return;
     }
     bp->a = ia;
@@ -1063,7 +947,7 @@ static bool nw_interp_pair(const NwPacket *a, const NwPacket *b)
     memset(nw_ir.keys, 0, cap * sizeof(*nw_ir.keys));
     for (uint32_t i = 0; i < a->nmtls; i++) {
         uint64_t k = (uintptr_t)a->mtls[i].key;
-        uint32_t h = (uint32_t)nw_mix(0, k) & (cap - 1);
+        uint32_t h = (uint32_t)nw_mix(a->mtls[i].uv.binding, k) & (cap - 1);
         while (nw_ir.keys[h]) {
             h = (h + 1) & (cap - 1);
         }
@@ -1072,12 +956,15 @@ static bool nw_interp_pair(const NwPacket *a, const NwPacket *b)
     }
     for (uint32_t i = 0; i < b->nmtls; i++) {
         uint64_t k = (uintptr_t)b->mtls[i].key;
-        uint32_t h = (uint32_t)nw_mix(0, k) & (cap - 1);
-        while (nw_ir.keys[h] && nw_ir.keys[h] != k) {
+        uint32_t h = (uint32_t)nw_mix(b->mtls[i].uv.binding, k) & (cap - 1);
+        while (nw_ir.keys[h]) {
+            const NwMtlSnap *s = &a->mtls[nw_ir.at[h]];
+            if (nw_ir.keys[h] == k && s->tex == b->mtls[i].tex && s->layer == b->mtls[i].layer &&
+                s->uv.binding == b->mtls[i].uv.binding) break;
             h = (h + 1) & (cap - 1);
         }
         /* A texture animation's swap shows at once. */
-        nw_ir.mpair[i] = k && nw_ir.keys[h] == k && a->mtls[nw_ir.at[h]].tex == b->mtls[i].tex ? nw_ir.at[h] : NW_NONE;
+        nw_ir.mpair[i] = k && nw_ir.keys[h] ? nw_ir.at[h] : NW_NONE;
     }
     nw_ir.a = a->seq;
     nw_ir.b = b->seq;
@@ -1129,6 +1016,13 @@ static void nw_interp_view_blend(NwView *out, const NwView *a, const NwView *b, 
 /* NuMtlAnimate's UV offset; a scrolling one blends the short way round 1. */
 static void nw_interp_uv(NwMtlSnap *out, const NwMtlSnap *a, const NwMtlSnap *b, float t)
 {
+    if (b->uv.binding) for (int axis=0; axis<3; axis++) {
+        if (!(b->uv.linear & a->uv.linear & (1u<<axis)) || b->uv.segment[axis]<0 ||
+            a->uv.segment[axis]!=b->uv.segment[axis] || a->uv.owner[axis]!=b->uv.owner[axis] ||
+            a->uv.cycle[axis]!=b->uv.cycle[axis]) continue;
+        for (int j=axis*2; j<axis*2+(axis==2 ? 1 : 2); j++)
+            out->uv.value[j]=a->uv.value[j]+(b->uv.value[j]-a->uv.value[j])*t;
+    }
     for (int i = 0; i < 2; i++) {
         if (a->vu[i] == b->vu[i] && a->row[i] == b->row[i]) {
             continue;

@@ -1,0 +1,14 @@
+anim {
+	file explode
+	action 24
+	blend_in 12
+	blend_out 12
+	except_levels space
+}
+anim {
+	file reform
+	action 31
+	blend_in 12
+	blend_out 12
+	except_levels space
+}
