@@ -3,7 +3,10 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
+import os
+import pickle
 import re
+import sys
 import tomllib
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -95,10 +98,46 @@ class Unit:
         return any(fnmatch.fnmatchcase(name, p) for p in self.drop)
 
 
-def load_registries(decomp: Path, version: str) -> list[Unit]:
+class _Memo:
+    def __init__(self, path: Path | None = None):
+        self.path = path
+        self.old: dict[bytes, object] = {}
+        self.new: dict[bytes, object] = {}
+        if path is None:
+            return
+        self.salt = hashlib.sha256(Path(__file__).read_bytes() + sys.version.encode()).digest()
+        try:
+            salt, old = pickle.loads(path.read_bytes())
+        except Exception:
+            return
+        if salt == self.salt:
+            self.old = old
+
+    def __call__(self, parse, text: str, *args: str):
+        if self.path is None:
+            return parse(text, *args)
+        key = hashlib.sha256("\0".join((parse.__name__, *args, text)).encode("utf-8", "surrogatepass")).digest()
+        self.new[key] = self.old[key] if key in self.old else parse(text, *args)
+        return self.new[key]
+
+    def save(self) -> None:
+        if self.path is None or self.new.keys() == self.old.keys():
+            return
+        tmp = self.path.with_name(f"{self.path.name}.{os.getpid()}")
+        try:
+            tmp.write_bytes(pickle.dumps((self.salt, self.new), pickle.HIGHEST_PROTOCOL))
+            os.replace(tmp, self.path)
+        except OSError:
+            tmp.unlink(missing_ok=True)
+
+
+_NO_MEMO = _Memo()
+
+
+def load_registries(decomp: Path, version: str, memo: _Memo = _NO_MEMO) -> list[Unit]:
     config = decomp / "config" / version
-    raw_units = tomllib.loads((config / "units.toml").read_text())["unit"]
-    raw_funcs = tomllib.loads((config / "functions.toml").read_text())["function"]
+    raw_units = memo(tomllib.loads, (config / "units.toml").read_text())["unit"]
+    raw_funcs = memo(tomllib.loads, (config / "functions.toml").read_text())["function"]
     by_unit = defaultdict(list)
     for f in raw_funcs:
         by_unit[int(f["unit"])].append((int(f["address"]), f["name"]))
@@ -119,10 +158,11 @@ def load_registries(decomp: Path, version: str) -> list[Unit]:
     return units
 
 
-def load_states(decomp: Path, version: str, units: list[Unit], errors: list[str]) -> None:
+def load_states(decomp: Path, version: str, units: list[Unit], errors: list[str],
+                memo: _Memo = _NO_MEMO) -> None:
     by_index = {u.index: u for u in units}
     for path in sorted((decomp / "config" / version / "status").rglob("*.toml")):
-        data = tomllib.loads(path.read_text())
+        data = memo(tomllib.loads, path.read_text())
         index = int(data["unit"].rsplit("-", 1)[1])
         unit = by_index.get(index)
         if unit is None and not data.get("function"):
@@ -496,10 +536,11 @@ def load_units_toml(path: Path, units: list[Unit], errors: list[str]) -> None:
 
 def load(decomp: Path = DEFAULT_DECOMP, units_toml: Path = DEFAULT_UNITS,
          port_src: Path | None = DEFAULT_PORT_SRC, editor: bool = False,
-         version: str = VERSION) -> Model:
-    units = load_registries(decomp, version)
+         version: str = VERSION, cache: Path | None = None) -> Model:
+    memo = _Memo(cache)
+    units = load_registries(decomp, version, memo)
     model = Model(decomp=decomp, units=units, editor=editor)
-    load_states(decomp, version, units, model.errors)
+    load_states(decomp, version, units, model.errors, memo)
     load_units_toml(units_toml, units, model.errors)
     if model.errors:
         return model
@@ -508,7 +549,7 @@ def load(decomp: Path = DEFAULT_DECOMP, units_toml: Path = DEFAULT_UNITS,
     for root in ("src", "include"):
         for p in sorted((decomp / root).rglob("*.[ch]")):
             rel = p.relative_to(decomp).as_posix()
-            files[rel] = scan_c(p.read_text(errors="replace"), rel)
+            files[rel] = memo(scan_c, p.read_text(errors="replace"), rel)
     typedefs: dict[str, str] = {}
     for f in files.values():
         for k, v in f.typedefs.items():
@@ -522,9 +563,10 @@ def load(decomp: Path = DEFAULT_DECOMP, units_toml: Path = DEFAULT_UNITS,
     if port_src is not None and port_src.is_dir():
         for p in sorted(port_src.rglob("*.c")):
             rel = p.relative_to(port_src.parent).as_posix()
-            for d in scan_c(p.read_text(errors="replace"), rel).decls:
+            for d in memo(scan_c, p.read_text(errors="replace"), rel).decls:
                 if d.is_def and not d.static:
                     port_defs.setdefault(d.name, d)
+    memo.save()
 
     def visible(start: str) -> list[CFile]:
         seen, order = set(), []
@@ -750,6 +792,8 @@ def add_common_args(parser) -> None:
                         help="the port's sources, scanned for definitions (default: src/)")
     parser.add_argument("--editor", action="store_true",
                         help="build the editor units (default: they are stubs)")
+    parser.add_argument("--cache", type=Path, default=None,
+                        help="keep the parsed sources in this file between runs (default: no cache)")
     parser.add_argument("--list-outputs", action="store_true",
                         help="print the files that would be written, relative to --out")
 

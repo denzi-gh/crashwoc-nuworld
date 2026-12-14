@@ -302,6 +302,26 @@ class Model(unittest.TestCase):
         self.assertEqual(model.warnings, ["src/fiximpl.c:4: the port's FixLoad is identical to the decomp C "
                                           "(nucore/fixcore); drop the override"])
 
+    def test_cache(self):
+        def summary(model):
+            return model.errors, model.warnings, [(f.name, f.provider, f.provenance, f.definition, f.proto)
+                                                  for f in model.functions()]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            shutil.copytree(PORT_SRC, src)
+            cache = Path(tmp) / "nwunits.cache"
+            plain = summary(nwunits.load(DECOMP, UNITS, src))
+            self.assertEqual(summary(nwunits.load(DECOMP, UNITS, src, cache=cache)), plain)
+            self.assertTrue(cache.is_file())
+            self.assertEqual(summary(nwunits.load(DECOMP, UNITS, src, cache=cache)), plain)
+            original = (src / "fiximpl.c").read_text()
+            (src / "fiximpl.c").write_text(original.replace("(void)name;\n    return 42;", "return name[0];"))
+            self.assertEqual(len(nwunits.load(DECOMP, UNITS, src, cache=cache).warnings), 1)
+            (src / "fiximpl.c").write_text(original)
+            cache.write_bytes(b"not a cache")
+            self.assertEqual(summary(nwunits.load(DECOMP, UNITS, src, cache=cache)), plain)
+
 
 def wrap(parser, unit, wrapper=Path("w.wrap.c")):
     path = DECOMP / unit.source
