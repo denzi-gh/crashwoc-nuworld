@@ -57,17 +57,18 @@ function(nw_gen_outputs tool var)
   list(TRANSFORM out PREPEND ${nw_gen}/)
   set(${var} ${out} PARENT_SCOPE)
 endfunction()
-nw_gen_outputs(tu_filter.py nw_wrappers --decomp ${nw_decomp})
-nw_gen_outputs(gen_stubs.py nw_stubs --decomp ${nw_decomp})
-nw_gen_outputs(gen_funcmap.py nw_funcmaps --decomp ${nw_decomp})
+set(nw_units --decomp ${nw_decomp} --cache ${CMAKE_CURRENT_BINARY_DIR}/nwunits.cache)
+nw_gen_outputs(tu_filter.py nw_wrappers ${nw_units})
+nw_gen_outputs(gen_stubs.py nw_stubs ${nw_units})
+nw_gen_outputs(gen_funcmap.py nw_funcmaps ${nw_units})
 nw_gen_outputs(gen_ps2types.py nw_ps2types)
 nw_gen_outputs(gen_converters.py nw_converters)
-nw_gen_outputs(gen_dataimage.py nw_dataimage --decomp ${nw_decomp})
+nw_gen_outputs(gen_dataimage.py nw_dataimage ${nw_units})
 
 # The tools rewrite only changed files, so an unchanged wrapper is not recompiled.
 add_custom_command(OUTPUT ${nw_gen}/wrappers.stamp
   BYPRODUCTS ${nw_wrappers}
-  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/tu_filter.py --decomp ${nw_decomp} --out ${nw_gen}
+  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/tu_filter.py ${nw_units} --out ${nw_gen}
   COMMAND ${CMAKE_COMMAND} -E touch ${nw_gen}/wrappers.stamp
   DEPENDS ${nw_tools}/tu_filter.py ${nw_tools}/nwunits.py ${nw_tools}/nwclang.py ${nw_decomp_sources} ${nw_registries}
   COMMENT "Generating the decomp wrapper units"
@@ -75,8 +76,8 @@ add_custom_command(OUTPUT ${nw_gen}/wrappers.stamp
 # Port definitions decide port vs stub, so these also follow src/.
 add_custom_command(OUTPUT ${nw_gen}/stubs.stamp
   BYPRODUCTS ${nw_stubs} ${nw_funcmaps}
-  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/gen_stubs.py --decomp ${nw_decomp} --out ${nw_gen}
-  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/gen_funcmap.py --decomp ${nw_decomp} --out ${nw_gen}
+  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/gen_stubs.py ${nw_units} --out ${nw_gen}
+  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/gen_funcmap.py ${nw_units} --out ${nw_gen}
   COMMAND ${CMAKE_COMMAND} -E touch ${nw_gen}/stubs.stamp
   DEPENDS ${nw_tools}/gen_stubs.py ${nw_tools}/gen_funcmap.py ${nw_tools}/nwunits.py
     ${nw_decomp_sources} ${nw_registries} ${nw_port_sources}
@@ -102,7 +103,7 @@ add_custom_command(OUTPUT ${nw_gen}/converters.stamp
 add_custom_target(nuworld_types DEPENDS ${nw_gen}/types.stamp ${nw_gen}/converters.stamp)
 add_custom_command(OUTPUT ${nw_gen}/dataimage.stamp
   BYPRODUCTS ${nw_dataimage}
-  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/gen_dataimage.py --decomp ${nw_decomp} --typedb ${nw_gen}/typedb.json
+  COMMAND ${Python3_EXECUTABLE} ${nw_tools}/gen_dataimage.py ${nw_units} --typedb ${nw_gen}/typedb.json
     --out ${nw_gen}
   COMMAND ${CMAKE_COMMAND} -E touch ${nw_gen}/dataimage.stamp
   DEPENDS ${nw_gen}/types.stamp ${nw_tools}/gen_dataimage.py ${nw_tools}/gen_converters.py ${nw_tools}/typedb.py

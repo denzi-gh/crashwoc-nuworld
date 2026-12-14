@@ -1,4 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
+if(POLICY CMP0168)
+  cmake_policy(SET CMP0168 NEW)
+endif()
 project(crashwoc-nuworld VERSION 0.11.3 LANGUAGES C CXX)
 
 if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")

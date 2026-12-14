@@ -44,7 +44,7 @@ def main() -> int:
     args = parser.parse_args()
     args.decomp = nwunits.decomp_tree(args.decomp)
 
-    model = nwunits.load(args.decomp, args.units, args.port_src, args.editor)
+    model = nwunits.load(args.decomp, args.units, args.port_src, args.editor, cache=args.cache)
     built = [u for u in model.units if u.kind != "none"]
     symbols = Counter(u.symbol for u in built)
     for symbol, n in symbols.items():
