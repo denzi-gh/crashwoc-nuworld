@@ -11,6 +11,7 @@ import sys
 import tomllib
 from collections import defaultdict
 from dataclasses import dataclass, field
+from itertools import repeat
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -221,35 +222,17 @@ class Types:
         self.local[rid] = {"file": f.name if f else None, "host": (canon.get_size(), canon.get_align()),
                            "host_slots": local_slots(canon), "ps2": None, "plain": False}
 
-    def resolve_locals(self, decomp: Path) -> None:
+    def resolve_locals(self, pool) -> None:
         by_file: dict[str, list[str]] = defaultdict(list)
         for rid, info in self.local.items():
             if info["file"]:
                 by_file[info["file"]].append(rid)
-        clang = nwclang.Clang(decomp, "ps2")
-        try:
-            for path, rids in sorted(by_file.items()):
-                rel = Path(path).resolve()
-                sdk = "sdk" in rel.parts
-                tu = clang.index.parse(path, args=clang.args + ([] if sdk else ["-include", "nu_libc.h"]))
-                found = {}
-                for c in tu.cursor.walk_preorder():
-                    if c.kind in (cindex.CursorKind.STRUCT_DECL, cindex.CursorKind.UNION_DECL) \
-                            and c.is_definition() and typedb.View.tagged(c):
-                        kind = "struct" if c.kind == cindex.CursorKind.STRUCT_DECL else "union"
-                        found.setdefault(f"{kind} {c.spelling}", c.type.get_canonical())
-                    elif c.kind == cindex.CursorKind.TYPEDEF_DECL and c.spelling in rids:
-                        found.setdefault(c.spelling, c.underlying_typedef_type.get_canonical())
-                for rid in rids:
-                    t = found.get(rid)
-                    if t is None or t.kind != cindex.TypeKind.RECORD:
-                        continue
-                    info = self.local[rid]
-                    info["ps2"] = (t.get_size(), t.get_align())
-                    info["plain"] = not info["host_slots"] and not local_slots(t) \
-                        and info["ps2"] == info["host"]
-        finally:
-            clang.close()
+        files = sorted(by_file.items())
+        for found in pool.map(ps2_layouts, files):
+            for rid, (ps2, slots) in found.items():
+                info = self.local[rid]
+                info["ps2"] = ps2
+                info["plain"] = not info["host_slots"] and not slots and ps2 == info["host"]
 
     def record_id(self, t) -> str:
         sugar = t
@@ -526,12 +509,30 @@ class Scan:
 class Scanner:
     def __init__(self, decomp: Path, types: Types, reads: set[str]):
         self.clang = nwclang.Clang(decomp, "host")
+        self.ps2 = nwclang.Clang(decomp, "ps2")
         self.types = types
         self.reads = reads
         self.files: dict[str, str] = {}
 
-    def close(self) -> None:
-        self.clang.close()
+    def layouts(self, path: str, rids: list[str]) -> dict[str, tuple]:
+        rel = Path(path).resolve()
+        sdk = "sdk" in rel.parts
+        tu = self.ps2.index.parse(path, args=self.ps2.args + ([] if sdk else ["-include", "nu_libc.h"]))
+        found = {}
+        for c in tu.cursor.walk_preorder():
+            if c.kind in (cindex.CursorKind.STRUCT_DECL, cindex.CursorKind.UNION_DECL) \
+                    and c.is_definition() and typedb.View.tagged(c):
+                kind = "struct" if c.kind == cindex.CursorKind.STRUCT_DECL else "union"
+                found.setdefault(f"{kind} {c.spelling}", c.type.get_canonical())
+            elif c.kind == cindex.CursorKind.TYPEDEF_DECL and c.spelling in rids:
+                found.setdefault(c.spelling, c.underlying_typedef_type.get_canonical())
+        out = {}
+        for rid in rids:
+            t = found.get(rid)
+            if t is None or t.kind != cindex.TypeKind.RECORD:
+                continue
+            out[rid] = (t.get_size(), t.get_align()), local_slots(t)
+        return out
 
     def norm(self, name: str) -> str:
         if name not in self.files:
@@ -622,6 +623,16 @@ class Scanner:
             out.refs[name] = Decl(unit.name, where, self.types.describe(best.type), size, align,
                                   max(need, *(self.need(d.type)[2] for d in decls)), main_ref)
         return out
+
+
+def scan_unit(unit: nwunits.Unit, decomp: Path) -> tuple[Scan, dict[str, dict]]:
+    scanner = nwunits.worker()
+    scanner.types.local = {}
+    return scanner.scan(unit, decomp / unit.source, unit.source), scanner.types.local
+
+
+def ps2_layouts(item: tuple[str, list[str]]) -> dict[str, tuple]:
+    return nwunits.worker().layouts(*item)
 
 
 @dataclass
@@ -1146,16 +1157,14 @@ def generate(model: nwunits.Model, decomp: Path, db: dict, annotations: dict,
         raise GenError("typedb/convert.toml: " + gen.errors[0])
     types = Types(db, gen)
     reg = Registry(decomp)
-    scanner = Scanner(decomp, types, set(data.get("reads", {})))
+    wrappers = [u for u in model.units if u.kind == "wrapper"]
     scans: dict[str, Scan] = {}
-    try:
-        for unit in model.units:
-            if unit.kind != "wrapper":
-                continue
-            scans[unit.name] = scanner.scan(unit, decomp / unit.source, unit.source)
-    finally:
-        scanner.close()
-    types.resolve_locals(decomp)
+    with nwunits.pool(len(wrappers), Scanner, decomp, types, set(data.get("reads", {}))) as pool:
+        for unit, (scan, local) in zip(wrappers, pool.map(scan_unit, wrappers, repeat(decomp))):
+            scans[unit.name] = scan
+            for rid, info in local.items():
+                types.local.setdefault(rid, info)
+        types.resolve_locals(pool)
     image = Image(model, reg, types, data, scans)
     return image, {} if image.errors else render(image)
 
