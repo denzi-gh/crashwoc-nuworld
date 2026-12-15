@@ -3,12 +3,16 @@ from __future__ import annotations
 
 import fnmatch
 import hashlib
+import multiprocessing
 import os
 import pickle
 import re
 import sys
+import tempfile
 import tomllib
 from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -770,6 +774,31 @@ def print_outputs(out: Path, paths) -> None:
     """--list-outputs: the files a generator writes, relative to --out (read by CMake)."""
     for p in paths:
         print(p.relative_to(out).as_posix())
+
+
+_worker: dict = {}
+
+
+def _start(state: str) -> None:
+    _worker["make"] = pickle.loads(Path(state).read_bytes())
+
+
+def worker():
+    if "it" not in _worker:
+        make, args = _worker["make"]
+        _worker["it"] = make(*args)
+    return _worker["it"]
+
+
+@contextmanager
+def pool(tasks: int, make, *args):
+    with tempfile.TemporaryDirectory(prefix="nw_pool_") as tmp:
+        state = Path(tmp) / "worker.pickle"
+        state.write_bytes(pickle.dumps((make, args), pickle.HIGHEST_PROTOCOL))
+        with ProcessPoolExecutor(max(1, min(os.cpu_count() or 1, tasks)),
+                                 mp_context=multiprocessing.get_context("spawn"),
+                                 initializer=_start, initargs=(str(state),)) as executor:
+            yield executor
 
 
 def decomp_tree(path: Path | None) -> Path:

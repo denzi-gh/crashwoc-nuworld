@@ -6,6 +6,7 @@ import argparse
 import re
 import sys
 from collections import defaultdict
+from itertools import repeat
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -297,6 +298,21 @@ def write_if_changed(path: Path, data: bytes) -> bool:
     return True
 
 
+def filter_unit(unit: nwunits.Unit, decomp: Path, out: Path) -> tuple[list[str], bytes | None, list[str], str | None]:
+    parser = nwunits.worker()
+    path = decomp / unit.source
+    errors: list[str] = []
+    try:
+        defs = parser.definitions(path)
+        check(unit, defs, errors)
+        exposed = parser.static_tokens(path, unit.expose) if unit.expose else []
+        text, names = render(unit, path.read_bytes(), defs, path.resolve().as_posix(),
+                             output_path(out, unit).resolve().as_posix(), exposed)
+        return errors, text, names, retail_header(unit, defs)
+    except FilterError as e:
+        return [*errors, str(e)], None, [], None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     nwunits.add_common_args(parser)
@@ -317,34 +333,23 @@ def main() -> int:
         return 0
     errors, written, changed = [], 0, 0
     try:
-        clang = Parser(args.decomp)
+        with nwunits.pool(len(wrappers), Parser, args.decomp) as pool:
+            results = list(pool.map(filter_unit, wrappers, repeat(args.decomp), repeat(args.out)))
     except FilterError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
-    try:
-        for unit in wrappers:
-            path = args.decomp / unit.source
-            out = output_path(args.out, unit)
-            try:
-                defs = clang.definitions(path)
-                check(unit, defs, errors)
-                exposed = clang.static_tokens(path, unit.expose) if unit.expose else []
-                text, names = render(unit, path.read_bytes(), defs, path.resolve().as_posix(),
-                                     out.resolve().as_posix(), exposed)
-                header = retail_header(unit, defs)
-            except FilterError as e:
-                errors.append(str(e))
-                continue
-            changed += len(names)
-            if args.list:
-                for n in names:
-                    print(f"{unit.name:32} {n}")
-            if not args.check:
-                written += write_if_changed(out, text)
-                if header is not None:
-                    written += write_if_changed(retail_path(args.out, unit), header.encode())
-    finally:
-        clang.close()
+    for unit, (unit_errors, text, names, header) in zip(wrappers, results):
+        errors += unit_errors
+        if text is None:
+            continue
+        changed += len(names)
+        if args.list:
+            for n in names:
+                print(f"{unit.name:32} {n}")
+        if not args.check:
+            written += write_if_changed(output_path(args.out, unit), text)
+            if header is not None:
+                written += write_if_changed(retail_path(args.out, unit), header.encode())
     for e in errors:
         print(f"error: {e}", file=sys.stderr)
     if errors:
