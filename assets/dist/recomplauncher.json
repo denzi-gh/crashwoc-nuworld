@@ -1,0 +1,193 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "CrashWOC: NuWorld",
+  "repo": "denzi-gh/crashwoc-nuworld",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your PS2 disc image (.iso, or .bin/.cue), PAL or USA",
+      "help": "PAL v1.03 and Platinum v2.01 (SLES-50386), USA v1.00 and Greatest Hits v1.01 (SLUS-20238)",
+      "formats": [{ "type": "file", "extensions": ["iso", "bin", "cue"] }],
+      "check": { "ids": ["SLES-50386", "SLUS-20238"] }
+    }
+  ],
+  "start": {
+    "program": ["NuWorld.exe", "NuWorld"],
+    "args": ["--data-dir", "{data}"]
+  },
+  "prepare": {
+    "program": ["NuWorld.exe", "NuWorld"],
+    "args": ["--data-dir", "{data}", "--import", "{input:game}"],
+    "label": "Importing your disc",
+    "done": ["{data}/disc/.nuworld-disc"]
+  },
+  "config": [
+    {
+      "format": "toml",
+      "file": [{ "path": "{data}/settings.toml" }],
+      "always": { "updates/check": "false" }
+    }
+  ],
+  "saves": ["{data}/saves", "{data}/settings.toml", "{data}/profiles"],
+  "folders": {
+    "logs": [{ "path": "{data}" }],
+    "screenshots": [{ "path": "{data}/screenshots" }]
+  },
+  "actions": [
+    { "id": "screenshots", "label": "Open Screenshots Folder", "open": "screenshots" }
+  ],
+  "exit_codes": {
+    "2": "The imported disc could not be read. Set the game up again."
+  },
+  "settings": [
+    {
+      "id": "window", "label": "Window", "group": "Video",
+      "choices": [
+        { "label": "Windowed", "set": { "video/window": "\"windowed\"" } },
+        { "label": "Borderless", "set": { "video/window": "\"borderless\"" } },
+        { "label": "Fullscreen", "set": { "video/window": "\"fullscreen\"" } }
+      ],
+      "defaults": { "video/window": "\"windowed\"" }
+    },
+    {
+      "id": "vsync", "label": "V-Sync", "group": "Video",
+      "choices": [
+        { "label": "Off", "set": { "video/vsync": "\"off\"" } },
+        { "label": "On", "set": { "video/vsync": "\"on\"" } },
+        { "label": "Adaptive", "set": { "video/vsync": "\"adaptive\"" } }
+      ],
+      "defaults": { "video/vsync": "\"on\"" }
+    },
+    {
+      "id": "fps", "label": "Frame rate", "group": "Video",
+      "choices": [
+        { "label": "Display rate", "set": { "video/fps": "\"refresh\"" } },
+        { "label": "60", "set": { "video/fps": "60" } },
+        { "label": "120", "set": { "video/fps": "120" } },
+        { "label": "240", "set": { "video/fps": "240" } }
+      ],
+      "defaults": { "video/fps": "\"refresh\"" }
+    },
+    {
+      "id": "interpolation", "label": "Frame interpolation", "group": "Video",
+      "help": "Smoother motion above 60 FPS, one frame of delay.",
+      "choices": [
+        { "label": "On", "set": { "video/interpolation": "true" } },
+        { "label": "Off", "set": { "video/interpolation": "false" } }
+      ],
+      "defaults": { "video/interpolation": "true" }
+    },
+    {
+      "id": "scale", "label": "Internal resolution", "group": "Video",
+      "choices": [
+        { "label": "Auto", "set": { "video/scale": "\"auto\"" } },
+        { "label": "1x (PS2)", "set": { "video/scale": "1" } },
+        { "label": "2x", "set": { "video/scale": "2" } },
+        { "label": "3x", "set": { "video/scale": "3" } },
+        { "label": "4x", "set": { "video/scale": "4" } },
+        { "label": "6x", "set": { "video/scale": "6" } },
+        { "label": "8x", "set": { "video/scale": "8" } }
+      ],
+      "defaults": { "video/scale": "\"auto\"" }
+    },
+    {
+      "id": "msaa", "label": "Anti-aliasing", "group": "Video",
+      "choices": [
+        { "label": "Off", "set": { "video/msaa": "0" } },
+        { "label": "2x", "set": { "video/msaa": "2" } },
+        { "label": "4x", "set": { "video/msaa": "4" } },
+        { "label": "8x", "set": { "video/msaa": "8" } }
+      ],
+      "defaults": { "video/msaa": "0" }
+    },
+    {
+      "id": "aspect", "label": "Aspect ratio", "group": "Video",
+      "choices": [
+        { "label": "Auto", "set": { "video/aspect": "\"auto\"" } },
+        { "label": "4:3 (PS2)", "set": { "video/aspect": "\"4:3\"" } },
+        { "label": "16:9", "set": { "video/aspect": "\"16:9\"" } },
+        { "label": "16:10", "set": { "video/aspect": "\"16:10\"" } },
+        { "label": "21:9", "set": { "video/aspect": "\"21:9\"" } },
+        { "label": "32:9", "set": { "video/aspect": "\"32:9\"" } }
+      ],
+      "defaults": { "video/aspect": "\"auto\"" }
+    },
+    {
+      "id": "filter", "label": "Texture filter", "group": "Video",
+      "choices": [
+        { "label": "PS2", "set": { "video/filter": "\"retail\"" } },
+        { "label": "Nearest", "set": { "video/filter": "\"nearest\"" } },
+        { "label": "Bilinear", "set": { "video/filter": "\"bilinear\"" } }
+      ],
+      "defaults": { "video/filter": "\"retail\"" }
+    },
+    {
+      "id": "draw_distance", "label": "Draw distance", "group": "Video",
+      "help": "% of the PS2's.",
+      "slider": { "key": "video/draw_distance", "min": 100, "max": 400, "step": 25 },
+      "defaults": { "video/draw_distance": "400" }
+    },
+    {
+      "id": "fog", "label": "Fog", "group": "Video",
+      "slider": { "key": "video/fog", "min": 0, "max": 100, "step": 5 },
+      "defaults": { "video/fog": "40" }
+    },
+    {
+      "id": "master_volume", "label": "Volume", "group": "Audio",
+      "slider": { "key": "audio/master_volume", "min": 0, "max": 100, "step": 5 },
+      "defaults": { "audio/master_volume": "100" }
+    },
+    {
+      "id": "voice_volume", "label": "Voice volume", "group": "Audio",
+      "slider": { "key": "audio/voice_volume", "min": 0, "max": 100, "step": 5 },
+      "defaults": { "audio/voice_volume": "100" }
+    },
+    {
+      "id": "title", "label": "Title screen", "group": "Game",
+      "choices": [
+        { "label": "NuWorld", "set": { "game/retail_menu": "false" } },
+        { "label": "PS2", "set": { "game/retail_menu": "true" } }
+      ],
+      "defaults": { "game/retail_menu": "false" }
+    },
+    {
+      "id": "load_times", "label": "Load times", "group": "Game",
+      "choices": [
+        { "label": "Fast", "set": { "game/hardware_speed": "false" } },
+        { "label": "PS2", "set": { "game/hardware_speed": "true" } }
+      ],
+      "defaults": { "game/hardware_speed": "false" }
+    },
+    {
+      "id": "subtitles", "label": "Subtitles", "group": "Game",
+      "choices": [
+        { "label": "Off", "set": { "game/subtitles": "false" } },
+        { "label": "On", "set": { "game/subtitles": "true" } }
+      ],
+      "defaults": { "game/subtitles": "false" }
+    },
+    {
+      "id": "bug_fixes", "label": "PS2 bug fixes", "group": "Game",
+      "choices": [
+        { "label": "On", "set": { "game/bug_fixes": "true" } },
+        { "label": "Off", "set": { "game/bug_fixes": "false" } }
+      ],
+      "defaults": { "game/bug_fixes": "true" }
+    },
+    {
+      "id": "discord", "label": "Discord status", "group": "System",
+      "choices": [
+        { "label": "On", "set": { "discord/enabled": "true" } },
+        { "label": "Off", "set": { "discord/enabled": "false" } }
+      ],
+      "defaults": { "discord/enabled": "true" }
+    }
+  ],
+  "looks": { "graphics": "opengl" },
+  "mods": false,
+  "system": {
+    "windows": { "graphics": { "opengl": "3.3" } },
+    "linux": { "glibc": "2.35", "graphics": { "opengl": "3.3" } }
+  }
+}

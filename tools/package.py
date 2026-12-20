@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""NuWorld's release packages: the executable with its licences, a readme and, on Linux, a desktop entry.
+"""NuWorld's release packages: the executable with its licences, a readme, RecompLauncher's recomplauncher.json
+and, on Linux, a desktop entry.
 
   package.py version [--full]          CMakeLists.txt's version, --full with NUWORLD_TAG ("0.8.0 BETA")
   package.py stage BUILD PLATFORM OUT  OUT/crashwoc-nuworld-PLATFORM/ from a release build dir; on Windows with
@@ -186,6 +187,7 @@ def stage(build, platform, out, runtime=None):
     readme = (REPO / "assets/dist/README.txt").read_text(encoding="utf-8")
     write_text(dest / "README.txt", readme.replace("{version}", version(full=True)), newline)
     write_text(dest / "THIRD_PARTY_NOTICES.txt", notices(build, spec["notices"]), newline)
+    shutil.copy2(REPO / "assets/dist/recomplauncher.json", dest / "recomplauncher.json")
     for name, src in spec["extra"].items():
         if name.endswith(".png"):
             shutil.copy2(REPO / src, dest / name)

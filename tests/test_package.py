@@ -105,7 +105,7 @@ class Package(unittest.TestCase):
         names = sorted(p.name for p in staged.iterdir())
         self.assertEqual(names, ["LICENSE.txt", "NuWorld.exe", "NuWorld.sym", "NuWorldUpdater.exe", "README.txt",
                                  "SDL3.dll", "THIRD_PARTY_NOTICES.txt", "crashpad_handler.exe", "msvcp140.dll",
-                                 "vcruntime140.dll"])
+                                 "recomplauncher.json", "vcruntime140.dll"])
         symbols = out / "crashwoc-nuworld-windows-x64-symbols"
         self.assertEqual(sorted(p.name for p in symbols.iterdir()), ["NuWorld.map", "NuWorld.pdb"])
         readme = (staged / "README.txt").read_bytes()
@@ -126,7 +126,7 @@ class Package(unittest.TestCase):
         zip_path = self.root / "out" / "CrashWOC-NuWorld-v9.9.9-windows-x64.zip"
         with zipfile.ZipFile(zip_path) as z:
             self.assertIn("CrashWOC-NuWorld/NuWorld.exe", z.namelist())
-            self.assertEqual(len(z.namelist()), 10)
+            self.assertEqual(len(z.namelist()), 11)
         symbols_path = self.root / "out" / "CrashWOC-NuWorld-v9.9.9-windows-x64-symbols.zip"
         with zipfile.ZipFile(symbols_path) as z:
             self.assertEqual(sorted(z.namelist()), ["CrashWOC-NuWorld/NuWorld.map", "CrashWOC-NuWorld/NuWorld.pdb"])
@@ -147,7 +147,8 @@ class Package(unittest.TestCase):
         self.assertEqual(modes["CrashWOC-NuWorld/NuWorld"], 0o755)
         self.assertEqual(modes["CrashWOC-NuWorld/NuWorldUpdater"], 0o755)
         self.assertEqual(modes["CrashWOC-NuWorld/README.txt"], 0o644)
-        self.assertEqual(len(modes), 7)
+        self.assertEqual(modes["CrashWOC-NuWorld/recomplauncher.json"], 0o644)
+        self.assertEqual(len(modes), 8)
 
     def test_game_data_is_refused(self):
         out = self.root / "dist"

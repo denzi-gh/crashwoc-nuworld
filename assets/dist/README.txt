@@ -3,7 +3,8 @@ A native PC port of Crash Bandicoot: The Wrath of Cortex (PS2), built on its dec
 https://github.com/denzi-gh/crashwoc-nuworld
 
 NuWorld contains no game data. You need your own disc image (.iso, or .bin/.cue) of the
-PS2 game: PAL v1.03 (SLES-50386) or USA v1.00 (SLUS-20238).
+PS2 game: PAL v1.03 or Platinum v2.01 (SLES-50386), USA v1.00 or Greatest Hits v1.01
+(SLUS-20238).
 
 Starting
   Windows: run NuWorld.exe. The exe is not signed, so Windows may warn about an
