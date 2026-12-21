@@ -1,8 +1,8 @@
 #ifndef NUWORLD_FRONTEND_CONTROLPANEL_H
 #define NUWORLD_FRONTEND_CONTROLPANEL_H
 
-#include "platform/controls.h"
+#include "frontend/settings.h"
 
-void nw_control_panel_start(NwControls *c);
+void nw_control_panel_start(NwSettings *s);
 
 #endif

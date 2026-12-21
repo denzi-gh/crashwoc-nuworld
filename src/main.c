@@ -27,6 +27,7 @@
 #include "frontend/controlpanel.h"
 #include "frontend/debug.h"
 #include "frontend/profiles.h"
+#include "frontend/rowpanel.h"
 #include "frontend/saveexport.h"
 #include "frontend/saveimport.h"
 #include "frontend/settings.h"
@@ -48,7 +49,6 @@
 #include "port/rev.h"
 #include "port/level.h"
 #include "port/padscript.h"
-#include "port/options.h"
 #include "port/presence.h"
 #include "port/savemenu.h"
 #include "port/saves.h"
@@ -856,24 +856,10 @@ static void nw_boot_store(const char *data_dir, const NwSettings *s, int fog_kep
     nw_boot_settings(data_dir, &stored, true);
 }
 
-/* Master and Voice are the port's buses; Music and SFX are the game's volumes, which its options menu writes too. */
 static void nw_boot_audio(void *user)
 {
-    NwSettings *s = user;
-    int music = nw_options_volume(true), sfx = nw_options_volume(false);
-
-    nw_debug_heading("Volume");
-    nw_debug_slider_int("Master", &s->master_volume, 0, 100);
-    if (nw_debug_slider_int("Music", &music, 0, 100)) {
-        nw_options_set_volume(true, music);
-    }
-    if (nw_debug_slider_int("SFX", &sfx, 0, 100)) {
-        nw_options_set_volume(false, sfx);
-    }
-    nw_debug_slider_int("Voice", &s->voice_volume, 0, 100);
-    nw_debug_heading("Subtitles");
-    nw_debug_checkbox("Subtitles", &s->subtitles);
-    nw_debug_checkbox("Subtitles on title screen", &s->title_subtitles);
+    (void)user;
+    nw_rowpanel_draw("Settings/Audio", NULL, NULL);
 }
 
 static const char *const nw_movement_profiles[] = { "Retail", "N. Hanced", "Custom" };
@@ -1084,29 +1070,10 @@ static void nw_boot_time_trial(void *user)
 #undef NW_BOOT_VALUE_ITEM
 #undef NW_BOOT_PERCENT_ITEM
 
-static void nw_boot_menu(const char *menu, NwSettings *s, bool presence)
-{
-    size_t count;
-    const NwMenuEntry *e = nw_settings_menu(&count);
-    for (size_t i = 0; i < count; i++, e++) {
-        if (SDL_strcmp(e->menu, menu) != 0 || (e->shown == NW_MENU_PLAY && !presence) ||
-            (e->shown == NW_MENU_NUWORLD && nw_run_retail())) {
-            continue;
-        }
-        if (e->field == NW_MENU_SECTION) {
-            nw_debug_section(menu, e->label);
-        } else {
-            nw_debug_toggle(menu, e->label, (bool *)((char *)s + e->field));
-        }
-    }
-}
-
 static void nw_boot_camera(void *user)
 {
-    NwSettings *s = user;
-
-    nw_debug_slider_int("Jump stability %", &s->camera_stability, 0, 100);
-    nw_debug_tooltip("0 follows the jump as the PS2, 100 holds the height until he lands");
+    (void)user;
+    nw_rowpanel_draw("Gameplay/Camera", NULL, NULL);
     if (nw_run_retail()) {
         nw_debug_text("this run plays retail: changes take effect at the next start");
     }
@@ -1262,17 +1229,18 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         NwProfile profile = nw_settings_profile(&settings);
         nw_profile_apply(&profile);
     }
+    nw_rowpanel_start(&settings, presence, !nw_run_retail());
     nw_wide_set(nw_video_start(&platform, &settings), settings.hud);
-    nw_debug_panel("Settings", "Audio", nw_boot_audio, &settings, false);
-    nw_control_panel_start(&settings.controls);
-    nw_boot_menu("Settings/System", &settings, presence);
-    nw_debug_panel("Gameplay", "Camera", nw_boot_camera, &settings, false);
+    nw_debug_panel("Settings", "Audio", nw_boot_audio, NULL, false);
+    nw_control_panel_start(&settings);
+    nw_rowpanel_menu("Settings/System");
+    nw_debug_panel("Gameplay", "Camera", nw_boot_camera, NULL, false);
     if (!nw_run_retail()) {
         nw_cheat_panel_start();
     }
-    nw_boot_menu("Gameplay", &settings, presence);
-    nw_boot_menu("Extras", &settings, presence);
-    nw_boot_menu("Time Trials", &settings, presence);
+    nw_rowpanel_menu("Gameplay");
+    nw_rowpanel_menu("Extras");
+    nw_rowpanel_menu("Time Trials");
     nw_debug_section("N. Hanced Movement", "Characters");
     nw_debug_panel_key("N. Hanced Movement", "Crash", SDL_SCANCODE_F2, nw_boot_movement, &settings);
     nw_debug_panel_key("N. Hanced Movement", "Coco", SDL_SCANCODE_F10, nw_boot_coco, &settings);
@@ -1305,7 +1273,7 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         SDL_free(saves);
         SDL_free(root);
     }
-    nw_boot_menu("Debug", &settings, presence);
+    nw_rowpanel_menu("Debug");
     nw_backend_debug_menu();
     {
         char *root = nw_data_root(data_dir);

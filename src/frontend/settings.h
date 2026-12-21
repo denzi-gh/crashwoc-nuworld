@@ -70,21 +70,6 @@ bool nw_settings_equal(const NwSettings *a, const NwSettings *b);
 NwProfile nw_settings_profile(const NwSettings *s);
 bool nw_settings_profile_equal(const NwSettings *a, const NwSettings *b);
 
-typedef enum NwMenuShown {
-    NW_MENU_ALWAYS,
-    NW_MENU_PLAY,    /* not with --level or --pad-script */
-    NW_MENU_NUWORLD, /* not in retail runs */
-} NwMenuShown;
-
-#define NW_MENU_SECTION SIZE_MAX
-
-typedef struct NwMenuEntry {
-    const char *menu, *label;
-    size_t field; /* offsetof(NwSettings, f) or NW_MENU_SECTION */
-    NwMenuShown shown;
-} NwMenuEntry;
-
-const NwMenuEntry *nw_settings_menu(size_t *count);
 /* Smokey and the Bandicoot: its sky is black, only full fog hides it. */
 #define NW_SETTINGS_SKYLESS_LEVEL 3
 #define NW_SETTINGS_FAHRENHEIT_LEVEL 15

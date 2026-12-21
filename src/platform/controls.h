@@ -35,7 +35,6 @@ typedef struct NwControlTarget {
 
 extern const NwControlTarget nw_control_targets[NW_CONTROL_TARGETS];
 extern const char *const nw_control_prompt_keys[NW_PROMPT_STYLES];
-extern const char *const nw_control_prompt_labels[NW_PROMPT_STYLES];
 
 void nw_controls_defaults(NwControls *c);
 const char *nw_controls_pad_name(uint16_t source);
