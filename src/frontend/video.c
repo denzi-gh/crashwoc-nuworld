@@ -4,13 +4,13 @@
 
 #include "app.h"
 #include "frontend/debug.h"
+#include "frontend/rowpanel.h"
 #include "gfx/fog.h"
 #include "gfx/gl.h"
 #include "gfx/interp.h"
 #include "platform/log.h"
 #include "port/wide.h"
 
-#define NW_VIDEO_SIZES 32
 #define NW_VIDEO_AUTO_H 720
 
 static struct {
@@ -21,8 +21,7 @@ static struct {
     NwVsync vsync;
     float aspect, hud;
     char gpu[NW_GPU_NAME];
-    char gpus[NW_GPU_CARDS][NW_GPU_NAME];
-    int ngpus;
+    NwMenuFacts facts;
 } nw_video;
 
 static bool nw_video_near(NwResolution a, NwResolution b)
@@ -100,173 +99,48 @@ static void nw_video_vsync(NwVsync vsync)
     }
 }
 
-static int nw_video_index(float value, const float *values, int count)
+static void nw_video_note(const NwRow *r, const NwMenuView *v)
 {
-    for (int i = 0; i < count; i++) {
-        if (SDL_fabsf(value - values[i]) < 0.001f) {
-            return i;
-        }
-    }
-    return -1;
-}
-
-static void nw_video_resolution(NwSettings *s)
-{
-    static NwResolution sizes[NW_VIDEO_SIZES + 2];
-    static char labels[NW_VIDEO_SIZES + 2][24];
-    const char *items[NW_VIDEO_SIZES + 2];
-    if (s->window == NW_WINDOW_BORDERLESS) {
+    char name[32];
+    if (r->id == NW_ROW_RESOLUTION && !nw_row_open(r, v)) {
         nw_debug_text("Resolution: the desktop's");
-        return;
-    }
-    int n = 1 + nw_display_sizes(nw_video.platform->window, s->window, sizes + 1, NW_VIDEO_SIZES), current = -1;
-    sizes[0] = (NwResolution){ 0, 0 };
-    for (int i = 0; i < n && current < 0; i++) {
-        current = sizes[i].w == s->resolution.w && sizes[i].h == s->resolution.h ? i : -1;
-    }
-    if (current < 0) {
-        sizes[n] = s->resolution;
-        current = n++;
-    }
-    for (int i = 0; i < n; i++) {
-        items[i] = nw_settings_resolution_name(sizes[i], labels[i], sizeof(labels[i]));
-    }
-    int pick = current;
-    if (nw_debug_combo("Resolution", &pick, items, n) && pick != current) {
-        s->resolution = sizes[pick];
+    } else if (r->id == NW_ROW_VSYNC && nw_video.vsync != v->s.vsync) {
+        nw_debug_text("not supported here: %s", nw_row_name(r, v, (int)nw_video.vsync, name, sizeof(name)));
+    } else if (r->id == NW_ROW_HUD) {
+        nw_debug_text("frame %d px wide", nw_wide_width());
+    } else if (r->id == NW_ROW_GRAPHICS_CARD) {
+        const GLubyte *renderer = glGetString(GL_RENDERER);
+        if (SDL_strcmp(v->s.gpu, nw_video.gpu) != 0) {
+            nw_debug_text("takes effect at the next start");
+        }
+        nw_debug_text("drawn by %s", renderer ? (const char *)renderer : "?");
+    } else if (r->id == NW_ROW_INTERNAL_SCALE && v->s.scale != nw_backend_scale()) {
+        nw_debug_text("drawn at %dx", nw_backend_scale());
+    } else if (r->id == NW_ROW_MSAA && v->s.msaa != nw_backend_msaa()) {
+        nw_debug_text("drawn with %d samples", nw_backend_msaa());
+    } else if (r->id == NW_ROW_INTERPOLATION && v->s.interpolation) {
+        NwInterpStats st = nw_interp_stats();
+        nw_debug_text("blended %u draws, %u new, %u views, %u snapped", st.paired, st.unpaired, st.views, st.snapped);
     }
 }
 
 static void nw_video_panel(void *user)
 {
-    static const char *const windows[NW_WINDOW_MODES] = { "Windowed", "Borderless", "Fullscreen" };
-    static const float aspects[] = { 0.0f, 4.0f / 3.0f, 16.0f / 9.0f, 16.0f / 10.0f, 21.0f / 9.0f, 32.0f / 9.0f };
-    static const char *const aspect_names[] = { "auto", "4:3", "16:9", "16:10", "21:9", "32:9" };
-    static const float huds[] = { 0.0f, 16.0f / 9.0f, 4.0f / 3.0f };
-    static const char *const hud_names[] = { "at the edges", "inside 16:9", "inside 4:3" };
-    static const char *const vsyncs[NW_VSYNC_MODES] = { "Off", "On", "Adaptive" };
-    static const char *const scales[NW_BACKEND_SCALE_MAX + 1] = { "auto", "1x (PS2)", "2x", "3x", "4x",
-                                                                  "5x", "6x", "7x", "8x" };
-    static const int samples[] = { 0, 2, 4, 8 };
-    static const char *const msaas[] = { "Off", "2x", "4x", "8x" };
-    static const char *const filters[NW_FILTERS] = { "Retail", "Nearest", "Bilinear" };
-    NwSettings *s = user;
-    int window = s->window, vsync = s->vsync, scale = s->scale, msaa = 0, filter = s->filter;
-    while (msaa < 3 && samples[msaa + 1] <= s->msaa) {
-        msaa++;
-    }
-    int aspect = nw_video_index(s->aspect, aspects, (int)SDL_arraysize(aspects));
-    int hud = nw_video_index(s->hud, huds, (int)SDL_arraysize(huds));
-    static const char *const offon[] = { "Off", "On" };
-    nw_debug_heading("Display");
-    if (nw_debug_combo("Window", &window, windows, NW_WINDOW_MODES)) {
-        s->window = window;
-    }
-    nw_video_resolution(s);
-    if (nw_debug_combo("VSync", &vsync, vsyncs, NW_VSYNC_MODES)) {
-        s->vsync = vsync;
-    }
-    if (nw_video.vsync != s->vsync) {
-        nw_debug_text("not supported here: %s", vsyncs[nw_video.vsync]);
-    }
-    static const int rates[] = { 0, 60, 120, 240 };
-    static char custom[16];
-    const char *rate_names[5] = { "Display refresh", "60", "120", "240" };
-    int rate = 0, nrates = 4;
-    while (rate < nrates && rates[rate] != s->fps) {
-        rate++;
-    }
-    if (rate == nrates) {
-        SDL_snprintf(custom, sizeof(custom), "%d", s->fps);
-        rate_names[nrates++] = custom;
-    }
-    if (nw_debug_combo("Frame rate", &rate, rate_names, nrates) && rate < 4) {
-        s->fps = rates[rate];
-    }
-    if (nw_debug_combo("Aspect", &aspect, aspect_names, (int)SDL_arraysize(aspects))) {
-        s->aspect = aspects[aspect];
-    }
-    if (nw_debug_combo("HUD", &hud, hud_names, (int)SDL_arraysize(huds))) {
-        s->hud = huds[hud];
-    }
-    nw_debug_text("frame %d px wide", nw_wide_width());
-#ifdef _WIN32
-    const char *gpus[NW_GPU_CARDS + 2] = { "Auto" };
-    int n = 1, current = 0;
-    for (int i = 0; i < nw_video.ngpus; i++) {
-        gpus[n++] = nw_video.gpus[i];
-    }
-    for (int i = 1; i < n && !current; i++) {
-        current = SDL_strcmp(s->gpu, gpus[i]) == 0 ? i : 0;
-    }
-    if (!current && SDL_strcmp(s->gpu, "auto") != 0) {
-        gpus[n] = s->gpu;
-        current = n++;
-    }
-    int pick = current;
-    if (nw_debug_combo("Graphics card", &pick, gpus, n) && pick != current) {
-        SDL_zero(s->gpu);
-        SDL_strlcpy(s->gpu, pick ? gpus[pick] : "auto", sizeof(s->gpu));
-    }
-    nw_debug_tooltip("Auto lets Windows and the graphics driver choose; NuWorld asks for the faster card.");
-    if (SDL_strcmp(s->gpu, nw_video.gpu) != 0) {
-        nw_debug_text("takes effect at the next start");
-    }
-#endif
-    const GLubyte *renderer = glGetString(GL_RENDERER);
-    nw_debug_text("drawn by %s", renderer ? (const char *)renderer : "?");
-    nw_debug_heading("Image");
-    if (nw_debug_combo("Internal scale", &scale, scales, NW_BACKEND_SCALE_MAX + 1)) {
-        s->scale = scale;
-    }
-    if (s->scale != nw_backend_scale()) {
-        nw_debug_text("drawn at %dx", nw_backend_scale());
-    }
-    if (nw_debug_combo("MSAA", &msaa, msaas, (int)SDL_arraysize(msaas))) {
-        s->msaa = samples[msaa];
-    }
-    if (s->msaa != nw_backend_msaa()) {
-        nw_debug_text("drawn with %d samples", nw_backend_msaa());
-    }
-    if (nw_debug_combo("Texture filter", &filter, filters, NW_FILTERS)) {
-        s->filter = filter;
-    }
-    int interp = s->interpolation;
-    if (nw_debug_combo("Interpolation", &interp, offon, 2)) {
-        s->interpolation = interp;
-    }
-    if (s->interpolation) {
-        NwInterpStats st = nw_interp_stats();
-        nw_debug_text("blended %u draws, %u new, %u views, %u snapped", st.paired, st.unpaired, st.views, st.snapped);
-    }
-    nw_debug_heading("Effects");
-    static const char *const looks[] = { "Retail", "Enhanced" };
-    int gems = s->gems;
-    if (nw_debug_combo("Gems and relics", &gems, looks, 2)) {
-        s->gems = gems;
-    }
-    nw_debug_slider_int("Draw distance %", &s->draw_distance, 100, NW_DRAW_DISTANCE_MAX);
-    nw_debug_tooltip("How far objects are drawn; 100 is the PS2's");
-    nw_debug_slider_int("Fog %", &s->fog, 0, 100);
-    nw_debug_tooltip("How strong the levels' fog is; Smokey and the Bandicoot and Fahrenheit Frenzy start at 100 "
-                     "and put yours back after");
-    int blur = s->blur, haze = s->haze;
-    if (nw_debug_combo("Distance blur", &blur, offon, 2)) {
-        s->blur = blur;
-    }
-    nw_debug_tooltip("The PS2 blurs what the fog covers");
-    if (nw_debug_combo("Heat haze", &haze, offon, 2)) {
-        s->haze = haze;
-    }
-    nw_debug_tooltip("The shimmer in the fire and underwater levels and over candle flames");
+    const NwSettings *s = user;
+    NwMenuFacts *f = &nw_video.facts;
+    f->resolutions = nw_display_sizes(nw_video.platform->window, s->window, f->resolution, NW_MENU_SIZES);
+    nw_rowpanel_draw("Settings/Video", f, nw_video_note);
 }
 
 static void nw_video_gpus(const char *gpu)
 {
     SDL_strlcpy(nw_video.gpu, gpu, sizeof(nw_video.gpu));
-    nw_video.ngpus = nw_gpu_list(nw_video.gpus);
-    for (int i = 0; i < nw_video.ngpus; i++) {
-        nw_log_info(NW_LOG_GL, "graphics card: %s", nw_video.gpus[i]);
+    nw_video.facts.cards = nw_gpu_list(nw_video.facts.card);
+#ifdef _WIN32
+    nw_video.facts.can_pick_card = true;
+#endif
+    for (int i = 0; i < nw_video.facts.cards; i++) {
+        nw_log_info(NW_LOG_GL, "graphics card: %s", nw_video.facts.card[i]);
     }
 }
 

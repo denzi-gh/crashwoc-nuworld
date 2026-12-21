@@ -480,40 +480,6 @@ bool nw_settings_profile_equal(const NwSettings *a, const NwSettings *b)
 #undef NW_SWITCH_SAME
 }
 
-#define NW_MENU_FIELD(f) .field = offsetof(NwSettings, f)
-
-static const NwMenuEntry nw_settings_menus[] = {
-    { .menu = "Settings/System", .label = "PS2 load times (hardware speed)", NW_MENU_FIELD(hardware_speed) },
-    { .menu = "Settings/System", .label = "Discord Rich Presence", NW_MENU_FIELD(discord), .shown = NW_MENU_PLAY },
-    { .menu = "Settings/System", .label = "Check for updates", NW_MENU_FIELD(updates), .shown = NW_MENU_PLAY },
-    { .menu = "Gameplay", .label = "HUD", .field = NW_MENU_SECTION },
-    { .menu = "Gameplay", .label = "Air indicator", NW_MENU_FIELD(air_indicator) },
-    { .menu = "Gameplay", .label = "Boss health visuals", NW_MENU_FIELD(boss_health) },
-    { .menu = "Gameplay", .label = "Hints and fixes", .field = NW_MENU_SECTION },
-    { .menu = "Gameplay", .label = "Vehicle control hints", NW_MENU_FIELD(vehicle_hints) },
-    { .menu = "Gameplay", .label = "PS2 bug fixes", NW_MENU_FIELD(bug_fixes) },
-    { .menu = "Extras", .label = "Minigames", .field = NW_MENU_SECTION },
-    { .menu = "Extras", .label = "Crunch loading minigame", NW_MENU_FIELD(hub_minigame) },
-    { .menu = "Extras", .label = "Play minigame on loading screen", NW_MENU_FIELD(loading_minigame) },
-    { .menu = "Extras", .label = "Warp Room", .field = NW_MENU_SECTION, .shown = NW_MENU_NUWORLD },
-    { .menu = "Extras", .label = "Show boss level previews", NW_MENU_FIELD(boss_pics), .shown = NW_MENU_NUWORLD },
-    { .menu = "Extras", .label = "Show new level previews", NW_MENU_FIELD(level_previews), .shown = NW_MENU_NUWORLD },
-    { .menu = "Extras", .label = "Story", .field = NW_MENU_SECTION },
-    { .menu = "Extras", .label = "Play unused Aku Aku cutscene", NW_MENU_FIELD(first_boss_cut) },
-    { .menu = "Extras", .label = "Fun", .field = NW_MENU_SECTION },
-    { .menu = "Extras", .label = "Holiday changes", NW_MENU_FIELD(holiday) },
-    { .menu = "Extras", .label = "WOMBAT cheat", NW_MENU_FIELD(wombat) },
-    { .menu = "Time Trials", .label = "Names of up to 8 letters", NW_MENU_FIELD(long_time_names) },
-    { .menu = "Time Trials", .label = "Turning relic on records", NW_MENU_FIELD(relic_spin) },
-    { .menu = "Debug", .label = "Hitboxes", NW_MENU_FIELD(hitboxes), .shown = NW_MENU_NUWORLD },
-};
-
-const NwMenuEntry *nw_settings_menu(size_t *count)
-{
-    *count = SDL_arraysize(nw_settings_menus);
-    return nw_settings_menus;
-}
-
 void nw_settings_level_fog(NwSettings *s, int level, int *kept)
 {
     bool skyless = level == NW_SETTINGS_SKYLESS_LEVEL || level == NW_SETTINGS_FAHRENHEIT_LEVEL;
