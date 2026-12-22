@@ -246,4 +246,17 @@ float nw_relic_glow(float scale, unsigned short turning);
 #define NW_RELIC_GLOW(scale, turning) (scale)
 #endif
 
+#ifdef NW_HOST
+_Bool nw_native_on(void);
+void nw_menupaint_keep(void);
+float nw_menupaint_uv(int down, float at);
+#define NW_PAUSE_FRAME(whole, cut) (nw_native_on() ? (whole) : (cut))
+#define NW_PAUSE_UV(down, at) nw_menupaint_uv(down, at)
+#define NW_KEEP_FRAME() nw_menupaint_keep()
+#else
+#define NW_PAUSE_FRAME(whole, cut) (cut)
+#define NW_PAUSE_UV(down, at) (at)
+#define NW_KEEP_FRAME()
+#endif
+
 #endif /* NU_PORT_H */
