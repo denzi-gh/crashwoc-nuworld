@@ -692,6 +692,14 @@ int NuRndrSetDirectionalLights(struct nuvec_s *d0, struct nucolour3_s *c0, struc
     return 1;
 }
 
+NwLights nw_rndr_lights(const NwLights *lights)
+{
+    NwLights was = nw_lights;
+    nw_lights = *lights;
+    nw_light_snap = NULL;
+    return was;
+}
+
 int NuRndrSetAmbientLight(struct nucolour3_s *colour)
 {
     nw_lights.ambient[0] = colour->r;

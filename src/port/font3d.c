@@ -65,7 +65,13 @@ static struct {
     struct numtl_s *mtl;
 } nw_font3d_icons[NW_FONT3D_ICONS];
 static int nw_font3d_nicons;
-static struct numtl_s *nw_font3d_grey[2]; /* forced table: the letters' special_id 1 */
+static struct numtl_s *nw_font3d_tints[1][2]; /* forced tables, the letters' special_id 1: grey */
+static struct numtl_s *nw_font3d_tones[3][2];
+static const uint32_t nw_font3d_tone_rgb[3][2] = { { 0xFFFFFF, 0xCDD3EE },
+                                                   { 0x8FF0FF, 0x0090FF },
+                                                   { 0x9AA3C8, 0x5A6285 } };
+#define NW_FONT3D_RED_W 32
+#define NW_FONT3D_RED_H 64
 
 /* This frame's and the last frame's strings, for stable interpolation keys. */
 #define NW_FONT3D_TEXTS 256
@@ -81,6 +87,13 @@ static struct {
     int cur, n[2];
     NwFont3DText text[2][NW_FONT3D_TEXTS];
 } nw_font3d_texts;
+
+static uint32_t nw_font3d_own;
+
+void nw_font3d_identity(uint32_t id)
+{
+    nw_font3d_own = id;
+}
 
 void nw_font3d_prompts(const NwPrompts *p)
 {
@@ -156,30 +169,63 @@ static struct numtl_s *nw_font3d_icon(const char *name)
 void nw_font3d_release(void)
 {
     nw_font3d_nicons = 0;
-    nw_font3d_grey[1] = NULL;
+    nw_font3d_tints[0][1] = NULL;
+    nw_font3d_tones[0][1] = nw_font3d_tones[1][1] = nw_font3d_tones[2][1] = NULL;
 }
 
-/* The menu entries' colour 2 at half its brightness. */
-static struct numtl_s **nw_font3d_grey_table(void)
+static int nw_font3d_gradient(uint8_t (*px)[NW_FONT3D_RED_W][4], const float top[3], const float bottom[3], float low,
+                              float grain)
 {
-    struct numtl_s *src = Font3DMtlTab[2][1];
-    if (!nw_font3d_grey[1] && src) {
+    uint32_t seed = 1;
+    for (int y = 0; y < NW_FONT3D_RED_H; y++) {
+        float t = (float)y / (NW_FONT3D_RED_H - 1);
+        for (int x = 0; x < NW_FONT3D_RED_W; x++) {
+            seed = seed * 1103515245u + 12345u;
+            float g = low + grain * (float)((seed >> 16) & 0xFF) / 255.0f;
+            px[y][x][0] = 0xFF;
+            for (int c = 0; c < 3; c++) {
+                px[y][x][3 - c] = (uint8_t)SDL_lroundf((top[c] + (bottom[c] - top[c]) * t) * g);
+            }
+        }
+    }
+    struct nutex_s tex = { 3, NW_FONT3D_RED_W, NW_FONT3D_RED_H, 1, px, NULL };
+    return NuTexCreate(&tex);
+}
+
+static int nw_font3d_tone(int k)
+{
+    static uint8_t px[3][NW_FONT3D_RED_H][NW_FONT3D_RED_W][4];
+    float top[3], bottom[3];
+    for (int c = 0; c < 3; c++) {
+        top[c] = (float)((nw_font3d_tone_rgb[k][0] >> (16 - 8 * c)) & 0xFF);
+        bottom[c] = (float)((nw_font3d_tone_rgb[k][1] >> (16 - 8 * c)) & 0xFF);
+    }
+    return nw_font3d_gradient(px[k], top, bottom, 0.93f, 0.07f);
+}
+
+/* Grey: the menu entries' colour 2 at half its brightness. */
+static struct numtl_s **nw_font3d_tint(int colour)
+{
+    bool tone = colour >= NW_FONT3D_INK;
+    struct numtl_s **table = tone ? nw_font3d_tones[colour - NW_FONT3D_INK] : nw_font3d_tints[0];
+    struct numtl_s *src = Font3DMtlTab[tone ? 0 : 2][1];
+    if (!table[1] && src) {
         struct numtl_s *mtl = NuMtlCreate(1);
         f32 l = (src->diffuse.r * 0.3f + src->diffuse.g * 0.59f + src->diffuse.b * 0.11f) * 0.5f;
         mtl->attrib = src->attrib;
         mtl->ambient = src->ambient;
-        mtl->diffuse.r = l;
-        mtl->diffuse.g = l;
-        mtl->diffuse.b = l;
+        mtl->diffuse.r = tone ? src->diffuse.r : l;
+        mtl->diffuse.g = tone ? src->diffuse.g : l;
+        mtl->diffuse.b = tone ? src->diffuse.b : l;
         mtl->power = src->power;
         mtl->alpha = src->alpha;
-        mtl->tid = src->tid;
+        mtl->tid = tone ? nw_font3d_tone(colour - NW_FONT3D_INK) : src->tid;
         mtl->K = src->K;
         mtl->L = src->L;
         NuMtlUpdate(mtl);
-        nw_font3d_grey[1] = mtl;
+        table[1] = mtl;
     }
-    return nw_font3d_grey[1] ? nw_font3d_grey : NULL;
+    return table[1] ? table : NULL;
 }
 
 /* The last frame's id of this string: same caller, same text nearest, else any text within reach. */
@@ -247,6 +293,71 @@ static f32 nw_font3d_width(char c)
         return w;
     }
     return 1.0f;
+}
+
+/* The glyphs handed over, at each Text3D. */
+static void nw_font3d_take(void)
+{
+    SDL_LockSpinlock(&nw_font3d_lock);
+    if (nw_font3d_handed) {
+        nw_font3d_glyphs = nw_font3d_next;
+    } else {
+        nw_prompts_retail(&nw_font3d_glyphs);
+    }
+    SDL_UnlockSpinlock(&nw_font3d_lock);
+}
+
+/* Text3D's width of txt in letters. */
+static f32 nw_font3d_cells(const char *txt)
+{
+    f32 w = 0.0f;
+    for (s32 i = 0; txt[i] != 0; i++) {
+        if (txt[i] == '#') {
+            if (txt[i + 1] != 0) {
+                i++;
+            }
+        } else if (Game.language == 0x63) {
+            if (txt[i + 1] != 0) {
+                char c1 = txt[i + 1];
+                char c = txt[i];
+                f32 f = 1.0f;
+                if (c1 == ' ') {
+                    if ((c == ':') || (c == '.')) {
+                        f = 0.5f;
+                    } else if (c == 'p') {
+                        f = 12.0f;
+                    }
+                } else if (((c == '8' || c == '9') || (c >= 'A' && c <= 'F')) &&
+                           ((c1 >= '0' && c1 <= '9') || (c1 >= 'A' && c1 <= 'F'))) {
+                    f = FONT3D_JSCALEDX;
+                    if (txt[i + 2] == 'B' &&
+                        ((txt[i + 3] == 'D' && CombinationCharacterBD(c, c1)) ||
+                         (txt[i + 3] == 'C' && CombinationCharacterBC(c, c1)))) {
+                        i = i + 2;
+                    }
+                }
+                w += f;
+                i++;
+            }
+        } else {
+            if (nw_font3d_target(txt[i]) >= 0) {
+                w += nw_font3d_width(txt[i]);
+            } else if ((txt[i] == ':') || (txt[i] == '.')) {
+                w += 0.5f;
+            } else if (txt[i] == 'p') {
+                w += 12.0f;
+            } else {
+                w += 1.0f;
+            }
+        }
+    }
+    return w;
+}
+
+f32 nw_font3d_measure(const char *txt, f32 scalex)
+{
+    nw_font3d_take();
+    return txt ? nw_font3d_cells(txt) * scalex * 0.1f : 0.0f;
 }
 
 static bool nw_font3d_subtitle_marks;
@@ -441,13 +552,9 @@ void Text3D(char *txt, f32 x, f32 y, f32 z, f32 scalex, f32 scaley, f32 scalez, 
     char c;
     char c1;
 
-    SDL_LockSpinlock(&nw_font3d_lock);
-    if (nw_font3d_handed) {
-        nw_font3d_glyphs = nw_font3d_next;
-    } else {
-        nw_prompts_retail(&nw_font3d_glyphs);
-    }
-    SDL_UnlockSpinlock(&nw_font3d_lock);
+    uint32_t own = nw_font3d_own;
+    nw_font3d_own = 0;
+    nw_font3d_take();
 
     if (font3d_initialised == 0) {
         return;
@@ -467,52 +574,14 @@ void Text3D(char *txt, f32 x, f32 y, f32 z, f32 scalex, f32 scaley, f32 scalez, 
         return;
     }
 
-    for (i = 0, w = 0.0f; txt[i] != 0; i++) {
-        if (txt[i] == '#') {
-            if (txt[i + 1] != 0) {
-                i++;
-            }
-        } else if (Game.language == 0x63) {
-            if (txt[i + 1] != 0) {
-                c1 = txt[i + 1];
-                c = txt[i];
-                f = 1.0f;
-                if (c1 == ' ') {
-                    if ((c == ':') || (c == '.')) {
-                        f = 0.5f;
-                    } else if (c == 'p') {
-                        f = 12.0f;
-                    }
-                } else if (((c == '8' || c == '9') || (c >= 'A' && c <= 'F')) &&
-                           ((c1 >= '0' && c1 <= '9') || (c1 >= 'A' && c1 <= 'F'))) {
-                    f = FONT3D_JSCALEDX;
-                    if (txt[i + 2] == 'B' &&
-                        ((txt[i + 3] == 'D' && CombinationCharacterBD(c, c1)) ||
-                         (txt[i + 3] == 'C' && CombinationCharacterBC(c, c1)))) {
-                        i = i + 2;
-                    }
-                }
-                w += f;
-                i++;
-            }
-        } else {
-            if (nw_font3d_target(txt[i]) >= 0) {
-                w += nw_font3d_width(txt[i]);
-            } else if ((txt[i] == ':') || (txt[i] == '.')) {
-                w += 0.5f;
-            } else if (txt[i] == 'p') {
-                w += 12.0f;
-            } else {
-                w += 1.0f;
-            }
-        }
-    }
+    w = nw_font3d_cells(txt);
 
     dx = scalex * 0.1f;
     font3d_dx = dx;
     dy = (scaley * 0.1f) * FONT3DYMUL;
     font3d_dy = dy;
-    uint64_t text = (uint64_t)nw_font3d_text(__builtin_return_address(0), txt, x, y, dy * 0.5f) << 32;
+    const void *owner = own ? (const void *)&nw_font3d_own : &nw_font3d_texts;
+    uint64_t text = (uint64_t)(own ? own : nw_font3d_text(__builtin_return_address(0), txt, x, y, dy * 0.5f)) << 32;
     i = align & 5;
     if (i == 4) {
         y = y + dy * 0.5f;
@@ -527,14 +596,14 @@ void Text3D(char *txt, f32 x, f32 y, f32 z, f32 scalex, f32 scaley, f32 scalez, 
     } else {
         x = x - (dx * w * 0.5f - dx * 0.5f);
     }
-    struct numtl_s **grey = colour == NW_FONT3D_GREY ? nw_font3d_grey_table() : NULL;
+    struct numtl_s **tint = colour >= NW_FONT3D_GREY && colour <= NW_FONT3D_DIM ? nw_font3d_tint(colour) : NULL;
     struct numtl_s **theme = nw_menu_theme_table(nw_holiday_menu_theme(), colour);
     i = ((u32)colour < 5) ? colour : 0;
-    nurndr_forced_mtl_table = theme ? theme : grey ? grey : &Font3DMtlTab[i][0];
+    nurndr_forced_mtl_table = theme ? theme : tint ? tint : &Font3DMtlTab[i][0];
     font3d_xleft = x - dx * 0.5f;
 
     for (i = 0; i < l; i++) {
-        nw_interp_slot(&nw_font3d_texts, text | (uint32_t)i);
+        nw_interp_slot(owner, text | (uint32_t)i);
         c = txt[i];
         xpulse = 1.0f;
         if (Game.language == 0x63) {

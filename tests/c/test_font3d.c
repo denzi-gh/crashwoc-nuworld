@@ -6,20 +6,28 @@
 #include <SDL3/SDL.h>
 
 #include "data/image.h"
+#include "gfx/interp.h"
 #include "gfx/packet.h"
 #include "gfx/rndr.h"
+#include "game/creature.h"
 #include "game/font3d.h"
+#include "game/game.h"
 #include "game/gametypes.h"
+#include "gameplay/gameplay.h"
+#include "gameplay/holiday.h"
+#include "gameplay/menupaint.h"
 #include "port/rev.h"
 #include "nu3d/nucamera.h"
 #include "nu3d/nugobj.h"
 #include "nu3d/nugscn.h"
+#include "nu3d/nuhgobj.h"
 #include "nu3d/numtl.h"
 #include "nu3d/nurndr.h"
 #include "nu3d/nustream.h"
 #include "nu3d/nutex.h"
 #include "nu3d/nuvport.h"
 #include "nucore/nufile.h"
+#include "numath/numtx.h"
 #include "numath/nutrig.h"
 #include "port/font3d.h"
 #include "port/game.h"
@@ -28,11 +36,16 @@
 #include "vfs/vfs.h"
 
 #include "gsc_builder.h"
+#include "menus/paint.h"
 
 extern int no_default_font, PS2_REZ_W, PS2_REZ_H, PS2_VCNTR_X, PS2_VCNTR_Y;
 extern int nugscn_mtlupdate_enabled;
 extern struct numtx_s numtx_identity;
 extern struct font3dtab_s Font3DTab[];
+extern struct objtab_s ObjTab[201];
+extern struct game_s Game;
+extern s32 qseed, pause_rndr_on, pause_rt;
+int NuRndrSetAmbientLight(struct nucolour3_s *colour);
 extern struct font3djchar_s Font3DAccentTab[];
 extern signed char Font3DRemap[];
 extern struct numtl_s *Font3DMtlTab[5][2];
@@ -41,6 +54,7 @@ extern struct numtl_s **nurndr_forced_mtl_table;
 extern float FONT3DSIZE, FONT3DYMUL, PANEL3DMULX, PANEL3DMULY;
 extern float font3d_xleft, font3d_xright;
 extern struct powerdata_s PData[6];
+extern struct nucamera_s *pNuCam;
 
 /* Declared by no header. */
 void NuRndrInitWorld(void);
@@ -84,6 +98,307 @@ static void camera_init(void)
     cam->mtx = numtx_identity;
     cam->mtx._32 = -20.0f;
     NuCameraSet(cam);
+    pNuCam = cam;
+}
+
+static void letter_keys(const struct numtl_s *face, uint32_t left, uint32_t right, uint64_t key[2])
+{
+    if (left) {
+        nw_font3d_identity(left);
+    }
+    Text3D("A", -0.02f, 0.0f, 5.0f, 1.0f, 1.0f, 1.0f, 0, 0);
+    if (right) {
+        nw_font3d_identity(right);
+    }
+    Text3D("A", 0.02f, 0.0f, 5.0f, 1.0f, 1.0f, 1.0f, 0, 0);
+    NuRndrEndScene();
+    NwPacket *p = nw_rndr_packet();
+    nw_interp_publish(p);
+    key[0] = key[1] = 0;
+    for (uint32_t i = 0; i < p->ncmds; i++) {
+        if (p->cmds[i].material == face) {
+            key[p->cmds[i].local[12] > 0.0f] = p->cmds[i].key;
+        }
+    }
+    CHECK(key[0] && key[1] && key[0] != key[1]);
+    NuRndrSwapStreamBuffers();
+}
+
+static void test_identity(const struct numtl_s *face)
+{
+    uint64_t was[2], now[2];
+    letter_keys(face, 11, 12, was);
+    letter_keys(face, 12, 11, now);
+    CHECK(now[0] == was[1] && now[1] == was[0]);
+    letter_keys(face, 0, 0, was);
+    letter_keys(face, 0, 0, now);
+    CHECK(now[0] == was[0] && now[1] == was[1]);
+    letter_keys(face, 11, 0, now);
+    CHECK(now[0] != was[0] && now[1] == was[1]);
+    letter_keys(face, 0, 0, now);
+    CHECK(now[1] == was[1]);
+}
+
+static void test_measure(void)
+{
+    static const char *const texts[] = { "A", "AA", "A#cA", "qx", "A:A.", "" };
+    for (size_t i = 0; i < SDL_arraysize(texts); i++) {
+        Text3D((char *)texts[i], 0.0f, 0.0f, 5.0f, 0.7f, 1.0f, 1.0f, 2, 0);
+        CHECK(SDL_fabsf(nw_font3d_measure(texts[i], 0.7f) - (font3d_xright - font3d_xleft)) < 1e-6f);
+    }
+    CHECK(nw_font3d_measure(NULL, 1.0f) == 0.0f);
+    NuRndrEndScene();
+    NuRndrSwapStreamBuffers();
+}
+
+static void test_tones(const struct numtl_s *outline)
+{
+    static const int tones[] = { 0, NW_FONT3D_GREY, NW_FONT3D_INK, NW_FONT3D_BLUE, NW_FONT3D_DIM };
+    const struct numtl_s *face[SDL_arraysize(tones)] = { NULL };
+    for (size_t t = 0; t < SDL_arraysize(tones); t++) {
+        Text3D("A", 0.0f, 0.0f, 5.0f, 1.0f, 1.0f, 1.0f, 0, tones[t]);
+        NuRndrEndScene();
+        const NwPacket *p = nw_rndr_packet();
+        for (uint32_t i = 0; i < p->ncmds; i++) {
+            if (p->cmds[i].material != outline) {
+                face[t] = p->cmds[i].material;
+            }
+        }
+        CHECK(face[t]);
+        for (size_t k = 0; k < t; k++) {
+            CHECK(face[t] != face[k]);
+        }
+        NuRndrSwapStreamBuffers();
+    }
+}
+
+static void painted(NwPaint *paint, bool over, NwTone tone)
+{
+    paint->over = over;
+    nw_paint_rect(paint, over ? NW_LAYER_BACK : NW_LAYER_ON, over, 100.0f, 200.0f, 300.0f, 80.0f, 0xFFFFFFFFu);
+    nw_paint_text(paint, 2u + over, tone, NW_ALIGN_LEFT, 90.0f, 500.0f, 300.0f, 900.0f, "A", true);
+    nw_menupaint(paint, 0, 1.0f, 1.0f);
+    NuRndrEndScene();
+}
+
+static void test_over(void)
+{
+    static NwPaint paint;
+    float plate[2] = { 0 }, letter[2] = { 0 }, x[2][2] = { { 0 } };
+    int front = 0;
+    nw_paint_begin(&paint, 1280.0f, nw_menupaint_letters);
+    nw_paint_rect(&paint, NW_LAYER_ON, 0, 100.0f, 200.0f, 300.0f, 80.0f, 0xFFFFFFFFu);
+    nw_paint_text(&paint, 2, NW_TONE_TITLE, NW_ALIGN_LEFT, 90.0f, 500.0f, 300.0f, 900.0f, "A", true);
+    painted(&paint, true, NW_TONE_TITLE);
+    const NwPacket *p = nw_rndr_packet();
+    for (uint32_t i = 0; i < p->ncmds; i++) {
+        const NwCmd *c = &p->cmds[i];
+        bool rect = c->op == NW_CMD_VERTS;
+        CHECK(!front || c->local[14] < 0.95f);
+        front |= c->local[14] < 0.95f;
+        (rect ? plate : letter)[front] = c->local[14];
+        x[rect][front] = c->local[12] / c->local[14];
+    }
+    CHECK(plate[0] > letter[0] && letter[0] > plate[1] && plate[1] > letter[1] && letter[1] > 0.75f);
+    CHECK(SDL_fabsf(x[0][0] - x[0][1]) < 1e-5f && SDL_fabsf(x[1][0] - x[1][1]) < 1e-5f && x[0][0] != 0.0f);
+    NuRndrSwapStreamBuffers();
+}
+
+static int third(const NwPacket *p, int at, uint32_t c[24])
+{
+    int n = 0;
+    for (uint32_t i = 0; i < p->ncmds; i++) {
+        const NwCmd *d = &p->cmds[i];
+        float x = d->local[12];
+        if (d->op != NW_CMD_RECT && d->op != NW_CMD_VERTS && n < 24 && at == (x < -1e-4f ? 0 : x > 1e-4f ? 2 : 1)) {
+            c[n++] = i;
+        }
+    }
+    return n;
+}
+
+static uint32_t find_cmd(const NwPacket *p, int op, int zmode)
+{
+    uint32_t at = UINT32_MAX;
+    for (uint32_t i = 0; i < p->ncmds; i++) {
+        if (p->cmds[i].op == op && p->cmds[i].material && p->cmds[i].material->attrib.zmode == (unsigned)zmode) {
+            CHECK(at == UINT32_MAX);
+            at = i;
+        }
+    }
+    return at;
+}
+
+static bool behind(const NwPacket *p, const uint32_t *c, int n, int i)
+{
+    int before = 0, all = 0;
+    for (int k = 0; k < n; k++) {
+        bool same = p->cmds[c[k]].material == p->cmds[c[i]].material;
+        all += same;
+        before += same && k < i;
+    }
+    return before < all / 2;
+}
+
+static bool turned_to(const NwCmd *c, float scale, const struct numtx_s *m)
+{
+    return SDL_fabsf(c->local[0] - scale * m->_00) < 1e-6f && SDL_fabsf(c->local[2] - scale * m->_02) < 1e-6f;
+}
+
+static void test_models(struct nugscn_s *sc)
+{
+    static const struct {
+        int model, glow;
+    } models[] = { { NW_MODEL_CRYSTAL, 0x84 },         { NW_MODEL_GEM_RED, 0x8A },
+                   { NW_MODEL_GEM_YELLOW, 0x8D },      { NW_MODEL_RELIC_SAPPHIRE, 0x87 },
+                   { NW_MODEL_RELIC_PLATINUM, 0x85 },  { NW_MODEL_OBJECT + 4, -1 },
+                   { NW_MODEL_WUMPA, -1 } };
+    static NwPaint paint;
+    static struct objtab_s objects[SDL_arraysize(ObjTab)];
+    struct nugobj_s *gobjs[1] = { sc->gobjs[sc->specials[0].instance->objid] };
+    struct NULAYERDATA_s layer = { .gobjs = gobjs };
+    struct NUJOINTDATA_s joint = { .parent_ix = (char)0xFF };
+    struct NUHGOBJ_s h = { .joints = &joint, .T = &numtx_identity, .INV_WT = &numtx_identity, .layers = &layer,
+                           .bbox_min = { -1.0f, -1.0f, -1.0f }, .bbox_max = { 1.0f, 1.0f, 1.0f }, .num_joints = 1,
+                           .num_layers = 1 };
+    const struct numtl_s *shade[SDL_arraysize(models)] = { NULL };
+    struct nucolour3_s level = { 0.25f, 0.5f, 0.75f };
+    struct nutex_s frame = { 0xB, 256, 256, 0, NULL, NULL };
+    struct game_s game = Game;
+    const s32 seed = qseed;
+    memcpy(objects, ObjTab, sizeof(objects));
+    for (size_t i = 0; i < SDL_arraysize(ObjTab); i++) {
+        ObjTab[i].obj.scene = sc;
+        ObjTab[i].obj.special = &sc->specials[0];
+    }
+    pause_rt = NuTexCreate(&frame);
+    const uint32_t quarter = NW_HZ(100, 120) / 4;
+    int draws = 0;
+    for (size_t k = 0; k < SDL_arraysize(models) * 2; k++) {
+        const int model = models[k / 2].model, parts = models[k / 2].glow >= 0 ? 2 : 1;
+        pause_rndr_on = k & 1;
+        if (model < NW_MODEL_OBJECT) {
+            CRemap[model] = 5;
+            CModel[5].obj = &h;
+        }
+        float still[16] = { 0 };
+        for (uint32_t t = 0; t <= quarter * 4; t += quarter) {
+            struct nuvec_s one = { 1.0f, 1.0f, 1.0f };
+            struct numtx_s want;
+            uint32_t c[24];
+            NuMtxSetScale(&want, &one);
+            NuMtxRotateY(&want, (u16)(0u - 0x4000u * (t / quarter)));
+            nw_paint_begin(&paint, 1280.0f, nw_menupaint_letters);
+            for (int i = 0; i < 3; i++) {
+                float x = 340.0f + 200.0f * (float)i;
+                nw_paint_model(&paint, (uint32_t)i, model, x, 260.0f, 200.0f, i != 1);
+            }
+            nw_paint_rect(&paint, NW_LAYER_PLATE, 9, 300.0f, 200.0f, 700.0f, 300.0f, 0xFFFFFFFFu);
+            NuRndrSetAmbientLight(&level);
+            nw_menupaint(&paint, t, 1.0f, 1.0f);
+            NuRndrEndScene();
+            const NwPacket *p = nw_rndr_packet();
+            const uint32_t plate = find_cmd(p, NW_CMD_VERTS, 1);
+            const uint32_t sheen = find_cmd(p, NW_CMD_RECT, 3), picture = find_cmd(p, NW_CMD_RECT, 1);
+            CHECK(plate != UINT32_MAX);
+            if (pause_rndr_on) {
+                CHECK(sheen < picture && picture < plate);
+                CHECK(picture < p->ncmds && p->cmds[picture].material->tid == pause_rt);
+            } else {
+                CHECK(sheen == UINT32_MAX && picture == UINT32_MAX);
+            }
+            int missing = third(p, 1, c);
+            CHECK(missing > 0 && missing <= 8);
+            for (int i = 0; i < missing; i++) {
+                const NwCmd *d = &p->cmds[c[i]];
+                shade[k / 2] = shade[k / 2] ? shade[k / 2] : d->material;
+                CHECK(d->material == shade[k / 2] && c[i] > plate);
+                CHECK(d->light != NW_LIGHT_NONE && p->lights[d->light].ambient[0] == 0.7f);
+                if (still[0] == 0.0f) {
+                    memcpy(still, d->local, sizeof(still));
+                }
+                CHECK(still[2] == 0.0f && memcmp(still, d->local, sizeof(still)) == 0);
+            }
+            for (int side = 0; side < 3; side += 2) {
+                int won = third(p, side, c), first = 0, lit = 0;
+                while (first < won && c[first] < plate) {
+                    first++;
+                }
+                draws = draws ? draws : won / parts;
+                CHECK(draws >= missing && first == (pause_rndr_on ? draws * parts : 0));
+                CHECK(won == draws * (pause_rndr_on && parts == 2 ? 3 : parts));
+                for (int i = 0; i < won; i++) {
+                    const NwCmd *d = &p->cmds[c[i]];
+                    CHECK(d->material != shade[k / 2]);
+                    if (pause_rndr_on && i >= first) {
+                        CHECK(d->local[14] > still[14] && d->local[2] == 0.0f);
+                        CHECK(SDL_fabsf(d->local[0] / d->local[14] - still[0] / still[14]) < 1e-6f);
+                        continue;
+                    }
+                    CHECK(!pause_rndr_on || (c[i] > sheen && c[i] < picture));
+                    CHECK(d->local[14] == still[14]);
+                    if (parts == 2 && behind(p, c, pause_rndr_on ? first : won, i)) {
+                        CHECK(turned_to(d, still[0], &numtx_identity));
+                        continue;
+                    }
+                    CHECK(turned_to(d, still[0], &want));
+                    if (d->light != NW_LIGHT_NONE) {
+                        lit++;
+                        CHECK(p->lights[d->light].ambient[0] == 0.7f);
+                    }
+                }
+                CHECK(lit > 0);
+            }
+            const NwLights after = nw_rndr_lights(&(NwLights){ 0 });
+            CHECK(memcmp(after.ambient, &level, sizeof(level)) == 0);
+            NuRndrSwapStreamBuffers();
+        }
+        for (size_t j = 0; j < k / 2; j++) {
+            CHECK(shade[j] != shade[k / 2] || (models[j].glow < 0 && models[k / 2].glow < 0));
+        }
+    }
+    CHECK(qseed == seed && memcmp(&Game, &game, sizeof(game)) == 0);
+    pause_rndr_on = pause_rt = 0;
+    memcpy(ObjTab, objects, sizeof(objects));
+    CModel[5].obj = NULL;
+}
+
+static const struct numtl_s *face_of(NwTone tone, const struct numtl_s *outline)
+{
+    static NwPaint paint;
+    const struct numtl_s *face = NULL;
+    nw_paint_begin(&paint, 1280.0f, nw_menupaint_letters);
+    painted(&paint, false, tone);
+    const NwPacket *p = nw_rndr_packet();
+    for (uint32_t i = 0; i < p->ncmds; i++) {
+        if (p->cmds[i].op != NW_CMD_VERTS && p->cmds[i].material != outline) {
+            face = p->cmds[i].material;
+        }
+    }
+    NuRndrSwapStreamBuffers();
+    return face;
+}
+
+static void test_holiday(struct numtl_s *font, const struct numtl_s *outline)
+{
+    static uint8_t bits[16 * 16 / 2];
+    uint8_t pal[16][4];
+    memset(pal, 0x80, sizeof(pal));
+    struct nutex_s tex = { 4, 16, 16, 1, bits, (int *)pal };
+    int was = font->tid;
+    font->tid = NuTexCreate(&tex);
+    CHECK(face_of(NW_TONE_TITLE, outline) == font && face_of(NW_TONE_SELECTED, outline) == font);
+    CHECK(nw_holiday_force("christmas"));
+    nw_holiday_level();
+    nw_profile_apply(&(NwProfile){ .holiday = true });
+    CHECK(nw_holiday_menu_theme() != NULL);
+    const struct numtl_s *selected = face_of(NW_TONE_SELECTED, outline);
+    CHECK(selected && selected != font);
+    CHECK(face_of(NW_TONE_TITLE, outline) == font);
+    CHECK(nw_holiday_force("off"));
+    nw_holiday_level();
+    nw_profile_apply(&(NwProfile){ 0 });
+    font->tid = was;
 }
 
 static void test_synthetic(const char *scratch)
@@ -155,6 +470,11 @@ static void test_synthetic(const char *scratch)
     }
     CHECK(first == 3 && second == 2 && other == 0);
     NuRndrSwapStreamBuffers();
+    test_identity(sc->mtls[0]);
+    test_tones(sc->mtls[2]);
+    test_over();
+    test_models(sc);
+    test_holiday(sc->mtls[0], sc->mtls[2]);
 
     /* L1 (q) handed as two letters, cross (x) as an icon in two cells: four from the left, the icon a VERTS record. */
     NwPrompts prompts;
@@ -182,6 +502,7 @@ static void test_synthetic(const char *scratch)
     }
     CHECK(letters[0] == 3 && letters[1] == 3 && icons == 1 && other == 0);
     NuRndrSwapStreamBuffers();
+    test_measure();
     nw_prompts_retail(&prompts);
     nw_font3d_prompts(&prompts);
 

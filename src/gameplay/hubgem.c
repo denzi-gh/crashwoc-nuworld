@@ -11,6 +11,7 @@
 #include "game/gametypes.h"
 #include "game/main.retail.h"
 #include "gameplay/gameplay.h"
+#include "gameplay/nativemenu.h"
 #include "gfx/interp.h"
 #include "nu3d/nucamera.h"
 #include "nu3d/nugscn.h"
@@ -456,6 +457,7 @@ void DoInput(void)
     if (!nw_hubgem_tick()) {
         DoInput__retail();
     }
+    nw_native_input();
 }
 
 bool nw_hubgem_camera(struct cammtx_s *cam)

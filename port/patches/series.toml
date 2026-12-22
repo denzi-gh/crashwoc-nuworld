@@ -59,4 +59,4 @@ reason = "The new time trial record's relic turns on the results like the pause 
 
 [[concern]]
 name = "99-native-menus"
-reason = "The renderer never skips the frame that takes the pause's picture (NW_KEEP_FRAME)."
+reason = "The pause's picture keeps the whole frame's width behind NuWorld's own pause menu, with [game] native_menus (NW_PAUSE_FRAME), and the renderer never skips the frame that takes it (NW_KEEP_FRAME)."

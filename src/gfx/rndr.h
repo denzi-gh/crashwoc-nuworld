@@ -39,6 +39,8 @@ typedef struct NwViewSnap NwViewSnap;
 typedef struct NwLightSnap NwLightSnap;
 typedef struct NwJointSnap NwJointSnap;
 
+NwLights nw_rndr_lights(const NwLights *lights);
+
 /* Held by a stream or OT bin until a flush copies it to the frame packet. */
 typedef struct NwRecord {
     NwCmd cmd;

@@ -148,7 +148,9 @@ typedef struct NwRow {
       .shown = NW_MENU_PLAY) \
     X(UPDATES, SYSTEM, TOGGLE, SETTINGS, NOW, FREE, "Settings/System", "Check for updates", updates, \
       .shown = NW_MENU_PLAY) \
-    X(HITBOXES, NONE, TOGGLE, SETTINGS, NOW, FIXED, "Debug", "Hitboxes", hitboxes, .shown = NW_MENU_NUWORLD)
+    X(HITBOXES, NONE, TOGGLE, SETTINGS, NOW, FIXED, "Debug", "Hitboxes", hitboxes, .shown = NW_MENU_NUWORLD) \
+    X(NATIVE_MENUS, NONE, TOGGLE, SETTINGS, NOW, FIXED, "Settings/System", "Native menus", native_menus, \
+      .shown = NW_MENU_NUWORLD)
 
 #define NW_ROW_ID(id, ...) NW_ROW_##id,
 typedef enum NwRowId { NW_ROWS(NW_ROW_ID, NW_ROW_ID) NW_ROW_COUNT } NwRowId;
