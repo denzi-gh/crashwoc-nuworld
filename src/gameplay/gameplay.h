@@ -297,7 +297,7 @@ NwMovementProfile nw_movement_profile(const NwMovement *m);
     X(bool, vehicle_hints, true) \
     X(bool, bug_fixes, true) \
     X(bool, holiday, true) \
-    X(bool, native_menus, false)
+    X(bool, native_menus, true)
 
 #define NW_GAME_SWITCHES_UNSAVED(X) \
     X(bool, hitboxes, false) \
