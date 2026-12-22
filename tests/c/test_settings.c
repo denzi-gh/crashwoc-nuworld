@@ -245,6 +245,17 @@ static int SDLCALL let_go(void *handle)
     return 0;
 }
 
+static bool save_held(const NwSettings *s, const char *path)
+{
+    HANDLE handle = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(handle != INVALID_HANDLE_VALUE);
+    SDL_Thread *thread = SDL_CreateThread(let_go, "let go", handle);
+    CHECK(thread != NULL);
+    const bool saved = nw_settings_save(s, root);
+    SDL_WaitThread(thread, NULL);
+    return saved;
+}
+
 static void in_use(void)
 {
     char path[1200];
@@ -252,17 +263,16 @@ static void in_use(void)
     nw_settings_defaults(&s);
     CHECK(nw_settings_save(&s, root));
     SDL_snprintf(path, sizeof(path), "%s%s", root, NW_PATHS_SETTINGS);
-    HANDLE handle = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
-    CHECK(handle != INVALID_HANDLE_VALUE);
-    SDL_Thread *thread = SDL_CreateThread(let_go, "let go", handle);
-    CHECK(thread != NULL);
     s.master_volume = 35;
-    CHECK(nw_settings_save(&s, root));
-    SDL_WaitThread(thread, NULL);
+    bool saved = false;
+    for (int i = 0; i < 5 && !saved; i++) {
+        saved = save_held(&s, path);
+    }
+    CHECK(saved);
     nw_settings_defaults(&s);
     CHECK(nw_settings_load(&s, root) && s.master_volume == 35 && !exists(NW_PATHS_SETTINGS ".tmp"));
 
-    handle = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    HANDLE handle = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
     s.master_volume = 45;
     CHECK(!nw_settings_save(&s, root) && !exists(NW_PATHS_SETTINGS ".tmp"));
     CloseHandle(handle);

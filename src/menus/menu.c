@@ -101,7 +101,7 @@ static void nw_menu_pop(NwMenu *m, const NwMenuIn *in, NwMenuOut *out)
     if (nw_screens[below->screen]->back) {
         nw_screens[below->screen]->back(below->state, in, top->screen, out->result, out);
     }
-    if (out->act == NW_ACT_NONE) {
+    if (out->act == NW_ACT_NONE || out->act == NW_ACT_SET) {
         m->depth--;
         m->fresh = true;
     }

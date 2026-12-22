@@ -171,3 +171,34 @@ void nw_controls_bind(uint16_t (*binds)[NW_CONTROL_BINDS], int count, int target
     SDL_memset(binds[target], 0, sizeof(binds[target]));
     binds[target][0] = source;
 }
+
+bool nw_controls_change(NwControls *c, bool keys, int target, uint16_t source)
+{
+    static const int needed[][2] = {
+        { NW_CONTROL_UP, NW_CONTROL_UP },         { NW_CONTROL_DOWN, NW_CONTROL_DOWN },
+        { NW_CONTROL_CROSS, NW_CONTROL_CROSS },   { NW_CONTROL_TRIANGLE, NW_CONTROL_TRIANGLE },
+        { NW_CONTROL_START, NW_CONTROL_START },   { NW_CONTROL_L1, NW_CONTROL_R1 },
+    };
+    NwControls to = *c;
+    uint16_t(*was)[NW_CONTROL_BINDS] = keys ? c->keys : c->pad, (*now)[NW_CONTROL_BINDS] = keys ? to.keys : to.pad;
+    nw_controls_bind(now, keys ? NW_CONTROL_TARGETS : NW_CONTROL_BUTTONS, target, source);
+    for (size_t i = 0; i < SDL_arraysize(needed); i++) {
+        const int one = needed[i][0], other = needed[i][1];
+        if ((was[one][0] || was[other][0]) && !now[one][0] && !now[other][0]) {
+            return false;
+        }
+    }
+    *c = to;
+    return true;
+}
+
+void nw_controls_reset(NwControls *c, bool keys)
+{
+    NwControls to;
+    nw_controls_defaults(&to);
+    if (keys) {
+        SDL_memcpy(c->keys, to.keys, sizeof(c->keys));
+    } else {
+        SDL_memcpy(c->pad, to.pad, sizeof(c->pad));
+    }
+}

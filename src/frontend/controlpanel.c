@@ -35,7 +35,7 @@ static void nw_control_panel_cell(uint16_t (*binds)[NW_CONTROL_BINDS], int i, bo
     if (nw_debug_button(label)) {
         nw_control_panel.target = i;
         nw_control_panel.keys = keys;
-        nw_input_listen(keys ? NW_INPUT_LISTEN_KEYS : NW_INPUT_LISTEN_PAD);
+        nw_input_listen(NW_INPUT_OWNER_DEBUG, keys ? NW_INPUT_LISTEN_KEYS : NW_INPUT_LISTEN_PAD);
     }
 }
 
@@ -50,7 +50,7 @@ static void nw_control_panel_note(const NwRow *r, const NwMenuView *v)
 static void nw_control_panel_draw(void *user)
 {
     NwControls *c = &((NwSettings *)user)->controls;
-    int target = nw_control_panel.target, heard = target >= 0 ? nw_input_heard() : -1;
+    int target = nw_control_panel.target, heard = target >= 0 ? nw_input_heard(NW_INPUT_OWNER_DEBUG) : -1;
     bool keys = nw_control_panel.keys;
     uint16_t(*binds)[NW_CONTROL_BINDS] = keys ? c->keys : c->pad;
     int count = keys ? NW_CONTROL_TARGETS : NW_CONTROL_BUTTONS;
@@ -83,7 +83,7 @@ static void nw_control_panel_draw(void *user)
         if (nw_debug_button("Clear")) {
             nw_controls_bind(binds, count, target, 0);
             nw_control_panel.target = -1;
-            nw_input_listen(NW_INPUT_LISTEN_OFF);
+            nw_input_listen(NW_INPUT_OWNER_DEBUG, NW_INPUT_LISTEN_OFF);
         }
     }
     if (nw_debug_button("Defaults")) {

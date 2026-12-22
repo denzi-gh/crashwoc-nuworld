@@ -247,16 +247,17 @@ add_library(nuworld_frontend STATIC
   src/frontend/import.c
   src/frontend/presence.c
   src/frontend/settings.c
-  src/platform/controls.c
   src/platform/discord.c
   src/platform/prompts.c)
 target_include_directories(nuworld_frontend PUBLIC src)
 target_compile_options(nuworld_frontend PRIVATE -Wall -Wextra)
-target_link_libraries(nuworld_frontend PUBLIC nuworld_vfs nuworld_save)
+target_link_libraries(nuworld_frontend PUBLIC nuworld_menus nuworld_vfs nuworld_save)
 
 add_library(nuworld_menus STATIC
   src/gameplay/movement.c
+  src/menus/buttons.c
   src/menus/link.c
+  src/menus/list.c
   src/menus/menu.c
   src/menus/options.c
   src/menus/paint.c
@@ -265,7 +266,8 @@ add_library(nuworld_menus STATIC
   src/menus/question.c
   src/menus/registry.c
   src/menus/rowtext.c
-  src/menus/words.c)
+  src/menus/words.c
+  src/platform/controls.c)
 target_include_directories(nuworld_menus PUBLIC src)
 target_compile_options(nuworld_menus PRIVATE -Wall -Wextra)
 target_link_libraries(nuworld_menus PUBLIC SDL3::SDL3)

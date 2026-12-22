@@ -1,6 +1,7 @@
 #ifndef NUWORLD_PLATFORM_CONTROLS_H
 #define NUWORLD_PLATFORM_CONTROLS_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #define NW_CONTROL_BUTTONS 16    /* the DualShock's buttons, the first targets */
@@ -8,6 +9,16 @@
 #define NW_CONTROL_TARGETS 24
 #define NW_CONTROL_BINDS 4
 #define NW_CONTROL_TRIGGER 0x100 /* gamepad source: NW_CONTROL_TRIGGER + an SDL trigger axis, else 1 + an SDL button */
+
+enum {
+    NW_CONTROL_CROSS,
+    NW_CONTROL_TRIANGLE = 3,
+    NW_CONTROL_L1,
+    NW_CONTROL_R1,
+    NW_CONTROL_START = 11,
+    NW_CONTROL_UP,
+    NW_CONTROL_DOWN,
+};
 
 /* auto follows the device used last. */
 typedef enum NwPromptStyle {
@@ -44,5 +55,7 @@ const char *nw_controls_key_name(uint16_t source);
 uint16_t nw_controls_key_source(const char *name);
 /* source alone on target of binds (count targets), taken off the others; 0 clears target. */
 void nw_controls_bind(uint16_t (*binds)[NW_CONTROL_BINDS], int count, int target, uint16_t source);
+bool nw_controls_change(NwControls *c, bool keys, int target, uint16_t source);
+void nw_controls_reset(NwControls *c, bool keys);
 
 #endif

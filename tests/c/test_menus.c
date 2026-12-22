@@ -5,6 +5,7 @@
 
 #include "frontend/settings.h"
 #include "menulayout.h"
+#include "menus/buttons.h"
 #include "menus/menu.h"
 #include "menus/options.h"
 #include "menus/pause.h"
@@ -37,7 +38,7 @@ static int failures;
 static float letters(const char *text, bool raw)
 {
     float n = 0.0f;
-    if (raw && text[0] && !text[1] && strchr("xtqr", text[0])) {
+    if (raw && text[0] && !text[1] && strchr("xtqrs", text[0])) {
         return 2.0f;
     }
     while (*text) {
@@ -454,8 +455,9 @@ static void check_words(const NwPaint *p, const char *what)
         if (t->kind != NW_PAINT_TEXT) {
             continue;
         }
-        bool wide = t->slot >> 24 == NW_SCREEN_QUESTION || t->slot >> 24 == NW_SCREEN_OPTIONS || layout_version(t);
-        float n = letters(t->text, t->raw), most = bar_item(t) ? 14.0f : wide ? 44.0f : 30.0f;
+        bool wide = t->slot >> 24 != NW_SCREEN_PAUSE;
+        const bool page = t->slot >> 24 == NW_SCREEN_BUTTONS;
+        float n = letters(t->text, t->raw), most = bar_item(t) ? 14.0f : page ? 64.0f : wide ? 44.0f : 30.0f;
         if (n > most || strstr(t->text, "(null)")) {
             fprintf(stderr, "%s: \"%s\" is %.1f letters of %.0f\n", what, t->text, n, most);
             failures++;
@@ -644,6 +646,9 @@ static void covering(void)
 
 static void version_line(void)
 {
+#define OVER(id, name) &nw_screen_##name.over,
+    static const bool *const over[] = { NW_SCREENS(OVER) };
+#undef OVER
     NwMenuIn in = menu_in();
     for (int k = 0; k < 2 * (NW_SCREEN_COUNT + 1); k++) {
         in.version = k & 1 ? "NUWORLD V1" : NULL;
@@ -662,7 +667,8 @@ static void version_line(void)
                 CHECK(strcmp(t->text, "NUWORLD V1") == 0 && !t->over);
             }
         }
-        CHECK(lines == (k / 2 == NW_SCREEN_OPTIONS ? 0 : k & 1));
+        const bool pause = k / 2 == NW_SCREEN_COUNT || k / 2 == NW_SCREEN_PAUSE || *over[k / 2];
+        CHECK(lines == (pause ? k & 1 : 0));
     }
 }
 
@@ -881,7 +887,7 @@ static void look_at(const NwMenu *m, const NwMenuIn *in, int row, int ahead)
         }
         lit += t->tone == NW_TONE_SELECTED;
     }
-    CHECK(wumpas == 1 && lit == (open ? value_of(label) ? 5 : 4 : 1));
+    CHECK(wumpas == 1 && lit == (!open ? 1 : r->kind == NW_KIND_LINK ? 3 : value_of(label) ? 5 : 4));
     if (r->id == next_row(r->tab, NW_ROW_COUNT - 1, 1) && nw_row(r->id - 1)->kind == NW_KIND_SECTION) {
         CHECK(label_of(in, r->id - 1));
     }
@@ -964,7 +970,7 @@ static void options_change(void)
     static const uint16_t keys[] = { LEFT, RIGHT, CROSS };
     for (int row = 0; row < NW_ROW_COUNT; row++) {
         const NwRow *r = nw_row(row);
-        if (r->tab == NW_TAB_NONE || r->kind == NW_KIND_SECTION) {
+        if (r->tab == NW_TAB_NONE || r->kind == NW_KIND_SECTION || r->kind == NW_KIND_LINK) {
             continue;
         }
         NwMenuIn in = menu_in();
@@ -998,7 +1004,8 @@ static void options_held(void)
 {
     for (int row = 0; row < NW_ROW_COUNT; row++) {
         const NwRow *r = nw_row(row);
-        for (int way = 0; way < 2 && r->tab != NW_TAB_NONE && r->kind != NW_KIND_SECTION; way++) {
+        const bool none = r->tab == NW_TAB_NONE || r->kind == NW_KIND_SECTION || r->kind == NW_KIND_LINK;
+        for (int way = 0; way < 2 && !none; way++) {
             const uint16_t key = way ? RIGHT : LEFT;
             NwMenuIn in = menu_in();
             NwMenu m = open_options(&in, r->tab, row);
@@ -1107,11 +1114,16 @@ static void check_still(const NwMenuIn *in, const NwMenu *m)
     const bool open = nw_row_open(nw_row(row), in->view, in->counted);
     NwMenu after = *m;
     nw_menu_draw(&after, in, &paint);
-    const NwPaintItem label = copy_of(label_of(in, row)), value = copy_of(value_of(label_of(in, row)));
+    const NwPaintItem label = copy_of(label_of(in, row));
+    const bool link = nw_row(row)->kind == NW_KIND_LINK;
+    const NwPaintItem value = link ? label : copy_of(value_of(label_of(in, row)));
     tap(&after, in, DOWN);
     nw_menu_draw(&after, in, &paint);
     if (open && nw_options_chosen(&after) > row && label_of(in, row) && label_of(in, row)->y == label.y) {
         CHECK(stays(&label, label_of(in, row)));
+        if (link) {
+            return;
+        }
         const NwPaintItem was = copy_of(value_of(label_of(in, row)));
         CHECK(stays(&value, &was));
     }
@@ -1153,9 +1165,10 @@ static void options_layout(void)
                 char what[128];
                 SDL_snprintf(what, sizeof(what), "%s, language %d, width %.0f%s", r->name, in.language, in.width,
                              in.counted ? ", counted" : "");
-                const int count = r->kind == NW_KIND_SLIDER ? 2 : nw_row_count(r, &view);
+                const bool link = r->kind == NW_KIND_LINK;
+                const int count = link ? 1 : r->kind == NW_KIND_SLIDER ? 2 : nw_row_count(r, &view);
                 for (int i = 0; i < count; i++) {
-                    CHECK(put(r, &view, r->kind != NW_KIND_SLIDER ? i : i ? r->max : r->min));
+                    CHECK(link || put(r, &view, r->kind != NW_KIND_SLIDER ? i : i ? r->max : r->min));
                     most = SDL_max(most, layout_options(&in, &m, what));
                 }
                 check_still(&in, &m);
@@ -1217,6 +1230,389 @@ static void options_notes(void)
     }
 }
 
+static const NwPaintItem *at_wumpa(bool value)
+{
+    const NwPaintItem *wumpa = NULL, *found = NULL;
+    int wumpas = 0, left = 0;
+    for (int i = 0; i < paint.n; i++) {
+        if (paint.item[i].kind == NW_PAINT_MODEL) {
+            wumpa = &paint.item[i];
+            wumpas++;
+        }
+    }
+    CHECK(wumpas == 1);
+    for (int i = 0; wumpa && i < paint.n; i++) {
+        const NwPaintItem *t = &paint.item[i];
+        const bool label = SDL_fabsf(t->x - paint.left - paint.margin - 56.0f) < 0.01f;
+        if (t->kind == NW_PAINT_TEXT && t->x < paint.width * 0.5f + 140.0f &&
+            SDL_fabsf(t->y + t->h * 0.5f - wumpa->y - wumpa->h * 0.5f) < 0.01f) {
+            left += label;
+            found = label != value ? t : found;
+        }
+    }
+    CHECK(left == 1);
+    return found;
+}
+
+static int page_count(int tab)
+{
+    return tab ? NW_CONTROL_TARGETS : NW_CONTROL_BUTTONS;
+}
+
+static int bind(NwBindWhat what, int tab, int target)
+{
+    return nw_bind_value((NwBind){ what, tab != 0, target });
+}
+
+static NwMenu open_page(const NwMenuIn *in, int tab, int row)
+{
+    NwMenu m = open_menu(in, NW_SCREEN_BUTTONS, 0);
+    for (int i = 0; i < tab; i++) {
+        tap(&m, in, R1);
+    }
+    for (int i = 0; i < row; i++) {
+        tap(&m, in, DOWN);
+    }
+    return m;
+}
+
+static bool page_is_on(const NwMenu *m, const NwMenuIn *in, int tab, int row)
+{
+    NwMenu copy = *m;
+    const NwMenuOut out = tap(&copy, in, CROSS);
+    if (row == page_count(tab)) {
+        nw_menu_draw(m, in, &paint);
+        return out.act == NW_ACT_NONE && out.sound == NW_SOUND_OK && nw_menu_top(&copy) == NW_SCREEN_QUESTION &&
+               strcmp(at_wumpa(false)->text, nw_word(NW_WORD_DEFAULTS, in->language)) == 0;
+    }
+    return out.act == NW_ACT_SET && out.sound == NW_SOUND_OK && out.row == NW_ROW_BUTTONS &&
+           out.value == bind(NW_BIND_LISTEN, tab, row) && nw_menu_top(&copy) == NW_SCREEN_BUTTONS && !copy.done &&
+           memcmp(copy.slot, m->slot, sizeof(m->slot)) == 0;
+}
+
+static void page_in_view(const NwMenu *m, const NwMenuIn *in)
+{
+    nw_menu_draw(m, in, &paint);
+    const NwPaintItem *label = at_wumpa(false);
+    CHECK(label && label->y > LIST_TOP && label->y + label->h < LIST_END && label->tone == NW_TONE_SELECTED);
+}
+
+static void page_rows(void)
+{
+    static const uint16_t nothing[] = { LEFT, RIGHT, CIRCLE };
+    for (int k = 0; k < 4; k++) {
+        NwMenuIn in = menu_in();
+        in.width = k & 1 ? 960.0f : 1280.0f;
+        if (k & 2) {
+            memset(&view, 0, sizeof(view));
+        }
+        for (int tab = 0; tab < 2; tab++) {
+            const int all = page_count(tab) + 1;
+            NwMenu m = open_page(&in, tab, 0);
+            for (int i = 0; i < all * 2; i++) {
+                CHECK(page_is_on(&m, &in, tab, i % all));
+                page_in_view(&m, &in);
+                for (size_t n = 0; n < SDL_arraysize(nothing); n++) {
+                    const NwMenuOut out = tap(&m, &in, nothing[n]);
+                    CHECK(silent(&out));
+                }
+                NwMenu other = m;
+                CHECK(tap(&other, &in, i & 1 ? L1 : R1).sound == NW_SOUND_MOVE && page_is_on(&other, &in, !tab, 0));
+                CHECK(tap(&m, &in, DOWN).sound == NW_SOUND_MOVE);
+            }
+            for (int i = all * 2; i-- > 0;) {
+                CHECK(tap(&m, &in, UP).sound == NW_SOUND_MOVE && page_is_on(&m, &in, tab, i % all));
+                page_in_view(&m, &in);
+            }
+            NwMenuOut out;
+            int moves = 0;
+            for (int t = 0; t < 400; t++) {
+                nw_menu_step(&m, &in, DOWN, t ? 0 : DOWN, &out);
+                moves += out.sound == NW_SOUND_MOVE;
+            }
+            CHECK(moves > 50);
+        }
+    }
+}
+
+static void page_clears(void)
+{
+    for (int tab = 0; tab < 2; tab++) {
+        for (int row = 0; row <= page_count(tab); row++) {
+            NwMenuIn in = menu_in();
+            NwMenu m = open_page(&in, tab, row);
+            NwControls c = view.s.controls;
+            const bool last = row == page_count(tab), can = !last && nw_controls_change(&c, tab, row, 0);
+            NwMenuOut out = tap(&m, &in, SQUARE);
+            if (last || !(tab ? view.s.controls.keys : view.s.controls.pad)[row][0]) {
+                CHECK(silent(&out));
+                continue;
+            }
+            CHECK(out.act == NW_ACT_SET && out.row == NW_ROW_BUTTONS && out.value == bind(NW_BIND_CLEAR, tab, row));
+            CHECK(out.sound == (can ? NW_SOUND_MOVE : NW_SOUND_NONE) && !m.done && page_is_on(&m, &in, tab, row));
+            CHECK(nw_row_set(nw_row(out.row), &view, &view.s, out.value) == can);
+            CHECK(memcmp(&view.s.controls, &c, sizeof(c)) == 0);
+            memset(tab ? view.s.controls.keys[row] : view.s.controls.pad[row], 0, sizeof(c.pad[0]));
+            out = tap(&m, &in, SQUARE);
+            CHECK(silent(&out));
+        }
+    }
+}
+
+static void page_question(void)
+{
+    for (int tab = 0; tab < 2; tab++) {
+        NwMenuIn in = menu_in();
+        view.s.controls.left_deadzone = 33;
+        view.s.controls.trigger_press = 66;
+        NwMenu m = open_page(&in, tab, page_count(tab));
+        const NwMenu on = m;
+        CHECK(tap(&m, &in, CROSS).sound == NW_SOUND_OK && nw_menu_top(&m) == NW_SCREEN_QUESTION);
+        nw_menu_draw(&m, &in, &paint);
+        CHECK(painted(nw_word(NW_WORD_DEFAULTS_HELP, 0)) && painted(nw_word(NW_WORD_DEFAULTS, 0)));
+        const NwMenu asked = m;
+        NwMenuOut out = tap(&m, &in, CROSS);
+        CHECK(out.act == NW_ACT_NONE && page_is_on(&m, &in, tab, page_count(tab)));
+        m = asked;
+        tap(&m, &in, RIGHT);
+        out = tap(&m, &in, TRIANGLE);
+        CHECK(out.act == NW_ACT_NONE && memcmp(m.slot[0].state, on.slot[0].state, sizeof(on.slot[0].state)) == 0);
+        m = asked;
+        tap(&m, &in, RIGHT);
+        out = tap(&m, &in, CROSS);
+        CHECK(out.act == NW_ACT_SET && out.row == NW_ROW_BUTTONS && out.value == bind(NW_BIND_DEFAULTS, tab, 0));
+        CHECK(out.sound == NW_SOUND_OK && !m.done && page_is_on(&m, &in, tab, page_count(tab)));
+        NwControls c = view.s.controls, defaults;
+        nw_controls_defaults(&defaults);
+        memset(c.pad, 1, sizeof(c.pad));
+        memset(c.keys, 1, sizeof(c.keys));
+        view.s.controls = c;
+        CHECK(nw_row_set(nw_row(out.row), &view, &view.s, out.value));
+        memcpy(tab ? (void *)c.keys : (void *)c.pad, tab ? (void *)defaults.keys : (void *)defaults.pad,
+               tab ? sizeof(c.keys) : sizeof(c.pad));
+        CHECK(memcmp(&view.s.controls, &c, sizeof(c)) == 0);
+        m = asked;
+        CHECK(tap(&m, &in, START).act == NW_ACT_RESUME);
+    }
+}
+
+static void options_links(void)
+{
+    static const uint16_t keys[] = { LEFT, RIGHT, CROSS };
+    int links = 0;
+    for (int row = 0; row < NW_ROW_COUNT; row++) {
+        const NwRow *r = nw_row(row);
+        if (r->kind != NW_KIND_LINK) {
+            continue;
+        }
+        links++;
+        NwMenuIn in = menu_in();
+        NwMenu m = open_options(&in, r->tab, row);
+        nw_menu_draw(&m, &in, &paint);
+        const NwPaintItem *more = painted(">");
+        CHECK(more && more->tone == NW_TONE_SELECTED && !painted("<") && painted(nw_word(NW_WORD_SELECT, 0)));
+        tap(&m, &in, UP);
+        nw_menu_draw(&m, &in, &paint);
+        int gold = 0;
+        for (int i = 0; i < paint.n; i++) {
+            gold += strcmp(paint.item[i].text, ">") == 0 && paint.item[i].tone == NW_TONE_LABEL;
+        }
+        CHECK(gold == 1);
+        tap(&m, &in, DOWN);
+        for (int k = 0; k < 6; k++) {
+            in.counted = k < 3;
+            NwMenuOut out = tap(&m, &in, keys[k % 3]);
+            if (k < 5) {
+                CHECK(silent(&out) && nw_options_chosen(&m) == row);
+                continue;
+            }
+            CHECK(out.act == NW_ACT_NONE && out.sound == NW_SOUND_OK && nw_menu_top(&m) == NW_SCREEN_BUTTONS);
+        }
+        tap(&m, &in, R1);
+        tap(&m, &in, DOWN);
+        in.counted = true;
+        CHECK(page_is_on(&m, &in, 1, 1));
+        NwMenuOut out = tap(&m, &in, TRIANGLE);
+        CHECK(out.act == NW_ACT_NONE && out.sound == NW_SOUND_BACK && nw_options_chosen(&m) == row);
+        in.counted = false;
+        CHECK(tap(&m, &in, CROSS).sound == NW_SOUND_OK && page_is_on(&m, &in, 0, 0));
+    }
+    CHECK(links > 0);
+}
+
+static bool page_texts(const NwMenu *m, const NwMenuIn *in, NwWord word)
+{
+    return shows(m, in, nw_word(word, in->language));
+}
+
+static void page_facts(void)
+{
+    NwMenuIn in = menu_in();
+    const NwWord cards[] = { NW_WORD_PRESS_BUTTON, NW_WORD_PRESS_KEY, NW_WORD_CANCELS, NW_WORD_NEEDED, NW_WORD_NO_PAD };
+    for (int k = 0; k < 2 * 2 * 2 * 3; k++) {
+        const int tab = k & 1, listens = k / 8;
+        for (int row = 0; row <= page_count(tab); row++) {
+            NwMenu m = open_page(&in, tab, row);
+            const int target = (row + 1) % (listens ? page_count(listens - 1) : 1);
+            view.f.listening = listens ? bind(NW_BIND_LISTEN, listens - 1, target) : 0;
+            view.f.refused = k & 2;
+            view.f.has_pad = k & 4;
+            const NwWord first = listens == 1               ? NW_WORD_PRESS_BUTTON
+                                 : listens                  ? NW_WORD_PRESS_KEY
+                                 : view.f.refused           ? NW_WORD_NEEDED
+                                 : !tab && !view.f.has_pad  ? NW_WORD_NO_PAD
+                                                            : NW_WORD_COUNT;
+            for (size_t i = 0; i < SDL_arraysize(cards); i++) {
+                const bool on = cards[i] == first || (listens && cards[i] == NW_WORD_CANCELS);
+                CHECK(page_texts(&m, &in, cards[i]) == on);
+            }
+            CHECK(page_texts(&m, &in, NW_WORD_DEFAULTS_HELP) == (first == NW_WORD_COUNT && row == page_count(tab)));
+            int dots = 0, bars = 0, plates = 0;
+            nw_menu_draw(&m, &in, &paint);
+            for (int i = 0; i < paint.n; i++) {
+                const NwPaintItem *t = &paint.item[i];
+                bars += bar_item(t) && t->kind == NW_PAINT_TEXT;
+                plates += t->kind == NW_PAINT_RECT && t->layer == NW_LAYER_PLATE && !bar_item(t);
+                if (strcmp(t->text, "...") == 0) {
+                    dots++;
+                    CHECK(t->tone == NW_TONE_SELECTED);
+                }
+            }
+            CHECK(bars == (listens ? 0 : row == page_count(tab) ? 4 : 6));
+            CHECK((plates > 0) == (first != NW_WORD_COUNT || row == page_count(tab)));
+            if (row < page_count(tab)) {
+                CHECK(strcmp(at_wumpa(true)->text, "...") != 0 && dots <= 1);
+                view.f.listening = listens ? bind(NW_BIND_LISTEN, listens - 1, row) : 0;
+                nw_menu_draw(&m, &in, &paint);
+                CHECK((strcmp(at_wumpa(true)->text, "...") == 0) == (listens == tab + 1));
+            }
+            view.f.listening = 0;
+        }
+    }
+}
+
+static const char *page_value(const NwMenuIn *in, int tab, int row)
+{
+    const NwMenu m = open_page(in, tab, row);
+    nw_menu_draw(&m, in, &paint);
+    return at_wumpa(true)->text;
+}
+
+static void name_key(int at, uint16_t key, const char *name)
+{
+    view.f.key[at].source = key;
+    SDL_strlcpy(view.f.key[at].name, name, sizeof(view.f.key[at].name));
+}
+
+static void page_values(void)
+{
+    static const struct {
+        const char *name, *drawn;
+    } keys[] = {
+        { "Left Shift", "LEFT SHIFT" }, { "Z", "Z" },           { "ö", "Ö" },     { "Ü", "Ü" },     { "[", NULL },
+        { "Keypad #", NULL },           { "", NULL },           { "Ж", NULL },    { "ß", "ß" },     { "é", "É" },
+        { ";", NULL },                  { "Keypad +", "KEYPAD +" }, { "Å", NULL }, { "÷", NULL }, { "!", NULL },
+    };
+    NwMenuIn in = menu_in();
+    uint16_t *bound = view.s.controls.keys[5];
+    memset(bound, 0, sizeof(view.s.controls.keys[5]));
+    CHECK(strcmp(page_value(&in, 1, 5), "-") == 0);
+    for (size_t i = 0; i < SDL_arraysize(keys); i++) {
+        bound[0] = 77;
+        name_key(3, 77, keys[i].name);
+        CHECK(strcmp(page_value(&in, 1, 5), keys[i].drawn ? keys[i].drawn : "KEY 77") == 0);
+    }
+    name_key(3, 78, "OLD");
+    CHECK(strcmp(page_value(&in, 1, 5), "KEY 77") == 0);
+    name_key(9, 77, "A");
+    name_key(8, 80, "B");
+    bound[1] = 80;
+    bound[2] = 81;
+    CHECK(strcmp(page_value(&in, 1, 5), "A / B / KEY 81") == 0);
+
+    for (int style = 0; style <= NW_PROMPT_STYLES; style++) {
+        for (int language = 0; language < NW_WORD_LANGUAGES; language++) {
+            char name[SDL_GAMEPAD_BUTTON_COUNT + 2][64];
+            in.language = language;
+            view.f.pad_style = (NwPromptStyle)style;
+            for (int i = 0; i < (int)SDL_arraysize(name); i++) {
+                const int button = i - 2, source = i < 2 ? NW_CONTROL_TRIGGER + SDL_GAMEPAD_AXIS_LEFT_TRIGGER + i
+                                                        : 1 + button;
+                nw_buttons_name(&in, false, (uint16_t)source, name[i], sizeof(name[i]));
+                CHECK(name[i][0]);
+                for (int j = 0; j < i; j++) {
+                    CHECK(strcmp(name[i], name[j]) != 0);
+                }
+            }
+        }
+    }
+}
+
+static void longest(NwMenuView *v, int tab)
+{
+    for (int i = 0; i < page_count(tab); i++) {
+        for (int j = 0; j < NW_CONTROL_BINDS; j++) {
+            const int n = i * NW_CONTROL_BINDS + j;
+            if (tab) {
+                v->s.controls.keys[i][j] = (uint16_t)(100 + n);
+                name_key(n, (uint16_t)(100 + n), n % 3 ? "Keypad MemSubtract Wide" : "ÀÀÀÀ");
+            } else {
+                v->s.controls.pad[i][j] = (uint16_t)(1 + (i + (n % 2 ? SDL_GAMEPAD_BUTTON_DPAD_UP : 0) + j) %
+                                                             SDL_GAMEPAD_BUTTON_COUNT);
+            }
+        }
+    }
+}
+
+static void page_layout(void)
+{
+    static const float widths[] = { 960.0f, 1120.0f, 1152.0f, 1280.0f, 1680.0f, 2560.0f };
+    int most = 0;
+    for (int k = 0; k < NW_WORD_LANGUAGES * (int)SDL_arraysize(widths) * (NW_PROMPT_STYLES + 4); k++) {
+        const int what = k / (NW_WORD_LANGUAGES * (int)SDL_arraysize(widths));
+        NwMenuIn in = menu_in();
+        in.language = k % NW_WORD_LANGUAGES;
+        in.width = widths[k / NW_WORD_LANGUAGES % (int)SDL_arraysize(widths)];
+        view.f.has_pad = what != NW_PROMPT_STYLES;
+        view.f.refused = what == NW_PROMPT_STYLES + 1;
+        view.f.pad_style = (NwPromptStyle)(what < NW_PROMPT_STYLES ? what : 0);
+        for (int tab = 0; tab < 2; tab++) {
+            if (what & 1) {
+                longest(&view, tab);
+            }
+            NwMenu m = open_page(&in, tab, 0);
+            for (int row = 0; row <= page_count(tab); row++) {
+                char name[128];
+                if (what >= NW_PROMPT_STYLES + 2) {
+                    view.f.listening = bind(NW_BIND_LISTEN, what - NW_PROMPT_STYLES - 2, row % NW_CONTROL_BUTTONS);
+                }
+                SDL_snprintf(name, sizeof(name), "page %d, row %d, language %d, width %.0f, case %d", tab, row,
+                             in.language, in.width, what);
+                most = SDL_max(most, layout_options(&in, &m, name));
+                const NwPaintItem label = copy_of(at_wumpa(false));
+                const NwPaintItem value = row < page_count(tab) ? copy_of(at_wumpa(true)) : label;
+                NwMenu ask = m;
+                tap(&m, &in, DOWN);
+                nw_menu_draw(&m, &in, &paint);
+                for (int i = 0; i < paint.n && row + 1 < page_count(tab); i++) {
+                    const NwPaintItem *t = &paint.item[i];
+                    if ((t->slot == label.slot || t->slot == value.slot) && t->kind == NW_PAINT_TEXT) {
+                        const NwPaintItem *was = t->slot == label.slot ? &label : &value;
+                        CHECK(t->x == was->x && t->w == was->w && t->size == was->size);
+                    }
+                }
+                if (row == page_count(tab) && !view.f.listening) {
+                    tap(&ask, &in, CROSS);
+                    nw_menu_draw(&ask, &in, &paint);
+                    failures += layout_wrong(&paint, name);
+                    check_words(&paint, name);
+                }
+            }
+        }
+    }
+    printf("buttons: at most %d items of %d\n", most, NW_PAINT_ITEMS);
+}
+
 static NwMenuAct touches(const NwMenuOut *out)
 {
     const NwRow *r = nw_row(out->row);
@@ -1225,7 +1621,58 @@ static NwMenuAct touches(const NwMenuOut *out)
 
 static void carry_out(const NwMenuOut *out, NwMenuView *v)
 {
+    NwBind b;
+    if (out->act == NW_ACT_SET && nw_row(out->row)->kind == NW_KIND_LINK) {
+        CHECK(nw_bind_of(out->value, &b));
+        v->f.listening = b.what == NW_BIND_LISTEN ? out->value : v->f.listening;
+        v->f.refused = !nw_row_set(nw_row(out->row), v, &v->s, out->value);
+        return;
+    }
     CHECK(out->act != NW_ACT_SET || put(nw_row(out->row), v, out->value));
+}
+
+static void other_facts(NwMenuView *v)
+{
+    const uint32_t r = random_bits();
+    if (r % 64 == 0) {
+        v->f.listening = 0;
+        v->f.refused = r >> 8 & 1;
+        v->f.has_pad = r >> 9 & 1;
+        v->f.pad_style = (NwPromptStyle)((r >> 10) % NW_PROMPT_STYLES);
+    } else if (r % 64 == 1) {
+        const bool keys = r >> 8 & 1;
+        const int target = (int)((r >> 9) % (keys ? NW_CONTROL_TARGETS : NW_CONTROL_BUTTONS));
+        nw_controls_bind(keys ? v->s.controls.keys : v->s.controls.pad, page_count(keys), target,
+                         (uint16_t)((r >> 16) % 24));
+    } else if (r % 64 == 2) {
+        v->f.listening = bind(NW_BIND_LISTEN, r >> 8 & 1, (int)((r >> 9) % NW_CONTROL_BUTTONS));
+    }
+}
+
+static int path_to(int row, uint16_t *keys)
+{
+    const NwRow *r = nw_row(row);
+    int n = 0;
+    keys[n++] = DOWN;
+    keys[n++] = CROSS;
+    for (int i = 0; i < r->tab; i++) {
+        keys[n++] = R1;
+    }
+    for (int i = next_row(r->tab, NW_ROW_COUNT - 1, 1); i != row; i = next_row(r->tab, i, 1)) {
+        keys[n++] = DOWN;
+    }
+    keys[n++] = CROSS;
+    return n;
+}
+
+static int any_row(bool link)
+{
+    int row;
+    do {
+        row = (int)(random_bits() >> 8) % NW_ROW_COUNT;
+    } while (nw_row(row)->tab == NW_TAB_NONE || nw_row(row)->kind == NW_KIND_SECTION ||
+             (link && nw_row(row)->kind != NW_KIND_LINK));
+    return row;
 }
 
 static void two_machines(void)
@@ -1249,17 +1696,20 @@ static void two_machines(void)
     there.s.window = NW_WINDOW_BORDERLESS;
     there.s.fog = 75;
     there.s.movement = (NwMovement)NW_MOVEMENT_RETAIL;
-    b.counted = true;
     NwMenu ma, mb;
-    int acts[NW_ACT_COUNT] = { 0 }, screens[NW_SCREEN_COUNT] = { 0 }, bad = 0, sets = 0;
+    int acts[NW_ACT_COUNT] = { 0 }, screens[NW_SCREEN_COUNT] = { 0 }, bad = 0, sets = 0, binds = 0;
     int row = NW_OPTIONS_NONE;
-    uint16_t held = 0;
+    uint16_t held = 0, path[NW_ROW_COUNT + NW_TAB_COUNT + 3];
+    int step = 0, steps = 0;
     nw_menu_open(&ma, &a, NW_SCREEN_PAUSE, 0);
     nw_menu_open(&mb, &b, NW_SCREEN_PAUSE, 0);
-    for (int i = 0; i < 60000 && !bad; i++) {
+    for (int i = 0; i < 200000 && !bad; i++) {
         uint16_t was = held;
         uint32_t r = random_bits();
-        if (r % 3 == 0) {
+        if (step < steps * 2) {
+            held = step & 1 ? path[step / 2] : 0;
+            step++;
+        } else if (r % 3 == 0) {
             held ^= (uint16_t)(1u << (r >> 8 & 15));
         } else if (r % 7 == 0) {
             held = 0;
@@ -1273,26 +1723,34 @@ static void two_machines(void)
         const bool set = touches(&oa) || touches(&ob);
         bad += touches(&oa) != touches(&ob) || (set && (oa.row != ob.row || oa.value != ob.value));
         const int now = nw_options_chosen(&ma);
-        bad += (now == NW_OPTIONS_NONE || now != row) && oa.sound != ob.sound;
+        bad += (now == NW_OPTIONS_NONE || now != row) && oa.sound != ob.sound && !(oa.act | ob.act);
         bad += now != nw_options_chosen(&mb) || ma.depth != mb.depth || ma.done != mb.done;
         row = now;
         sets += set;
         carry_out(&oa, &view);
         carry_out(&ob, &there);
+        other_facts(&view);
+        other_facts(&there);
         for (int d = 0; d < ma.depth; d++) {
             bad += ma.slot[d].screen != mb.slot[d].screen;
+            bad += ma.slot[d].screen != NW_SCREEN_OPTIONS &&
+                   memcmp(ma.slot[d].state, mb.slot[d].state, sizeof(ma.slot[d].state)) != 0;
         }
+        binds += oa.act == NW_ACT_SET && oa.row == NW_ROW_BUTTONS && nw_menu_top(&ma) == NW_SCREEN_BUTTONS;
         screens[nw_menu_top(&ma)]++;
         acts[oa.act]++;
         if (ma.done || i % 997 == 0) {
             static const bool hubs[] = { false, true, false };
             a.in_hub = b.in_hub = hubs[i % 3];
             a.time_trial = b.time_trial = i % 3 == 2;
+            a.counted = b.counted = i % 5 == 0;
             nw_menu_open(&ma, &a, NW_SCREEN_PAUSE, 0);
             nw_menu_open(&mb, &b, NW_SCREEN_PAUSE, 0);
+            step = 0;
+            steps = i % 4 ? path_to(any_row(i & 1), path) : 0;
         }
     }
-    CHECK(bad == 0 && sets > 50);
+    CHECK(bad == 0 && sets > 50 && binds > 50);
     for (int i = 0; i < NW_ACT_COUNT; i++) {
         CHECK(acts[i] > 0);
     }
@@ -1348,6 +1806,13 @@ int main(int argc, char **argv)
     options_autosave();
     options_notes();
     options_layout();
+    options_links();
+    page_rows();
+    page_clears();
+    page_question();
+    page_facts();
+    page_values();
+    page_layout();
     have();
     covering();
     version_line();

@@ -73,6 +73,7 @@ _Static_assert(SDL_arraysize(nw_row_prompts) == NW_PROMPT_STYLES, "a name per pr
         float: NW_TYPE_FLOAT, \
         char *: NW_TYPE_TEXT, \
         NwMovement: NW_TYPE_MOVEMENT, \
+        NwControls: NW_TYPE_CONTROLS, \
         NwResolution: NW_TYPE_SIZE)
 #define NW_CHOICES(list) .choice = list, .choices = SDL_arraysize(list)
 #define NW_ROW_SECTION(id_, tab_, panel_, name_, ...) \
@@ -163,6 +164,9 @@ static bool nw_row_is(const NwRow *r, const NwMenuView *v, const void *field, in
 int nw_row_get(const NwRow *r, const NwMenuView *v)
 {
     const void *field = nw_row_field(r, v);
+    if (r->kind == NW_KIND_LINK) {
+        return 0;
+    }
     if (r->kind == NW_KIND_TOGGLE) {
         return *(const bool *)field;
     }
@@ -198,6 +202,9 @@ static int nw_row_nearest(const NwRow *r, float value, int by)
 int nw_row_step(const NwRow *r, const NwMenuView *v, int by, bool again)
 {
     const int now = nw_row_get(r, v);
+    if (r->kind == NW_KIND_LINK) {
+        return now;
+    }
     if (r->kind == NW_KIND_SLIDER) {
         int steps = by > 0 ? now / r->step + 1 : (now + r->step - 1) / r->step - 1;
         return SDL_clamp(steps * r->step, r->min, r->max);
@@ -232,6 +239,31 @@ static void nw_row_set_movement(const NwMenuView *v, NwMovement *m, int value)
                                                : (NwMovement)NW_MOVEMENT_NHANCED;
 }
 
+int nw_bind_value(NwBind b)
+{
+    return 1 + (int)b.what + NW_BIND_WHATS * (b.keys + 2 * b.target);
+}
+
+bool nw_bind_of(int value, NwBind *b)
+{
+    const int rest = (value - 1) / NW_BIND_WHATS;
+    *b = (NwBind){ (NwBindWhat)((value - 1) % NW_BIND_WHATS), rest % 2 != 0, rest / 2 };
+    return value > 0 && b->target < (b->keys ? NW_CONTROL_TARGETS : NW_CONTROL_BUTTONS);
+}
+
+static bool nw_row_set_controls(NwControls *c, int value)
+{
+    NwBind b;
+    if (!nw_bind_of(value, &b) || b.what == NW_BIND_LISTEN) {
+        return false;
+    }
+    if (b.what == NW_BIND_CLEAR) {
+        return nw_controls_change(c, b.keys, b.target, 0);
+    }
+    nw_controls_reset(c, b.keys);
+    return true;
+}
+
 bool nw_row_set(const NwRow *r, const NwMenuView *v, NwSettings *s, int value)
 {
     void *field = (char *)s + r->field;
@@ -241,6 +273,9 @@ bool nw_row_set(const NwRow *r, const NwMenuView *v, NwSettings *s, int value)
     if (r->kind == NW_KIND_SLIDER) {
         *(int *)field = SDL_clamp(value, r->min, r->max);
         return true;
+    }
+    if (r->kind == NW_KIND_LINK) {
+        return nw_row_set_controls(field, value);
     }
     if (value < 0 || value >= nw_row_count(r, v) || !nw_row_can(r, v, value)) {
         return false;

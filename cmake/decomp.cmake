@@ -466,7 +466,7 @@ if(NUWORLD_TESTS)
   add_dependencies(nuworld_test_font3d nuworld_types)
   target_include_directories(nuworld_test_font3d PRIVATE ${nw_decomp_includes} ${nw_gen})
   target_compile_options(nuworld_test_font3d PRIVATE ${nw_decomp_flags} -Wall -Wextra)
-  target_link_libraries(nuworld_test_font3d PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
+  target_link_libraries(nuworld_test_font3d PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game> nuworld_frontend)
   add_test(NAME font3d COMMAND nuworld_test_font3d ${CMAKE_CURRENT_BINARY_DIR}/test-font3d)
   add_test(NAME font3d-retail COMMAND nuworld_test_font3d retail)
   set_tests_properties(font3d-retail PROPERTIES SKIP_RETURN_CODE 77)
@@ -495,12 +495,12 @@ if(NUWORLD_TESTS)
   target_link_libraries(nuworld_test_ee PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
   add_test(NAME ee COMMAND nuworld_test_ee)
 
-  add_executable(nuworld_test_pad tests/c/test_pad.c src/platform/controls.c src/platform/input.c
+  add_executable(nuworld_test_pad tests/c/test_pad.c src/frontend/menulink.c src/platform/input.c
     src/platform/prompts.c)
   target_include_directories(nuworld_test_pad PRIVATE ${nw_decomp_includes})
   target_compile_definitions(nuworld_test_pad PRIVATE NW_HOST)
   target_compile_options(nuworld_test_pad PRIVATE -Wall -Wextra)
-  target_link_libraries(nuworld_test_pad PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
+  target_link_libraries(nuworld_test_pad PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game> nuworld_frontend)
   add_test(NAME pad COMMAND nuworld_test_pad)
 
   add_executable(nuworld_test_nameentry tests/c/test_nameentry.c)

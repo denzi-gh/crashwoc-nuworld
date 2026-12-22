@@ -20,6 +20,9 @@ static const char *const nw_label_words[NW_ROW_COUNT][NW_WORD_LANGUAGES] = {
     [NW_ROW_SUBTITLES_SECTION] = { "SUBTITLES", "SOUS-TITRES", "UNTERTITEL", "SOTTOTITOLI", "SUBTÍTULOS",
         "ONDERTITELS" },
     [NW_ROW_GAMEPAD] = { "GAMEPAD", "MANETTE", "GAMEPAD", "GAMEPAD", "MANDO", "GAMEPAD" },
+    [NW_ROW_BUTTONS_SECTION] = { "BUTTONS", "TOUCHES", "TASTEN", "TASTI", "BOTONES", "KNOPPEN" },
+    [NW_ROW_BUTTONS] = { "CHANGE BUTTONS", "MODIFIER LES TOUCHES", "TASTEN ÄNDERN", "CAMBIA I TASTI",
+        "CAMBIAR BOTONES", "KNOPPEN WIJZIGEN" },
     [NW_ROW_MOVEMENT] = { "MOVEMENT", "MOUVEMENT", "BEWEGUNG", "MOVIMENTO", "MOVIMIENTO", "BEWEGING" },
     [NW_ROW_HUD_SECTION] = { "HUD", "HUD", "HUD", "HUD", "HUD", "HUD" },
     [NW_ROW_CAMERA] = { "CAMERA", "CAMÉRA", "KAMERA", "TELECAMERA", "CÁMARA", "CAMERA" },
@@ -194,6 +197,8 @@ static const char *const nw_help_words[NW_ROW_COUNT][NW_WORD_LANGUAGES] = {
     [NW_ROW_PROMPTS] = { "AUTO FOLLOWS THE DEVICE USED LAST.", "AUTO SUIT LE DERNIER APPAREIL UTILISÉ.",
         "AUTO FOLGT DEM ZULETZT BENUTZTEN GERÄT.", "AUTO SEGUE L'ULTIMO DISPOSITIVO USATO.",
         "AUTO SIGUE EL ÚLTIMO DISPOSITIVO USADO.", "AUTO VOLGT HET LAATST GEBRUIKTE APPARAAT." },
+    [NW_ROW_BUTTONS] = { "FOR GAMEPAD AND KEYBOARD.", "POUR MANETTE ET CLAVIER.", "FÜR GAMEPAD UND TASTATUR.",
+        "PER GAMEPAD E TASTIERA.", "PARA MANDO Y TECLADO.", "VOOR GAMEPAD EN TOETSENBORD." },
     [NW_ROW_PROFILE] = { "RETAIL MOVES AS ON THE PS2, N. HANCED IS NUWORLD'S.",
         "ORIGINAL BOUGE COMME SUR PS2, N. HANCED EST DE NUWORLD.",
         "ORIGINAL STEUERT SICH WIE DIE PS2, N. HANCED IST VON NUWORLD.",
@@ -301,6 +306,16 @@ const char *nw_tab_word(int tab, int language)
     return (unsigned)tab < NW_TAB_COUNT ? nw_row_word(nw_tab_words[tab], language) : "";
 }
 
+const char *nw_value_word(NwValueWord word, int language)
+{
+    return nw_row_word(nw_value_words[word], language);
+}
+
+const char *nw_label_word(int row, int language)
+{
+    return nw_row_word(nw_label_words[row], language);
+}
+
 NwRowText nw_row_label(const NwRow *r, const NwMenuIn *in)
 {
     for (size_t i = 0; i < SDL_arraysize(nw_label_game); i++) {
@@ -308,7 +323,7 @@ NwRowText nw_row_label(const NwRow *r, const NwMenuIn *in)
             return (NwRowText){ *(const char *const *)((const char *)in->game + nw_label_game[i].game), true };
         }
     }
-    return (NwRowText){ nw_row_word(nw_label_words[r->id], in->language), false };
+    return (NwRowText){ nw_label_word(r->id, in->language), false };
 }
 
 const char *nw_row_help(const NwRow *r, int language)
@@ -347,7 +362,7 @@ NwRowText nw_row_value(const NwRow *r, const NwMenuIn *in, char *buf, size_t siz
         return (NwRowText){ word == NW_VALUE_ON ? in->game->on : in->game->off, true };
     }
     if (word != NW_VALUE_NONE) {
-        return (NwRowText){ nw_row_word(nw_value_words[word], in->language), false };
+        return (NwRowText){ nw_value_word(word, in->language), false };
     }
     return (NwRowText){ nw_row_letters(nw_row_name(r, in->view, value, number, sizeof(number)), buf, size), false };
 }

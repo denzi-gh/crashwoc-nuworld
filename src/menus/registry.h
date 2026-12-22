@@ -9,6 +9,7 @@
 
 #define NW_MENU_SIZES 32
 #define NW_MENU_CHOICES (NW_MENU_SIZES + 1)
+#define NW_KEY_NAME 32
 
 typedef enum NwTab {
     NW_TAB_VIDEO,
@@ -22,7 +23,7 @@ typedef enum NwTab {
     NW_TAB_NONE = 255,
 } NwTab;
 
-typedef enum NwRowKind { NW_KIND_SECTION, NW_KIND_TOGGLE, NW_KIND_CHOICE, NW_KIND_SLIDER } NwRowKind;
+typedef enum NwRowKind { NW_KIND_SECTION, NW_KIND_TOGGLE, NW_KIND_CHOICE, NW_KIND_SLIDER, NW_KIND_LINK } NwRowKind;
 typedef enum NwRowHome { NW_HOME_NONE, NW_HOME_SETTINGS, NW_HOME_SAVE } NwRowHome;
 typedef enum NwRowWhen { NW_WHEN_NOW, NW_WHEN_SETTLED, NW_WHEN_NEXT_START } NwRowWhen;
 typedef enum NwRowRun { NW_RUN_FREE, NW_RUN_FIXED } NwRowRun;
@@ -34,6 +35,7 @@ typedef enum NwRowType {
     NW_TYPE_TEXT,
     NW_TYPE_SIZE,
     NW_TYPE_MOVEMENT,
+    NW_TYPE_CONTROLS,
 } NwRowType;
 
 typedef enum NwMenuShown {
@@ -41,6 +43,19 @@ typedef enum NwMenuShown {
     NW_MENU_PLAY,    /* not with --level or --pad-script */
     NW_MENU_NUWORLD, /* not in retail runs */
 } NwMenuShown;
+
+typedef enum NwBindWhat { NW_BIND_LISTEN, NW_BIND_CLEAR, NW_BIND_DEFAULTS, NW_BIND_WHATS } NwBindWhat;
+
+typedef struct NwBind {
+    NwBindWhat what;
+    bool keys;
+    int target;
+} NwBind;
+
+typedef struct NwKeyName {
+    uint16_t source;
+    char name[NW_KEY_NAME];
+} NwKeyName;
 
 typedef struct NwMenuFacts {
     int resolutions;
@@ -51,6 +66,11 @@ typedef struct NwMenuFacts {
     char card_used[NW_GPU_NAME];
     bool play;
     NwMovement custom;
+    int listening; /* a NwBind's value */
+    bool refused;
+    bool has_pad;
+    NwPromptStyle pad_style;
+    NwKeyName key[NW_CONTROL_TARGETS * NW_CONTROL_BINDS];
 } NwMenuFacts;
 
 enum { NW_AUTOSAVE_OFF, NW_AUTOSAVE_ON, NW_AUTOSAVE_OVER_NEWER };
@@ -160,6 +180,8 @@ typedef struct NwRow {
       controls.trigger_press, .min = 1, .max = 100, .step = 5) \
     X(PROMPTS, CONTROLS, CHOICE, SETTINGS, NOW, FREE, "Settings/Controls", "Button prompts", controls.prompts, \
       NW_CHOICES(nw_row_prompts)) \
+    S(BUTTONS_SECTION, CONTROLS, NULL, "Buttons") \
+    X(BUTTONS, CONTROLS, LINK, SETTINGS, NOW, FIXED, NULL, "Change buttons", controls) \
     S(MOVEMENT, GAMEPLAY, NULL, "Movement") \
     X(PROFILE, GAMEPLAY, CHOICE, SETTINGS, NOW, FIXED, NULL, "Profile", movement, NW_CHOICES(nw_row_profiles)) \
     S(HUD_SECTION, GAMEPLAY, "Gameplay", "HUD") \
@@ -217,5 +239,8 @@ int nw_row_get(const NwRow *r, const NwMenuView *v);
 int nw_row_step(const NwRow *r, const NwMenuView *v, int by, bool again);
 bool nw_row_set(const NwRow *r, const NwMenuView *v, NwSettings *s, int value);
 const char *nw_row_name(const NwRow *r, const NwMenuView *v, int index, char *buf, size_t size);
+
+int nw_bind_value(NwBind b);
+bool nw_bind_of(int value, NwBind *b);
 
 #endif

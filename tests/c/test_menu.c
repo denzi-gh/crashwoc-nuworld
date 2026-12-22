@@ -793,6 +793,58 @@ static void progress(void)
 
 static NwMenuView view;
 
+static void layout_letters(const NwPaint *paint, const char *what)
+{
+    failures += layout_wrong(paint, what) != 0;
+    for (int k = 0; k < paint->n; k++) {
+        char text[128];
+        const NwPaintItem *t = &paint->item[k];
+        const bool draws = t->kind != NW_PAINT_TEXT || t->raw || nw_text3d_encode(t->text, text, sizeof(text));
+        if (!draws) {
+            fprintf(stderr, "%s: \"%s\" has a letter the font lacks\n", what, t->text);
+            failures++;
+        }
+    }
+}
+
+static void layout_buttons(NwMenuIn *in)
+{
+    static NwPaint paint;
+    const NwMenuView was = view;
+    for (int k = 0; k < (NW_PROMPT_STYLES + 5) * 2; k++) {
+        const int what = k / 2, tab = k % 2, count = tab ? NW_CONTROL_TARGETS : NW_CONTROL_BUTTONS;
+        NwMenu menu;
+        NwMenuOut out;
+        view.f.pad_style = (NwPromptStyle)(what < NW_PROMPT_STYLES ? what : 0);
+        view.f.has_pad = what != NW_PROMPT_STYLES;
+        view.f.refused = what == NW_PROMPT_STYLES + 1;
+        view.f.listening = what < NW_PROMPT_STYLES + 2 ? 0
+                           : nw_bind_value((NwBind){ NW_BIND_LISTEN, what == NW_PROMPT_STYLES + 2, 1 });
+        for (int i = 0; i < NW_CONTROL_TARGETS * NW_CONTROL_BINDS && what == NW_PROMPT_STYLES + 4; i++) {
+            const int target = i / NW_CONTROL_BINDS, bind = i % NW_CONTROL_BINDS;
+            view.f.key[i].source = view.s.controls.keys[target][bind] = (uint16_t)(1 + i);
+            SDL_strlcpy(view.f.key[i].name, target % 2 ? "Keypad MemSubtract" : "Right Shift",
+                        sizeof(view.f.key[i].name));
+            if (target < NW_CONTROL_BUTTONS) {
+                view.s.controls.pad[target][bind] = (uint16_t)(1 + SDL_GAMEPAD_BUTTON_DPAD_UP + (target + bind) % 4);
+            }
+        }
+        nw_menu_open(&menu, in, NW_SCREEN_BUTTONS, 0);
+        nw_menu_step(&menu, in, 0, 0, &out);
+        for (int row = -tab; row <= count; row++) {
+            char name[96];
+            SDL_snprintf(name, sizeof(name), "buttons %d, row %d, language %d, width %.0f, case %d", tab, row,
+                         in->language, in->width, what);
+            nw_menu_draw(&menu, in, &paint);
+            layout_letters(&paint, name);
+            const uint16_t key = row < 0 ? R1 : DOWN;
+            nw_menu_step(&menu, in, key, key, &out);
+            nw_menu_step(&menu, in, 0, 0, &out);
+        }
+        view = was;
+    }
+}
+
 static void layout_options(NwMenuIn *in)
 {
     static NwPaint paint;
@@ -813,16 +865,7 @@ static void layout_options(NwMenuIn *in)
                 view.save.language = i;
             }
             nw_menu_draw(&menu, in, &paint);
-            failures += layout_wrong(&paint, what) != 0;
-            for (int k = 0; k < paint.n; k++) {
-                char text[128];
-                const NwPaintItem *t = &paint.item[k];
-                const bool draws = t->kind != NW_PAINT_TEXT || t->raw || nw_text3d_encode(t->text, text, sizeof(text));
-                if (!draws) {
-                    fprintf(stderr, "%s: \"%s\" has a letter the font lacks\n", what, t->text);
-                    failures++;
-                }
-            }
+            layout_letters(&paint, what);
         }
         view = was;
         nw_menu_step(&menu, in, DOWN, DOWN, &out);
@@ -891,6 +934,7 @@ static void layout(void)
                     failures += layout_wrong(&paint, what) != 0;
                     if (!won && level == 14 && !(k & 1)) {
                         layout_options(&in);
+                        layout_buttons(&in);
                     }
                 }
             }

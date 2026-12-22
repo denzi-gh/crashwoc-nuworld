@@ -32,13 +32,16 @@
 #include "numath/nutrig.h"
 #include "port/font3d.h"
 #include "port/game.h"
+#include "port/text3d.h"
 #include "shim/shim.h"
 #include "vfs/extract.h"
 #include "vfs/vfs.h"
 
 #include "gsc_builder.h"
+#include "menus/buttons.h"
 #include "menus/menu.h"
 #include "menus/paint.h"
+#include "menus/rowtext.h"
 
 extern int no_default_font, PS2_REZ_W, PS2_REZ_H, PS2_VCNTR_X, PS2_VCNTR_Y;
 extern int nugscn_mtlupdate_enabled;
@@ -48,6 +51,7 @@ extern struct objtab_s ObjTab[201];
 extern struct game_s Game;
 extern struct cursor_s Cursor;
 extern s32 qseed, pause_rndr_on, pause_rt;
+s32 RemapAccentedCharacter(char *c);
 int NuRndrSetAmbientLight(struct nucolour3_s *colour);
 extern struct font3djchar_s Font3DAccentTab[];
 extern signed char Font3DRemap[];
@@ -444,6 +448,105 @@ static void test_holiday(struct numtl_s *font, const struct numtl_s *outline)
     font->tid = was;
 }
 
+static bool drawable(const char *text)
+{
+    char glyphs[256];
+    bool all = nw_text3d_encode(text, glyphs, sizeof(glyphs));
+    for (const char *g = glyphs; all && *g; g++) {
+        char letter = *g;
+        RemapAccentedCharacter(&letter);
+        bool has = letter == ' ';
+        for (int i = 0; Font3DTab[i].ascii && !has; i++) {
+            has = Font3DTab[i].ascii == letter && strcmp(Font3DTab[i].name, "exclamation") != 0;
+        }
+        all = has;
+    }
+    return all;
+}
+
+static void check_drawable(const char *text)
+{
+    if (!drawable(text)) {
+        fprintf(stderr, "\"%s\" has a letter the font lacks\n", text);
+        failures++;
+    }
+}
+
+static NwMenuOut page_key(NwMenu *m, const NwMenuIn *in, uint16_t bits)
+{
+    NwMenuOut out, idle;
+    nw_menu_step(m, in, bits, bits, &out);
+    nw_menu_step(m, in, 0, 0, &idle);
+    return out;
+}
+
+static void page_texts(const NwMenuIn *in)
+{
+    static NwPaint paint;
+    NwMenu m;
+    nw_menu_open(&m, in, NW_SCREEN_BUTTONS, 0);
+    for (int i = 0; i < NW_CONTROL_TARGETS * 2 + 4; i++) {
+        nw_menu_draw(&m, in, &paint);
+        for (int k = 0; k < paint.n; k++) {
+            if (paint.item[k].kind == NW_PAINT_TEXT && !paint.item[k].raw) {
+                check_drawable(paint.item[k].text);
+            }
+        }
+        page_key(&m, in, i == NW_CONTROL_TARGETS + 1 ? NW_PAD_R1 : NW_PAD_DOWN);
+    }
+}
+
+static float by_length(const char *text, bool raw)
+{
+    (void)raw;
+    return (float)strlen(text);
+}
+
+static void test_page_letters(void)
+{
+    static NwMenuView view;
+    static NwGameWords words;
+    for (size_t i = 0; i < sizeof(words) / sizeof(char *); i++) {
+        ((const char **)&words)[i] = "A";
+    }
+    NwMenuIn in = { .width = 1280.0f, .view = &view, .game = &words, .measure = by_length };
+    nw_settings_defaults(&view.s);
+    for (in.language = 0; in.language < NW_WORD_LANGUAGES; in.language++) {
+        for (int w = 0; w < NW_WORD_COUNT; w++) {
+            check_drawable(nw_word((NwWord)w, in.language));
+        }
+        for (int row = 0; row < NW_ROW_COUNT; row++) {
+            const NwRowText label = nw_row_label(nw_row(row), &in);
+            if (nw_row(row)->tab != NW_TAB_NONE && !label.raw) {
+                check_drawable(label.text);
+            }
+        }
+        for (int style = 0; style <= NW_PROMPT_STYLES; style++) {
+            view.f.pad_style = (NwPromptStyle)style;
+            view.f.has_pad = style & 1;
+            page_texts(&in);
+            for (int source = 1; source < NW_CONTROL_TRIGGER + SDL_GAMEPAD_AXIS_COUNT; source++) {
+                char name[64];
+                nw_buttons_name(&in, false, (uint16_t)source, name, sizeof(name));
+                check_drawable(name);
+            }
+        }
+    }
+    in.language = 0;
+    for (Uint32 c = 0x20; c < 0x2100; c++) {
+        char letter[8] = { 0 }, name[64], number[64];
+        SDL_UCS4ToUTF8(c, letter);
+        view.f.key[0].source = 100;
+        SDL_strlcpy(view.f.key[0].name, letter, sizeof(view.f.key[0].name));
+        nw_buttons_name(&in, true, 100, name, sizeof(name));
+        SDL_snprintf(number, sizeof(number), nw_word(NW_WORD_KEY, 0), 100);
+        if ((strcmp(name, number) != 0) != drawable(letter) || !drawable(name)) {
+            fprintf(stderr, "U+%04X is drawn as \"%s\"\n", (unsigned)c, name);
+            failures++;
+        }
+    }
+}
+
 static void test_synthetic(const char *scratch)
 {
     char *root = NULL, *disc = NULL, *path = NULL;
@@ -768,6 +871,7 @@ int main(int argc, char *argv[])
     char *scratch = NULL;
     SDL_asprintf(&scratch, "%s/", argv[1]);
     SDL_CreateDirectory(scratch);
+    test_page_letters();
     test_synthetic(scratch);
     SDL_free(scratch);
     printf("%s\n", failures ? "FAILED" : "font3d: all checks passed");
