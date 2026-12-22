@@ -1,4 +1,5 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -110,6 +111,76 @@ class Rewrite(unittest.TestCase):
     def test_split(self):
         self.assertEqual(tool.split(["-O3", "-MD", "-MT", "a.obj", "-MF", "a.d", "-o", "a.obj", "-c", "a.c"]),
                          ("a.obj", "a.c"))
+
+
+class HostCalls(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.src = Path(self.tmp.name) / "src" / "gameplay" / "a.c"
+        self.src.parent.mkdir(parents=True)
+        self.src.write_text("/* sinf(x) once drew this */\nfloat f(float x) { return cosf(x) + cosf (2 * x); }\n"
+                            "// powf(x, y)\nfloat g(struct s *p) { return p->sinf(1) + q.sinf(2) + atof(t); }\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_rewrite_names_the_host_calls(self):
+        ir = "\n".join([fn("  %3 = tail call float @powf(float %0, float 2.0) #9",
+                           "  store ptr @fmodf, ptr @table",
+                           "  %4 = tail call float @_hypotf(float %0, float %0) #9",
+                           "  %5 = tail call float @sinf(float %0) #9",
+                           '  store ptr @"??_C@_03JGHBODFD@pow?$AA@", ptr @name',
+                           '  store ptr @"??_C@_06KKMLBDFA@_hypot?$AA@", ptr @name',
+                           "  ret float %3"),
+                        fn("  ret float %0", name="sinf"),
+                        "declare float @powf(float noundef, float noundef) local_unnamed_addr #1"])
+        hosts: set[str] = set()
+        self.assertEqual(tool.rewrite(ir, hosts=hosts), tool.rewrite(ir))
+        self.assertIn('@"??_C@_03JGHBODFD@nw_host_pow?$AA@"', tool.rewrite(ir))
+        self.assertEqual(hosts, {"powf", "fmodf", "hypotf"})
+
+    def test_a_unit_is_named_from_its_src_or_gen_folder(self):
+        self.assertEqual(tool.unit("C:/w/nuworld/src/gameplay/jetpack.c"), "src/gameplay/jetpack.c")
+        self.assertEqual(tool.unit("/src/src/port/scene.c"), "src/port/scene.c")
+        self.assertEqual(tool.unit("/src/build/release/gen/nucore/nufpar.wrap.c"), "gen/nucore/nufpar.wrap.c")
+        self.assertEqual(tool.unit("a.c"), "a.c")
+
+    def test_call_sites_are_counted_in_the_text(self):
+        self.assertEqual(tool.host_sites(self.src.read_text()), {"cosf": 2, "atof": 1})
+
+    def test_listed_calls_pass(self):
+        listed = {"src/gameplay/a.c": {"cosf": 2, "atof": 1}}
+        tool.check_host(str(self.src), {"cosf", "atof"}, listed)
+        tool.check_host(str(self.src), {"cosf", "strtod"}, listed)
+        tool.check_host(str(self.src.with_name("b.c")), set(), listed)
+
+    def test_calls_off_the_list_fail(self):
+        for hosts, listed in (({"cosf", "atof"}, {}),
+                              ({"cosf", "atof"}, {"src/gameplay/a.c": {"cosf": 1, "atof": 1}}),
+                              ({"cosf", "atof"}, {"src/gameplay/a.c": {"cosf": 2}}),
+                              ({"cosf", "atof", "tanf"}, {"src/gameplay/a.c": {"cosf": 2, "atof": 1}}),
+                              ({"cosf"}, {"src/gameplay/a.c": {"cosf": 2, "atof": 1}}),
+                              (set(), {"src/gameplay/a.c": {"cosf": 2}})):
+            with self.subTest(hosts=hosts, listed=listed), self.assertRaises(tool.Unsupported):
+                tool.check_host(str(self.src), hosts, listed)
+        with self.assertRaisesRegex(tool.Unsupported, r"a\.c calls .*\(atof 1, cosf 2, tanf 0\), .* lists none"):
+            tool.check_host(str(self.src), {"cosf", "atof", "tanf"}, {})
+
+    def test_an_entry_says_whether_the_simulation_has_it(self):
+        path = Path(self.tmp.name) / "list.toml"
+        entry = '[[unit]]\nsource = "src/a.c"\ncalls = { cosf = 2 }\n'
+        path.write_text(entry + 'simulation = false\nwhy = "draws"\n')
+        self.assertEqual(tool.host_list(path), {"src/a.c": {"cosf": 2}})
+        for rest in ('why = "draws"\n', "simulation = false\n", 'simulation = "no"\nwhy = "draws"\n'):
+            path.write_text(entry + rest)
+            with self.subTest(rest=rest), self.assertRaises(tool.Unsupported):
+                tool.host_list(path)
+
+    def test_the_list_matches_the_sources(self):
+        for source, calls in tool.host_list().items():
+            if (REPO / source).exists():
+                sites = tool.host_sites((REPO / source).read_text(encoding="utf-8"))
+                self.assertEqual({name: sites.get(name, 0) for name in calls}, calls, source)
 
 
 if __name__ == "__main__":
