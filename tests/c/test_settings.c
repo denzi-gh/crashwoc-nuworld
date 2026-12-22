@@ -7,6 +7,12 @@
 #include "frontend/settings.h"
 #include "platform/paths.h"
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 static int failures;
 static char root[1100];
 
@@ -230,6 +236,39 @@ static void switches(void)
     NW_GAME_SWITCHES_UNSAVED(NOTICED)
 #undef NOTICED
 }
+
+#ifdef _WIN32
+static int SDLCALL let_go(void *handle)
+{
+    SDL_Delay(60);
+    CloseHandle(handle);
+    return 0;
+}
+
+static void in_use(void)
+{
+    char path[1200];
+    NwSettings s;
+    nw_settings_defaults(&s);
+    CHECK(nw_settings_save(&s, root));
+    SDL_snprintf(path, sizeof(path), "%s%s", root, NW_PATHS_SETTINGS);
+    HANDLE handle = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    CHECK(handle != INVALID_HANDLE_VALUE);
+    SDL_Thread *thread = SDL_CreateThread(let_go, "let go", handle);
+    CHECK(thread != NULL);
+    s.master_volume = 35;
+    CHECK(nw_settings_save(&s, root));
+    SDL_WaitThread(thread, NULL);
+    nw_settings_defaults(&s);
+    CHECK(nw_settings_load(&s, root) && s.master_volume == 35 && !exists(NW_PATHS_SETTINGS ".tmp"));
+
+    handle = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+    s.master_volume = 45;
+    CHECK(!nw_settings_save(&s, root) && !exists(NW_PATHS_SETTINGS ".tmp"));
+    CloseHandle(handle);
+    CHECK(nw_settings_load(&s, root) && s.master_volume == 35);
+}
+#endif
 
 int main(int argc, char *argv[])
 {
@@ -670,6 +709,9 @@ int main(int argc, char *argv[])
 
     profiles();
     switches();
+#ifdef _WIN32
+    in_use();
+#endif
 
     if (failures) {
         fprintf(stderr, "settings: %d checks failed\n", failures);

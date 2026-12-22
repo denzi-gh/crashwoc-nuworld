@@ -7,6 +7,7 @@
 #include "app.h"
 #include "platform/paths.h"
 #include "save/savedoc.h"
+#include "save/saveio.h"
 
 typedef enum NwSettingKind {
     NW_SETTING_BOOL,
@@ -770,7 +771,7 @@ bool nw_settings_save(const NwSettings *s, const char *root)
         text = ok ? nw_doc_write(&doc, help, &size) : NULL;
         nw_doc_free(&doc);
         ok = text && SDL_SaveFile(tmp, text, size);
-        if (ok && !SDL_RenamePath(tmp, path)) {
+        if (ok && !nw_saveio_replace(tmp, path)) {
             char why[256];
             SDL_strlcpy(why, SDL_GetError(), sizeof(why));
             SDL_RemovePath(tmp);
