@@ -1118,6 +1118,15 @@ static void picture_level_start(void)
     CHECK(nw_menupics_ready() == 0);
 }
 
+static bool picture_wanted(const NwPaint *list, int level)
+{
+    for (int i = 0; i < 60; i++) {
+        nw_menupics_want(list);
+        SDL_Delay(1);
+    }
+    return nw_menupics_ready() >> level & 1;
+}
+
 static void pictures(const char *root)
 {
     static NwPaint list;
@@ -1203,21 +1212,21 @@ static void pictures(const char *root)
     }
     CHECK(missing >= 0);
     nw_paint_picture(&list, 0, missing, 0.0f, 0.0f, 10.0f, 10.0f, 0xFFFFFFFFu);
+    picture_path(root, missing, path, sizeof(path));
     for (int k = 0; k < 2; k++) {
-        for (int i = 0; i < 60; i++) {
-            nw_menupics_want(&list);
-            SDL_Delay(1);
-        }
-        CHECK((nw_menupics_ready() >> missing & 1) == (uint64_t)k);
-        picture_path(root, missing, path, sizeof(path));
+        CHECK(picture_wanted(&list, missing) == (k == 1));
         picture_write(path, missing, 3);
-        for (int i = 0; i < 60; i++) {
-            nw_menupics_want(&list);
-            SDL_Delay(1);
-        }
-        CHECK((nw_menupics_ready() >> missing & 1) == (uint64_t)k);
+        CHECK(picture_wanted(&list, missing) == (k == 1));
         picture_level_start();
     }
+    CHECK(SDL_RemovePath(path) && !picture_wanted(&list, missing));
+    picture_write(path, missing, 3);
+    CHECK(!picture_wanted(&list, missing));
+    play(14);
+    pause();
+    CHECK(picture_wanted(&list, missing));
+    leave();
+    picture_level_start();
 
     uint64_t twelve = 0;
     nw_paint_begin(&list, 1280.0f, nw_menupaint_letters);

@@ -147,6 +147,11 @@ void nw_menupics_want(const NwPaint *p)
     }
 }
 
+void nw_menupics_retry(void)
+{
+    nw_menupics.failed = 0;
+}
+
 uint64_t nw_menupics_ready(void)
 {
     uint64_t ready = 0;

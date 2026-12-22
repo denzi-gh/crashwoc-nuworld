@@ -144,6 +144,7 @@ static void nw_native_begin(struct cursor_s *cursor, int under, int screen, int 
     nw_native.page = 0;
     nw_native_speak(Game.language);
     nw_menusave_progress(&nw_native.progress, Level);
+    nw_menupics_retry();
     NwMenuIn in = nw_native_in();
     nw_menu_open(&nw_native.menu, &in, screen, arg);
     nw_link_set_open(true);
