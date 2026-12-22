@@ -83,10 +83,16 @@ void nw_capture_vblank(void)
     }
 }
 
+bool nw_capture_due(int vbcnt)
+{
+    int vblank;
+    return nw_cap.count && nw_trace_vblank(vbcnt, &vblank) && nw_capture_near(vblank);
+}
+
 void nw_capture_published(uint64_t seq, int vbcnt)
 {
     int vblank;
-    if (!nw_cap.count || !nw_trace_vblank(vbcnt, &vblank) || !nw_capture_near(vblank)) {
+    if (!nw_capture_due(vbcnt) || !nw_trace_vblank(vbcnt, &vblank)) {
         return;
     }
     SDL_LockMutex(nw_cap.lock);

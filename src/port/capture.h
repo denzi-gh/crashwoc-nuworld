@@ -11,6 +11,7 @@
 bool nw_capture_start(const char *list);
 /* Game thread, at each vblank. */
 void nw_capture_vblank(void);
+bool nw_capture_due(int vbcnt);
 /* Game thread: waits while the renderer saves packet seq, when it is wanted. */
 void nw_capture_published(uint64_t seq, int vbcnt);
 /* Render thread: the packet the game thread waits on, with its trace vblank; 0 when none. */

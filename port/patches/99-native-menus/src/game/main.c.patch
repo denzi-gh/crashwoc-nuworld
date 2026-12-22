@@ -1,0 +1,10 @@
+--- a/src/game/main.c
++++ b/src/game/main.c
+@@ -1350,6 +1350,7 @@
+                                 NW_WIDE(0.0f, (float)((PS2_REZ_W - 640) >> 1) / NuPower2(PS2_REZ_W)), 0.0f, u, v,
+                                 0x80808080, pause_src_mtl);
+                 NuRndrEndScene();
++                NW_KEEP_FRAME();
+             }
+         }
+         pause_rndr_on = 1;

@@ -351,6 +351,11 @@ NwPacket *nw_rndr_packet(void)
     return nw_packet_building();
 }
 
+void nw_rndr_keep(void)
+{
+    nw_packet_building()->keep = true;
+}
+
 unsigned nw_rndr_raw_streams(void)
 {
     return nw_nraw;
@@ -580,6 +585,9 @@ void NuRndrVu1Draw(void)
     nw_rndr_snap(nw_packet_building());
     nw_packet_building()->edge = nw_game_edges();
     nw_interp_publish(nw_packet_building());
+    if (nw_capture_due(nuvideo_global_vbcnt)) {
+        nw_rndr_keep();
+    }
     nw_capture_published(nw_packet_publish(nuvideo_global_vbcnt), nuvideo_global_vbcnt);
 }
 

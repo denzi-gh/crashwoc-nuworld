@@ -1,0 +1,14 @@
+--- a/include/nu_port.h
++++ b/include/nu_port.h
+@@ -246,4 +246,11 @@
+ #define NW_RELIC_GLOW(scale, turning) (scale)
+ #endif
+ 
++#ifdef NW_HOST
++void nw_rndr_keep(void);
++#define NW_KEEP_FRAME() nw_rndr_keep()
++#else
++#define NW_KEEP_FRAME()
++#endif
++
+ #endif /* NU_PORT_H */
