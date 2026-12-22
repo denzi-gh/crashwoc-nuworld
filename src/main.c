@@ -35,6 +35,7 @@
 #include "frontend/video.h"
 #include "gameplay/gameplay.h"
 #include "gameplay/holiday.h"
+#include "gameplay/menupaint.h"
 #include "gameplay/minigame.h"
 #include "gameplay/previews.h"
 #include "gfx/backend.h"
@@ -1376,6 +1377,7 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         int width, height;
         nw_display_size(platform.window, &width, &height);
         nw_backend_frame(width, height, settings.interpolation ? nw_game_edge_time() : -1.0);
+        nw_menupaint_scale(nw_backend_scale());
         nw_debug_frame();
         SDL_GL_SwapWindow(platform.window);
     }
