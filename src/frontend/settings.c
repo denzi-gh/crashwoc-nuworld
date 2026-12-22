@@ -7,6 +7,7 @@
 #include "app.h"
 #include "platform/paths.h"
 #include "save/savedoc.h"
+#include "save/saveio.h"
 
 typedef enum NwSettingKind {
     NW_SETTING_BOOL,
@@ -362,6 +363,8 @@ static const NwSettingKey nw_settings_keys[] = {
               "left out of the crate count" },
     { .table = "game", .name = "holiday", .kind = NW_SETTING_BOOL, NW_FIELD(holiday),
       .help = "true: seasonal Warp Room decorations (Christmas: 1-31 December)" },
+    { .table = "game", .name = "native_menus", .kind = NW_SETTING_BOOL, NW_FIELD(native_menus),
+      .help = "true: the pause menu in NuWorld's own look" },
     { .table = "game", .sub = "movement", .name = "monkey_bar_speed", .kind = NW_SETTING_INT,
       NW_FIELD(movement.monkey_bar_speed), .lo = 100, .hi = 500,
       .help = "100-500, Crash's monkey bar speed, % of PS2; N. Hanced: 335" },
@@ -768,7 +771,7 @@ bool nw_settings_save(const NwSettings *s, const char *root)
         text = ok ? nw_doc_write(&doc, help, &size) : NULL;
         nw_doc_free(&doc);
         ok = text && SDL_SaveFile(tmp, text, size);
-        if (ok && !SDL_RenamePath(tmp, path)) {
+        if (ok && !nw_saveio_replace(tmp, path)) {
             char why[256];
             SDL_strlcpy(why, SDL_GetError(), sizeof(why));
             SDL_RemovePath(tmp);

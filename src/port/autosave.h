@@ -26,6 +26,7 @@ const NwSaveMeta *nw_autosave_meta(void);
 bool nw_autosave_enabled(void);
 bool nw_autosave_active(void);
 bool nw_autosave_rollback(void);
+bool nw_autosave_newer(void);
 bool nw_autosave_loading(void);
 /* false: enabling needs rollback confirmation; no write has taken place. */
 bool nw_autosave_set(bool enabled);

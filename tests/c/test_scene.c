@@ -985,6 +985,35 @@ static void test_packet(void)
     CHECK(nw_gpu_take(5, &jobs, &cap) == 1 && jobs[0].op == NW_GPU_FREE_TEX && jobs[0].obj == &tex);
     CHECK(nw_gpu_take(5, &jobs, &cap) == 0);
     SDL_free(jobs);
+
+    CHECK(nw_packet_take()->seq == 5);
+    nw_packet_building()->keep = true;
+    CHECK(nw_packet_publish(12) == 6 && !nw_packet_building()->keep);
+    nw_packet_cmd(nw_packet_building());
+    CHECK(nw_packet_publish(13) == 7 && nw_packet_building()->ncmds == 0 && nw_packet_building()->seq == 0);
+    CHECK(nw_packet_publish(14) == 8);
+    p = nw_packet_take();
+    CHECK(p && p->seq == 6 && p->vbcnt == 12 && p->keep && nw_packet_take() == p);
+    CHECK(nw_packet_publish(15) == 9);
+    const NwPacket *prev;
+    p = nw_packet_take_pair(&prev);
+    CHECK(p && p->seq == 9 && !p->keep && prev && prev->seq == 6);
+
+    nw_packet_building()->keep = true;
+    uint64_t kept = nw_packet_publish(0);
+    for (int i = 0; i < 600; i++) {
+        nw_packet_publish(0);
+    }
+    CHECK(nw_packet_take()->seq == kept);
+    nw_packet_publish(0);
+    CHECK(nw_packet_take()->seq == kept + 601);
+
+    nw_packet_building()->keep = true;
+    nw_packet_publish(0);
+    nw_packet_building()->keep = true;
+    uint64_t newer = nw_packet_publish(0);
+    nw_packet_publish(0);
+    CHECK(nw_packet_take()->seq == newer);
 }
 
 static void test_report(const char *scratch)

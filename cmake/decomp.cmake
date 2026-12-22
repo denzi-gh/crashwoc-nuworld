@@ -160,8 +160,8 @@ set(nw_game_sources ${nw_dataimage} src/gfx/dma.c src/gfx/fx2.c src/gfx/nulight.
   src/gameplay/camera.c src/gameplay/chase.c src/gameplay/cheats.c src/gameplay/crash.c src/gameplay/creature.c src/gameplay/credits.c src/gameplay/cut.c src/gameplay/debris.c
   src/gameplay/edbits.c src/gameplay/edges.c src/gameplay/firefly.c src/gameplay/fixes.c
   src/gameplay/game.c src/gameplay/game_obj.c src/gameplay/gems.c src/gameplay/gameplay.c src/gameplay/gcutscn.c src/gameplay/ground.c src/gameplay/hazards.c
-  src/gameplay/hitboxes.c src/gameplay/holiday.c src/gameplay/hubcrunch.c src/gameplay/hubgem.c src/gameplay/jeep.c src/gameplay/jetpack.c src/gameplay/line2d.c src/gameplay/mech.c src/gameplay/menutheme.c src/gameplay/minigame.c src/gameplay/monkeybars.c
-  src/gameplay/move.c src/gameplay/numtl.c src/gameplay/nurndr.c src/gameplay/nwscene.c src/gameplay/panel.c src/gameplay/plane.c src/gameplay/previews.c src/gameplay/props.c src/gameplay/roomlook.c src/gameplay/slidespin.c src/gameplay/snowfall.c src/gameplay/spacefighter.c
+  src/gameplay/hitboxes.c src/gameplay/holiday.c src/gameplay/hubcrunch.c src/gameplay/hubgem.c src/gameplay/jeep.c src/gameplay/jetpack.c src/gameplay/line2d.c src/gameplay/mech.c src/gameplay/menupaint.c src/gameplay/menusave.c src/gameplay/menutheme.c src/gameplay/minigame.c src/gameplay/monkeybars.c
+  src/gameplay/move.c src/gameplay/nativemenu.c src/gameplay/numtl.c src/gameplay/nurndr.c src/gameplay/nwscene.c src/gameplay/panel.c src/gameplay/plane.c src/gameplay/previews.c src/gameplay/props.c src/gameplay/roomlook.c src/gameplay/slidespin.c src/gameplay/snowfall.c src/gameplay/spacefighter.c
   src/gameplay/steadycam.c src/gameplay/submarine.c
   src/gameplay/terrain.c src/gameplay/timetrial.c src/gameplay/titlemenu.c src/gameplay/tweak.c src/gameplay/vehicle.c src/gameplay/vehiclehints.c
   src/platform/highheap.c
@@ -199,11 +199,11 @@ set_target_properties(nuworld_decomp nuworld_game PROPERTIES
   C_COMPILER_LAUNCHER "${Python3_EXECUTABLE};${nw_tools}/softdouble.py")
 set_property(SOURCE ${nw_sources} ${nw_game_sources} APPEND PROPERTY OBJECT_DEPENDS ${nw_tools}/softdouble.py)
 # LINK_ONLY: nuworld_data's decomp flags must not reach the executable's own (C++) sources.
-target_link_libraries(nuworld_game PUBLIC $<LINK_ONLY:nuworld_data> nuworld_audio nuworld_gfx nuworld_port nuworld_save
+target_link_libraries(nuworld_game PUBLIC $<LINK_ONLY:nuworld_data> nuworld_audio nuworld_gfx nuworld_menus nuworld_port nuworld_save
   nuworld_vfs)
 target_link_libraries(crashwoc-nuworld PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
 # The renderer draws the game thread's frame packets, so it comes with the decomp.
-target_sources(crashwoc-nuworld PRIVATE src/frontend/cheatpanel.c src/frontend/controlpanel.c src/frontend/profiles.c src/frontend/rowpanel.c src/frontend/saveexport.c src/frontend/saveimport.c src/frontend/video.c src/gfx/backend.c src/gfx/view.c src/platform/input.c)
+target_sources(crashwoc-nuworld PRIVATE src/frontend/cheatpanel.c src/frontend/controlpanel.c src/frontend/menulink.c src/frontend/profiles.c src/frontend/rowpanel.c src/frontend/saveexport.c src/frontend/saveimport.c src/frontend/video.c src/gfx/backend.c src/gfx/view.c src/platform/input.c)
 file(GLOB nw_preview_pngs CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/previews/*.png)
 add_custom_command(OUTPUT ${nw_gen}/previews_manifest.c
   COMMAND ${Python3_EXECUTABLE} ${nw_tools}/previews_manifest.py ${CMAKE_CURRENT_SOURCE_DIR}/assets/previews
@@ -362,8 +362,8 @@ if(NUWORLD_TESTS)
   add_executable(nuworld_test_menu tests/c/test_menu.c)
   target_include_directories(nuworld_test_menu PRIVATE ${nw_decomp_includes})
   target_compile_options(nuworld_test_menu PRIVATE ${nw_decomp_flags} -Wall -Wextra)
-  target_link_libraries(nuworld_test_menu PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
-  add_test(NAME menu COMMAND nuworld_test_menu)
+  target_link_libraries(nuworld_test_menu PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game> nuworld_frontend)
+  add_test(NAME menu COMMAND nuworld_test_menu ${CMAKE_CURRENT_BINARY_DIR}/test-menu)
   add_executable(nuworld_test_subtitles tests/c/test_subtitles.c)
   target_include_directories(nuworld_test_subtitles PRIVATE ${nw_decomp_includes})
   target_compile_options(nuworld_test_subtitles PRIVATE ${nw_decomp_flags} -Wall -Wextra)
@@ -466,7 +466,7 @@ if(NUWORLD_TESTS)
   add_dependencies(nuworld_test_font3d nuworld_types)
   target_include_directories(nuworld_test_font3d PRIVATE ${nw_decomp_includes} ${nw_gen})
   target_compile_options(nuworld_test_font3d PRIVATE ${nw_decomp_flags} -Wall -Wextra)
-  target_link_libraries(nuworld_test_font3d PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
+  target_link_libraries(nuworld_test_font3d PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game> nuworld_frontend)
   add_test(NAME font3d COMMAND nuworld_test_font3d ${CMAKE_CURRENT_BINARY_DIR}/test-font3d)
   add_test(NAME font3d-retail COMMAND nuworld_test_font3d retail)
   set_tests_properties(font3d-retail PROPERTIES SKIP_RETURN_CODE 77)
@@ -495,12 +495,12 @@ if(NUWORLD_TESTS)
   target_link_libraries(nuworld_test_ee PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
   add_test(NAME ee COMMAND nuworld_test_ee)
 
-  add_executable(nuworld_test_pad tests/c/test_pad.c src/platform/controls.c src/platform/input.c
+  add_executable(nuworld_test_pad tests/c/test_pad.c src/frontend/menulink.c src/platform/input.c
     src/platform/prompts.c)
   target_include_directories(nuworld_test_pad PRIVATE ${nw_decomp_includes})
   target_compile_definitions(nuworld_test_pad PRIVATE NW_HOST)
   target_compile_options(nuworld_test_pad PRIVATE -Wall -Wextra)
-  target_link_libraries(nuworld_test_pad PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
+  target_link_libraries(nuworld_test_pad PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game> nuworld_frontend)
   add_test(NAME pad COMMAND nuworld_test_pad)
 
   add_executable(nuworld_test_nameentry tests/c/test_nameentry.c)

@@ -192,6 +192,7 @@ typedef struct NwPacket {
     int32_t vbcnt; /* nuvideo_global_vbcnt when it was published */
     uint64_t edge; /* the clock's edges then */
     bool snap;     /* a cut: drawn without blending from the packet before */
+    bool keep;
     NwCmd *cmds;
     uint32_t ncmds, cmdcap;
     NwView *views;

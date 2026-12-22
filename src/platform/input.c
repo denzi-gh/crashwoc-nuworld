@@ -19,7 +19,14 @@ static const uint16_t nw_input_bits[NW_CONTROL_BUTTONS] = {
 static SDL_Gamepad *nw_input_pad;
 static NwControls nw_input_controls;
 static NwInputListen nw_input_listening;
-static int nw_input_heard_source = -1;
+static NwInputOwner nw_input_owner;
+static int nw_input_heard_source[NW_INPUT_OWNERS] = { -1, -1 };
+static bool nw_input_trigger_held[SDL_GAMEPAD_AXIS_COUNT]; /* since before the listen */
+static struct {
+    bool on;
+    NwInputListen from;
+    uint16_t source;
+} nw_input_silent;
 static NwPadInput nw_input_sent = { 0, 0x80, 0x80, 0x80, 0x80, 0, 0 };
 static bool nw_input_keys_used;
 static SDL_Window *nw_input_typing;  /* the window SDL's text input runs on for the name entry, NULL when off */
@@ -66,9 +73,13 @@ static uint8_t nw_input_source(SDL_Gamepad *gamepad, uint16_t source)
     return source && SDL_GetGamepadButton(gamepad, (SDL_GamepadButton)(source - 1)) ? 0xFF : 0x00;
 }
 
+static bool nw_input_pressed(const NwControls *c, uint8_t v)
+{
+    return v && v >= (c->trigger_press * 0xFF + 50) / 100;
+}
+
 void nw_input_gamepad(SDL_Gamepad *gamepad, const NwControls *c, NwPadInput *in)
 {
-    int press = (c->trigger_press * 0xFF + 50) / 100;
     in->buttons = 0;
     for (int i = 0; i < NW_CONTROL_BUTTONS; i++) {
         uint8_t most = 0;
@@ -76,7 +87,7 @@ void nw_input_gamepad(SDL_Gamepad *gamepad, const NwControls *c, NwPadInput *in)
             uint8_t v = nw_input_source(gamepad, c->pad[i][j]);
             most = v > most ? v : most;
         }
-        if (most && most >= press) {
+        if (nw_input_pressed(c, most)) {
             in->buttons |= nw_input_bits[i];
         }
         if (nw_input_bits[i] == NW_PAD_L2) {
@@ -138,22 +149,54 @@ void nw_input_set_controls(const NwControls *c)
     nw_input_controls = *c;
 }
 
-void nw_input_listen(NwInputListen what)
+static bool nw_input_held(NwInputListen from, uint16_t source)
 {
-    nw_input_listening = what;
-    nw_input_heard_source = -1;
+    if (from == NW_INPUT_LISTEN_KEYS) {
+        return SDL_GetKeyboardState(NULL)[source];
+    }
+    return from == NW_INPUT_LISTEN_PAD && nw_input_pad &&
+           nw_input_pressed(&nw_input_controls, nw_input_source(nw_input_pad, source));
 }
 
-int nw_input_heard(void)
+static void nw_input_end(int heard, NwInputListen from, uint16_t source)
 {
-    int heard = nw_input_heard_source;
-    nw_input_heard_source = -1;
+    nw_input_listening = NW_INPUT_LISTEN_OFF;
+    nw_input_heard_source[nw_input_owner] = heard;
+    nw_input_silent.on = true;
+    nw_input_silent.from = from;
+    nw_input_silent.source = source;
+}
+
+void nw_input_listen(NwInputOwner who, NwInputListen what)
+{
+    if (nw_input_listening && (what || nw_input_owner == who)) {
+        nw_input_end(0, NW_INPUT_LISTEN_OFF, 0);
+    }
+    nw_input_heard_source[who] = -1;
+    if (what) {
+        nw_input_owner = who;
+        nw_input_listening = what;
+        for (int i = SDL_GAMEPAD_AXIS_LEFT_TRIGGER; i <= SDL_GAMEPAD_AXIS_RIGHT_TRIGGER; i++) {
+            nw_input_trigger_held[i] = nw_input_held(NW_INPUT_LISTEN_PAD, (uint16_t)(NW_CONTROL_TRIGGER + i));
+        }
+    }
+}
+
+int nw_input_heard(NwInputOwner who)
+{
+    int heard = nw_input_heard_source[who];
+    nw_input_heard_source[who] = -1;
     return heard;
 }
 
 NwPadInput nw_input_last(void)
 {
     return nw_input_sent;
+}
+
+bool nw_input_has_pad(void)
+{
+    return nw_input_pad != NULL;
 }
 
 const char *nw_input_pad_name(void)
@@ -173,26 +216,38 @@ const char *nw_input_pad_label(uint16_t source)
     return nw_controls_pad_label(source);
 }
 
-static int nw_input_hear(const SDL_Event *event)
+/* Print Screen only ever taps: bound it would never press. */
+static void nw_input_hear(const SDL_Event *event)
 {
-    bool keys = nw_input_listening == NW_INPUT_LISTEN_KEYS;
-    SDL_JoystickID pad = nw_input_pad && !keys ? SDL_GetGamepadID(nw_input_pad) : 0;
-    if (event->type == SDL_EVENT_KEY_DOWN && event->key.scancode == SDL_SCANCODE_ESCAPE) {
-        return 0;
+    const SDL_JoystickID pad = nw_input_pad ? SDL_GetGamepadID(nw_input_pad) : 0;
+    NwInputListen from = NW_INPUT_LISTEN_OFF;
+    uint16_t source = 0;
+    if (event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat) {
+        const SDL_Scancode key = event->key.scancode;
+        const bool ours = key >= SDL_SCANCODE_F1 && key <= SDL_SCANCODE_F12;
+        if (key == SDL_SCANCODE_ESCAPE || (nw_input_listening == NW_INPUT_LISTEN_KEYS && !ours &&
+                                           key > SDL_SCANCODE_UNKNOWN && key < SDL_SCANCODE_COUNT)) {
+            from = NW_INPUT_LISTEN_KEYS;
+            source = (uint16_t)key;
+        }
+    } else if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event->gbutton.which == pad) {
+        from = NW_INPUT_LISTEN_PAD;
+        source = (uint16_t)(1 + event->gbutton.button);
+    } else if (event->type == SDL_EVENT_GAMEPAD_AXIS_MOTION && event->gaxis.which == pad &&
+               (event->gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ||
+                event->gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
+        const uint16_t trigger = (uint16_t)(NW_CONTROL_TRIGGER + event->gaxis.axis);
+        const bool held = nw_input_held(NW_INPUT_LISTEN_PAD, trigger);
+        if (held && !nw_input_trigger_held[event->gaxis.axis] && event->gaxis.value >= NW_INPUT_TRIGGER_HEARD) {
+            from = NW_INPUT_LISTEN_PAD;
+            source = trigger;
+        }
+        nw_input_trigger_held[event->gaxis.axis] &= held;
     }
-    if (event->type == SDL_EVENT_KEY_DOWN && !event->key.repeat && keys && event->key.scancode > SDL_SCANCODE_UNKNOWN &&
-        event->key.scancode < SDL_SCANCODE_COUNT) {
-        return event->key.scancode;
+    const bool cancel = from != nw_input_listening || (from == NW_INPUT_LISTEN_KEYS && source == SDL_SCANCODE_ESCAPE);
+    if (from && (cancel || nw_input_held(from, source))) {
+        nw_input_end(cancel ? 0 : source, from, source);
     }
-    if (event->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && event->gbutton.which == pad) {
-        return 1 + event->gbutton.button;
-    }
-    if (event->type == SDL_EVENT_GAMEPAD_AXIS_MOTION && event->gaxis.which == pad &&
-        (event->gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || event->gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) &&
-        event->gaxis.value >= NW_INPUT_TRIGGER_HEARD) {
-        return NW_CONTROL_TRIGGER + event->gaxis.axis;
-    }
-    return -1;
 }
 
 /* Any key makes the keyboard the device used last. */
@@ -237,10 +292,8 @@ static void nw_input_text(bool wanted)
 
 void nw_input_event(const SDL_Event *event)
 {
-    int heard = nw_input_listening ? nw_input_hear(event) : -1;
-    if (heard >= 0) {
-        nw_input_heard_source = heard;
-        nw_input_listening = NW_INPUT_LISTEN_OFF;
+    if (nw_input_listening) {
+        nw_input_hear(event);
     }
     if (nw_input_typing && nw_input_keyboard_on && !nw_input_listening) {
         nw_input_type(event);
@@ -252,6 +305,11 @@ void nw_input_event(const SDL_Event *event)
         SDL_CloseGamepad(nw_input_pad);
         nw_input_pad = NULL;
         nw_input_rumbling.low = nw_input_rumbling.high = 0;
+        if (nw_input_listening == NW_INPUT_LISTEN_PAD) {
+            nw_input_end(0, NW_INPUT_LISTEN_OFF, 0);
+        } else if (nw_input_silent.from == NW_INPUT_LISTEN_PAD) {
+            nw_input_silent.from = NW_INPUT_LISTEN_OFF;
+        }
         nw_input_open_next();
     }
 }
@@ -283,21 +341,45 @@ NwPromptStyle nw_input_prompt_style(void)
     return nw_input_style;
 }
 
-static void nw_input_prompts(void)
+static NwPromptStyle nw_input_style_of(NwPromptStyle style, bool keyboard)
 {
     if (nw_input_deck < 0) {
         nw_input_deck = nw_prompts_on_deck();
     }
-    NwPromptDevice d = { nw_input_keys_used || !nw_input_pad, SDL_GAMEPAD_TYPE_UNKNOWN, 0, 0, nw_input_deck };
+    NwPromptDevice d = { keyboard, SDL_GAMEPAD_TYPE_UNKNOWN, 0, 0, nw_input_deck };
     if (nw_input_pad) {
         d.type = SDL_GetGamepadType(nw_input_pad);
         d.vendor = SDL_GetGamepadVendor(nw_input_pad);
         d.product = SDL_GetGamepadProduct(nw_input_pad);
     }
+    return nw_prompts_style(style, &d);
+}
+
+NwPromptStyle nw_input_pad_style(void)
+{
+    const NwPromptStyle style = nw_input_controls.prompts;
+    return nw_input_style_of(style == NW_PROMPTS_KEYBOARD ? NW_PROMPTS_AUTO : style, false);
+}
+
+static void nw_input_prompts(void)
+{
     NwPrompts p;
-    nw_input_style = nw_prompts_style(nw_input_controls.prompts, &d);
+    nw_input_style = nw_input_style_of(nw_input_controls.prompts, nw_input_keys_used || !nw_input_pad);
     nw_prompts_build(nw_input_style, &nw_input_controls, &p);
     nw_font3d_prompts(&p);
+}
+
+static bool nw_input_silence(void)
+{
+    if (nw_input_silent.on) {
+        NwPadInput in = { 0, 0x80, 0x80, 0x80, 0x80, 0, 0 };
+        if (nw_input_pad) {
+            nw_input_gamepad(nw_input_pad, &nw_input_controls, &in);
+        }
+        nw_input_keyboard(SDL_GetKeyboardState(NULL), &nw_input_controls, &in);
+        nw_input_silent.on = in.buttons || nw_input_held(nw_input_silent.from, nw_input_silent.source);
+    }
+    return nw_input_silent.on;
 }
 
 void nw_input_poll(bool keyboard)
@@ -307,7 +389,8 @@ void nw_input_poll(bool keyboard)
     nw_nameentry_set_pad(nw_input_pad != NULL);
     nw_input_text(naming && keyboard);
     nw_input_keyboard_on = keyboard;
-    if (nw_input_pad && !nw_input_listening) {
+    const bool idle = nw_input_listening || nw_input_silence();
+    if (nw_input_pad && !idle) {
         nw_input_gamepad(nw_input_pad, &nw_input_controls, &in);
         if (in.buttons || in.l2 || in.r2 || nw_input_stick_used(in.lx) || nw_input_stick_used(in.ly) ||
             nw_input_stick_used(in.rx) || nw_input_stick_used(in.ry)) {
@@ -315,7 +398,7 @@ void nw_input_poll(bool keyboard)
             nw_nameentry_set_keyboard(false);
         }
     }
-    if (keyboard && !naming && !nw_input_listening) { /* typing a name, the keyboard is no pad */
+    if (keyboard && !naming && !idle) { /* typing a name, the keyboard is no pad */
         NwPadInput pad = in;
         nw_input_keyboard(SDL_GetKeyboardState(NULL), &nw_input_controls, &in);
         if (SDL_memcmp(&pad, &in, sizeof(in)) != 0) {

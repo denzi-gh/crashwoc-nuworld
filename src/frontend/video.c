@@ -20,7 +20,6 @@ static struct {
     NwResolution asked;      /* the window size the port set last, which no drag made */
     NwVsync vsync;
     float aspect, hud;
-    char gpu[NW_GPU_NAME];
     NwMenuFacts facts;
 } nw_video;
 
@@ -102,7 +101,7 @@ static void nw_video_vsync(NwVsync vsync)
 static void nw_video_note(const NwRow *r, const NwMenuView *v)
 {
     char name[32];
-    if (r->id == NW_ROW_RESOLUTION && !nw_row_open(r, v)) {
+    if (r->id == NW_ROW_RESOLUTION && !nw_row_open(r, v, false)) {
         nw_debug_text("Resolution: the desktop's");
     } else if (r->id == NW_ROW_VSYNC && nw_video.vsync != v->s.vsync) {
         nw_debug_text("not supported here: %s", nw_row_name(r, v, (int)nw_video.vsync, name, sizeof(name)));
@@ -110,7 +109,7 @@ static void nw_video_note(const NwRow *r, const NwMenuView *v)
         nw_debug_text("frame %d px wide", nw_wide_width());
     } else if (r->id == NW_ROW_GRAPHICS_CARD) {
         const GLubyte *renderer = glGetString(GL_RENDERER);
-        if (SDL_strcmp(v->s.gpu, nw_video.gpu) != 0) {
+        if (nw_row_waits(r, v)) {
             nw_debug_text("takes effect at the next start");
         }
         nw_debug_text("drawn by %s", renderer ? (const char *)renderer : "?");
@@ -124,17 +123,24 @@ static void nw_video_note(const NwRow *r, const NwMenuView *v)
     }
 }
 
+const NwMenuFacts *nw_video_facts(NwWindowMode mode, bool sizes)
+{
+    NwMenuFacts *f = &nw_video.facts;
+    if (sizes) {
+        f->resolutions = nw_display_sizes(nw_video.platform->window, mode, f->resolution, NW_MENU_SIZES);
+    }
+    return f;
+}
+
 static void nw_video_panel(void *user)
 {
     const NwSettings *s = user;
-    NwMenuFacts *f = &nw_video.facts;
-    f->resolutions = nw_display_sizes(nw_video.platform->window, s->window, f->resolution, NW_MENU_SIZES);
-    nw_rowpanel_draw("Settings/Video", f, nw_video_note);
+    nw_rowpanel_draw("Settings/Video", nw_video_facts(s->window, true), nw_video_note);
 }
 
 static void nw_video_gpus(const char *gpu)
 {
-    SDL_strlcpy(nw_video.gpu, gpu, sizeof(nw_video.gpu));
+    SDL_strlcpy(nw_video.facts.card_used, gpu, sizeof(nw_video.facts.card_used));
     nw_video.facts.cards = nw_gpu_list(nw_video.facts.card);
 #ifdef _WIN32
     nw_video.facts.can_pick_card = true;

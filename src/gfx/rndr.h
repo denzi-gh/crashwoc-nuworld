@@ -39,6 +39,8 @@ typedef struct NwViewSnap NwViewSnap;
 typedef struct NwLightSnap NwLightSnap;
 typedef struct NwJointSnap NwJointSnap;
 
+NwLights nw_rndr_lights(const NwLights *lights);
+
 /* Held by a stream or OT bin until a flush copies it to the frame packet. */
 typedef struct NwRecord {
     NwCmd cmd;
@@ -97,6 +99,7 @@ struct nutristream_s;
 /* NuRndrOTInsertTriBatch with the geom's mesh (src/gfx/nurndr.c). */
 void nw_rndr_ot_batch(struct numtx_s *mtx, struct numtl_s *mtl, const NwGpuMesh *mesh, struct nutristream_s *batch);
 NwPacket *nw_rndr_packet(void);
+void nw_rndr_keep(void);
 /* Streams holding packets the compiled decomp wrote, which are not drawn. */
 unsigned nw_rndr_raw_streams(void);
 

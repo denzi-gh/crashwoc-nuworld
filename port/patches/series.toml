@@ -56,3 +56,7 @@ reason = "No time-tunnel LOADING screen before a cutscene: BGLoadCutMovie keeps 
 [[concern]]
 name = "99-relic-spin"
 reason = "The new time trial record's relic turns on the results like the pause panel's, and the glow behind a turning relic widens and narrows with it, with [game] relic_spin (NW_RELIC_SPIN, NW_RELIC_GLOW)."
+
+[[concern]]
+name = "99-native-menus"
+reason = "The pause's picture keeps the whole frame's width (NW_PAUSE_FRAME) and its proportions (NW_PAUSE_UV) behind NuWorld's own pause menu, with [game] native_menus, and the renderer never skips the frame that takes it (NW_KEEP_FRAME)."

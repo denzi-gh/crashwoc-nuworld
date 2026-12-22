@@ -193,6 +193,7 @@ void nw_packet_reset(NwPacket *p)
     p->vbcnt = 0;
     p->edge = 0;
     p->snap = false;
+    p->keep = false;
     p->ncmds = 0;
     p->nviews = 0;
     p->nmtls = 0;
@@ -220,10 +221,13 @@ uint64_t nw_packet_publish(int32_t vbcnt)
     NwPacket *p = &nw_slots[nw_building];
     uint64_t seq = p->seq = ++nw_seq;
     p->vbcnt = vbcnt;
-    int ready = nw_ready;
-    nw_ready = nw_building;
-    nw_building = ready;
-    nw_fresh = true;
+    const NwPacket *waiting = &nw_slots[nw_ready];
+    if (!nw_fresh || !waiting->keep || p->keep) {
+        int ready = nw_ready;
+        nw_ready = nw_building;
+        nw_building = ready;
+        nw_fresh = true;
+    }
     SDL_UnlockMutex(nw_lock);
     nw_packet_reset(&nw_slots[nw_building]);
     return seq;

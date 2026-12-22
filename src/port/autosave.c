@@ -310,6 +310,7 @@ const NwSaveMeta *nw_autosave_meta(void) { return &nw_auto.meta; }
 bool nw_autosave_enabled(void) { return nw_auto.active && nw_auto.meta.autosave; }
 bool nw_autosave_active(void) { return nw_auto.active; }
 bool nw_autosave_rollback(void) { return nw_auto.active && nw_auto.meta.autosave && nw_auto.rollback; }
+bool nw_autosave_newer(void) { return nw_auto.active && nw_auto.rollback; }
 
 static void nw_autosave_preferences(void *unused)
 {

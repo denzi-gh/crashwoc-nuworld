@@ -26,6 +26,7 @@
 #include "frontend/cheatpanel.h"
 #include "frontend/controlpanel.h"
 #include "frontend/debug.h"
+#include "frontend/menulink.h"
 #include "frontend/profiles.h"
 #include "frontend/rowpanel.h"
 #include "frontend/saveexport.h"
@@ -1231,6 +1232,7 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     }
     nw_rowpanel_start(&settings, presence, !nw_run_retail());
     nw_wide_set(nw_video_start(&platform, &settings), settings.hud);
+    nw_menulink_start(&settings, presence);
     nw_debug_panel("Settings", "Audio", nw_boot_audio, NULL, false);
     nw_control_panel_start(&settings);
     nw_rowpanel_menu("Settings/System");
@@ -1336,6 +1338,7 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         if (snap.valid) {
             nw_settings_level_fog(&settings, snap.cutmovie == 0 ? -1 : snap.level, &fog_kept);
         }
+        nw_menulink_frame(SDL_GetTicks());
         if (!nw_settings_equal(&settings, &applied)) {
             if (settings.discord != applied.discord) {
                 nw_discord_enable(settings.discord);
@@ -1377,7 +1380,8 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         SDL_GL_SwapWindow(platform.window);
     }
     nw_discord_stop();
-    if (unsaved) {
+    nw_menulink_finish();
+    if (unsaved || !nw_settings_equal(&settings, &applied)) {
         nw_boot_store(data_dir, &settings, fog_kept);
     }
     bool parked = nw_game_parked();

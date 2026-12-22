@@ -1,0 +1,11 @@
+#ifndef NUWORLD_GAMEPLAY_MENUPAINT_H
+#define NUWORLD_GAMEPLAY_MENUPAINT_H
+
+#include "menus/paint.h"
+
+float nw_menupaint_width(void);
+float nw_menupaint_letters(const char *text, bool raw);
+void nw_menupaint(const NwPaint *p, uint32_t tick, float behind, float front);
+void nw_menupaint_release(void);
+
+#endif

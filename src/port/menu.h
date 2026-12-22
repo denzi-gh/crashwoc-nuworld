@@ -10,13 +10,17 @@ struct cursor_s;
 #define NW_MENU_AUTOSAVE_ROLLBACK 37
 #define NW_MENU_AUTOSAVE_OPTIONS 38
 #define NW_MENU_SAVE_PREVIOUS 39
+#define NW_MENU_NATIVE 41
 
 /* Before retail's ProcMenu: the buttons pressed this frame, 0 while retail ignores the pad. */
 void nw_menu_buttons(uint32_t pressed);
 /* After retail's navigation and input guards; consumes native actions and dialogs. */
 bool nw_menu_quit(struct cursor_s *cursor, int confirm, int cancel);
+const char *nw_menu_desktop(void);
+void nw_menu_to_desktop(void);
+const char *nw_menu_version(void);
 void nw_menu_autosave_loaded(struct cursor_s *cursor);
-void nw_menu_autosave_notice(void);
+void nw_menu_autosave_notice(float y);
 /* Game thread: upper edge of the notice if it reaches the centred HUD area. */
 void nw_menu_autosave_hud_reset(void);
 float nw_menu_autosave_hud_top(void);

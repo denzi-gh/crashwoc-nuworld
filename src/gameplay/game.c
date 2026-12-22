@@ -11,6 +11,7 @@
 #include "gameplay/hubgem.h"
 #include "gameplay/jeep.h"
 #include "gameplay/menutheme.h"
+#include "gameplay/nativemenu.h"
 #include "gameplay/previews.h"
 #include "gameplay/submarine.h"
 #include "gameplay/timetrial.h"
@@ -114,6 +115,9 @@ void UpdateWumpa(void)
 /* Native name entry and save menus use retail's navigation and input guards. */
 void ProcMenu(struct cursor_s *cursor, struct nupad_s *pad)
 {
+    if (nw_native_proc(cursor, pad)) {
+        return;
+    }
     int x = cursor->x;
     int menu = cursor->menu;
 
