@@ -14,7 +14,7 @@ typedef enum NwPauseWhen {
 typedef struct NwPauseRow {
     NwText text;
     NwPauseWhen when;
-    int ask;
+    int push, arg;
     NwMenuAct act;
 } NwPauseRow;
 

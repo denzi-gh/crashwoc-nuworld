@@ -2,38 +2,59 @@
 
 #include <SDL3/SDL.h>
 
-static const NwChoice nw_row_offon[] = { { 0, "Off" }, { 1, "On" } };
-static const NwChoice nw_row_looks[] = { { 0, "Retail" }, { 1, "Enhanced" } };
-static const NwChoice nw_row_windows[] = { { NW_WINDOW_WINDOWED, "Windowed" },
-                                           { NW_WINDOW_BORDERLESS, "Borderless" },
-                                           { NW_WINDOW_FULLSCREEN, "Fullscreen" } };
-static const NwChoice nw_row_resolutions[] = { { 0, "auto" } };
-static const NwChoice nw_row_vsyncs[] = { { NW_VSYNC_OFF, "Off" },
-                                          { NW_VSYNC_ON, "On" },
-                                          { NW_VSYNC_ADAPTIVE, "Adaptive" } };
-static const NwChoice nw_row_rates[] = { { 0, "Display refresh" }, { 60, "60" }, { 120, "120" }, { 240, "240" } };
-static const NwChoice nw_row_aspects[] = { { 0, "auto" },
-                                           { 4.0f / 3.0f, "4:3" },
-                                           { 16.0f / 9.0f, "16:9" },
-                                           { 16.0f / 10.0f, "16:10" },
-                                           { 21.0f / 9.0f, "21:9" },
-                                           { 32.0f / 9.0f, "32:9" } };
-static const NwChoice nw_row_huds[] = { { 0, "at the edges" },
-                                        { 16.0f / 9.0f, "inside 16:9" },
-                                        { 4.0f / 3.0f, "inside 4:3" } };
-static const NwChoice nw_row_cards[] = { { 0, "Auto" } };
-static const NwChoice nw_row_scales[] = { { 0, "auto" }, { 1, "1x (PS2)" }, { 2, "2x" }, { 3, "3x" }, { 4, "4x" },
-                                          { 5, "5x" },   { 6, "6x" },       { 7, "7x" }, { 8, "8x" } };
-static const NwChoice nw_row_samples[] = { { 0, "Off" }, { 2, "2x" }, { 4, "4x" }, { 8, "8x" } };
-static const NwChoice nw_row_filters[] = { { NW_FILTER_RETAIL, "Retail" },
-                                           { NW_FILTER_NEAREST, "Nearest" },
-                                           { NW_FILTER_BILINEAR, "Bilinear" } };
-static const NwChoice nw_row_prompts[] = { { NW_PROMPTS_AUTO, "Auto" },
-                                           { NW_PROMPTS_XBOX, "Xbox" },
-                                           { NW_PROMPTS_PLAYSTATION, "PlayStation" },
-                                           { NW_PROMPTS_NINTENDO, "Nintendo" },
-                                           { NW_PROMPTS_DECK, "Steam Deck" },
-                                           { NW_PROMPTS_KEYBOARD, "Keyboard" } };
+#define NW_ROW_HOLDS_FROM 7
+
+static const NwChoice nw_row_offon[] = { { 0, "Off", NW_VALUE_OFF }, { 1, "On", NW_VALUE_ON } };
+static const NwChoice nw_row_looks[] = { { 0, "Retail", NW_VALUE_RETAIL }, { 1, "Enhanced", NW_VALUE_ENHANCED } };
+static const NwChoice nw_row_windows[] = { { NW_WINDOW_WINDOWED, "Windowed", NW_VALUE_WINDOWED },
+                                           { NW_WINDOW_BORDERLESS, "Borderless", NW_VALUE_BORDERLESS },
+                                           { NW_WINDOW_FULLSCREEN, "Fullscreen", NW_VALUE_FULLSCREEN } };
+static const NwChoice nw_row_resolutions[] = { { 0, "auto", NW_VALUE_AUTO } };
+static const NwChoice nw_row_vsyncs[] = { { NW_VSYNC_OFF, "Off", NW_VALUE_OFF },
+                                          { NW_VSYNC_ON, "On", NW_VALUE_ON },
+                                          { NW_VSYNC_ADAPTIVE, "Adaptive", NW_VALUE_ADAPTIVE } };
+static const NwChoice nw_row_rates[] = { { 0, "Display refresh", NW_VALUE_REFRESH },
+                                         { .value = 60, .name = "60" },
+                                         { .value = 120, .name = "120" },
+                                         { .value = 240, .name = "240" } };
+static const NwChoice nw_row_aspects[] = { { 0, "auto", NW_VALUE_AUTO },
+                                           { .value = 4.0f / 3.0f, .name = "4:3" },
+                                           { .value = 16.0f / 9.0f, .name = "16:9" },
+                                           { .value = 16.0f / 10.0f, .name = "16:10" },
+                                           { .value = 21.0f / 9.0f, .name = "21:9" },
+                                           { .value = 32.0f / 9.0f, .name = "32:9" } };
+static const NwChoice nw_row_huds[] = { { 0, "at the edges", NW_VALUE_EDGES },
+                                        { 16.0f / 9.0f, "inside 16:9", NW_VALUE_INSIDE_WIDE },
+                                        { 4.0f / 3.0f, "inside 4:3", NW_VALUE_INSIDE_OLD } };
+static const NwChoice nw_row_cards[] = { { 0, "Auto", NW_VALUE_AUTO } };
+static const NwChoice nw_row_scales[] = { { 0, "auto", NW_VALUE_AUTO },
+                                          { .value = 1, .name = "1x (PS2)" },
+                                          { .value = 2, .name = "2x" },
+                                          { .value = 3, .name = "3x" },
+                                          { .value = 4, .name = "4x" },
+                                          { .value = 5, .name = "5x" },
+                                          { .value = 6, .name = "6x" },
+                                          { .value = 7, .name = "7x" },
+                                          { .value = 8, .name = "8x" } };
+static const NwChoice nw_row_samples[] = { { 0, "Off", NW_VALUE_OFF },
+                                           { .value = 2, .name = "2x" },
+                                           { .value = 4, .name = "4x" },
+                                           { .value = 8, .name = "8x" } };
+static const NwChoice nw_row_filters[] = { { NW_FILTER_RETAIL, "Retail", NW_VALUE_RETAIL },
+                                           { .value = NW_FILTER_NEAREST, .name = "Nearest" },
+                                           { NW_FILTER_BILINEAR, "Bilinear", NW_VALUE_BILINEAR } };
+static const NwChoice nw_row_prompts[] = { { NW_PROMPTS_AUTO, "Auto", NW_VALUE_AUTO },
+                                           { .value = NW_PROMPTS_XBOX, .name = "Xbox" },
+                                           { .value = NW_PROMPTS_PLAYSTATION, .name = "PlayStation" },
+                                           { .value = NW_PROMPTS_NINTENDO, .name = "Nintendo" },
+                                           { .value = NW_PROMPTS_DECK, .name = "Steam Deck" },
+                                           { NW_PROMPTS_KEYBOARD, "Keyboard", NW_VALUE_KEYBOARD } };
+static const NwChoice nw_row_profiles[] = { { NW_MOVEMENT_PROFILE_RETAIL, "Retail", NW_VALUE_RETAIL },
+                                            { .value = NW_MOVEMENT_PROFILE_NHANCED, .name = "N. Hanced" },
+                                            { NW_MOVEMENT_PROFILE_CUSTOM, "Custom", NW_VALUE_CUSTOM } };
+static const NwChoice nw_row_languages[] = { { .value = 0, .name = "English" }, { .value = 1, .name = "French" },
+                                             { .value = 2, .name = "German" },  { .value = 3, .name = "Italian" },
+                                             { .value = 4, .name = "Spanish" }, { .value = 5, .name = "Dutch" } };
 
 _Static_assert(SDL_arraysize(nw_row_windows) == NW_WINDOW_MODES, "a name per window mode");
 _Static_assert(SDL_arraysize(nw_row_vsyncs) == NW_VSYNC_MODES, "a name per vsync mode");
@@ -51,6 +72,7 @@ _Static_assert(SDL_arraysize(nw_row_prompts) == NW_PROMPT_STYLES, "a name per pr
         unsigned: NW_TYPE_INT, \
         float: NW_TYPE_FLOAT, \
         char *: NW_TYPE_TEXT, \
+        NwMovement: NW_TYPE_MOVEMENT, \
         NwResolution: NW_TYPE_SIZE)
 #define NW_CHOICES(list) .choice = list, .choices = SDL_arraysize(list)
 #define NW_ROW_SECTION(id_, tab_, panel_, name_, ...) \
@@ -78,11 +100,23 @@ bool nw_row_shown(const NwRow *r, bool play, bool nuworld)
     return r->shown == NW_MENU_PLAY ? play : r->shown != NW_MENU_NUWORLD || nuworld;
 }
 
-bool nw_row_open(const NwRow *r, const NwMenuView *v)
+bool nw_row_open(const NwRow *r, const NwMenuView *v, bool counted)
 {
-    return r->id == NW_ROW_RESOLUTION      ? v->s.window != NW_WINDOW_BORDERLESS
-           : r->id == NW_ROW_GRAPHICS_CARD ? v->f.can_pick_card
-                                           : true;
+    if (counted && r->run == NW_RUN_FIXED) {
+        return false;
+    }
+    switch (r->id) {
+    case NW_ROW_RESOLUTION: return v->s.window != NW_WINDOW_BORDERLESS;
+    case NW_ROW_GRAPHICS_CARD: return v->f.can_pick_card;
+    case NW_ROW_LANGUAGE: return v->save.can_language;
+    case NW_ROW_AUTOSAVE: return v->save.can_autosave;
+    default: return r->shown != NW_MENU_PLAY || v->f.play;
+    }
+}
+
+bool nw_row_waits(const NwRow *r, const NwMenuView *v)
+{
+    return r->when == NW_WHEN_NEXT_START && SDL_strcmp((const char *)&v->s + r->field, v->f.card_used) != 0;
 }
 
 int nw_row_count(const NwRow *r, const NwMenuView *v)
@@ -106,6 +140,14 @@ static const char *nw_row_text(const NwRow *r, const NwMenuView *v, int index)
     return index < r->choices ? "auto" : v->f.card[index - r->choices];
 }
 
+static float nw_row_number(const NwRow *r, const void *field)
+{
+    return r->type == NW_TYPE_BOOL       ? *(const bool *)field
+           : r->type == NW_TYPE_FLOAT    ? *(const float *)field
+           : r->type == NW_TYPE_MOVEMENT ? (float)nw_movement_profile(field)
+                                         : (float)*(const int *)field;
+}
+
 static bool nw_row_is(const NwRow *r, const NwMenuView *v, const void *field, int index)
 {
     if (r->type == NW_TYPE_SIZE) {
@@ -115,10 +157,7 @@ static bool nw_row_is(const NwRow *r, const NwMenuView *v, const void *field, in
     if (r->type == NW_TYPE_TEXT) {
         return SDL_strcmp(field, nw_row_text(r, v, index)) == 0;
     }
-    float value = r->type == NW_TYPE_BOOL    ? *(const bool *)field
-                  : r->type == NW_TYPE_FLOAT ? *(const float *)field
-                                             : (float)*(const int *)field;
-    return SDL_fabsf(value - r->choice[index].value) < 0.001f;
+    return SDL_fabsf(nw_row_number(r, field) - r->choice[index].value) < 0.001f;
 }
 
 int nw_row_get(const NwRow *r, const NwMenuView *v)
@@ -138,6 +177,61 @@ int nw_row_get(const NwRow *r, const NwMenuView *v)
     return -1;
 }
 
+static bool nw_row_can(const NwRow *r, const NwMenuView *v, int index)
+{
+    return r->id != NW_ROW_PROFILE || index != NW_MOVEMENT_PROFILE_CUSTOM ||
+           nw_movement_profile(&v->f.custom) == NW_MOVEMENT_PROFILE_CUSTOM;
+}
+
+static int nw_row_nearest(const NwRow *r, float value, int by)
+{
+    int best = -1;
+    for (int i = 0; i < r->choices; i++) {
+        float d = (r->choice[i].value - value) * (float)by;
+        if (d > 0.0f && (best < 0 || d < (r->choice[best].value - value) * (float)by)) {
+            best = i;
+        }
+    }
+    return best;
+}
+
+int nw_row_step(const NwRow *r, const NwMenuView *v, int by, bool again)
+{
+    const int now = nw_row_get(r, v);
+    if (r->kind == NW_KIND_SLIDER) {
+        int steps = by > 0 ? now / r->step + 1 : (now + r->step - 1) / r->step - 1;
+        return SDL_clamp(steps * r->step, r->min, r->max);
+    }
+    const int count = nw_row_count(r, v);
+    if (again && count < NW_ROW_HOLDS_FROM) {
+        return now;
+    }
+    if (now < 0 && (r->type == NW_TYPE_INT || r->type == NW_TYPE_FLOAT)) {
+        int near = nw_row_nearest(r, nw_row_number(r, nw_row_field(r, v)), by);
+        if (near >= 0) {
+            return near;
+        }
+    }
+    int next = now < 0 && by < 0 ? count : now;
+    do {
+        next += by;
+        if (next < 0 || next >= count) {
+            if (again) {
+                return now;
+            }
+            next = by > 0 ? 0 : count - 1;
+        }
+    } while (next != now && !nw_row_can(r, v, next));
+    return next;
+}
+
+static void nw_row_set_movement(const NwMenuView *v, NwMovement *m, int value)
+{
+    *m = value == NW_MOVEMENT_PROFILE_CUSTOM   ? v->f.custom
+         : value == NW_MOVEMENT_PROFILE_RETAIL ? (NwMovement)NW_MOVEMENT_RETAIL
+                                               : (NwMovement)NW_MOVEMENT_NHANCED;
+}
+
 bool nw_row_set(const NwRow *r, const NwMenuView *v, NwSettings *s, int value)
 {
     void *field = (char *)s + r->field;
@@ -148,10 +242,12 @@ bool nw_row_set(const NwRow *r, const NwMenuView *v, NwSettings *s, int value)
         *(int *)field = SDL_clamp(value, r->min, r->max);
         return true;
     }
-    if (value < 0 || value >= nw_row_count(r, v)) {
+    if (value < 0 || value >= nw_row_count(r, v) || !nw_row_can(r, v, value)) {
         return false;
     }
-    if (r->kind == NW_KIND_TOGGLE) {
+    if (r->type == NW_TYPE_MOVEMENT) {
+        nw_row_set_movement(v, field, value);
+    } else if (r->kind == NW_KIND_TOGGLE) {
         *(bool *)field = value != 0;
     } else if (r->type == NW_TYPE_SIZE) {
         *(NwResolution *)field = nw_row_resolution(r, v, value);

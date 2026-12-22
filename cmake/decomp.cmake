@@ -203,7 +203,7 @@ target_link_libraries(nuworld_game PUBLIC $<LINK_ONLY:nuworld_data> nuworld_audi
   nuworld_vfs)
 target_link_libraries(crashwoc-nuworld PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
 # The renderer draws the game thread's frame packets, so it comes with the decomp.
-target_sources(crashwoc-nuworld PRIVATE src/frontend/cheatpanel.c src/frontend/controlpanel.c src/frontend/profiles.c src/frontend/rowpanel.c src/frontend/saveexport.c src/frontend/saveimport.c src/frontend/video.c src/gfx/backend.c src/gfx/view.c src/platform/input.c)
+target_sources(crashwoc-nuworld PRIVATE src/frontend/cheatpanel.c src/frontend/controlpanel.c src/frontend/menulink.c src/frontend/profiles.c src/frontend/rowpanel.c src/frontend/saveexport.c src/frontend/saveimport.c src/frontend/video.c src/gfx/backend.c src/gfx/view.c src/platform/input.c)
 file(GLOB nw_preview_pngs CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/previews/*.png)
 add_custom_command(OUTPUT ${nw_gen}/previews_manifest.c
   COMMAND ${Python3_EXECUTABLE} ${nw_tools}/previews_manifest.py ${CMAKE_CURRENT_SOURCE_DIR}/assets/previews
@@ -362,8 +362,8 @@ if(NUWORLD_TESTS)
   add_executable(nuworld_test_menu tests/c/test_menu.c)
   target_include_directories(nuworld_test_menu PRIVATE ${nw_decomp_includes})
   target_compile_options(nuworld_test_menu PRIVATE ${nw_decomp_flags} -Wall -Wextra)
-  target_link_libraries(nuworld_test_menu PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
-  add_test(NAME menu COMMAND nuworld_test_menu)
+  target_link_libraries(nuworld_test_menu PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game> nuworld_frontend)
+  add_test(NAME menu COMMAND nuworld_test_menu ${CMAKE_CURRENT_BINARY_DIR}/test-menu)
   add_executable(nuworld_test_subtitles tests/c/test_subtitles.c)
   target_include_directories(nuworld_test_subtitles PRIVATE ${nw_decomp_includes})
   target_compile_options(nuworld_test_subtitles PRIVATE ${nw_decomp_flags} -Wall -Wextra)

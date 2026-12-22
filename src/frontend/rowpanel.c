@@ -19,7 +19,7 @@ void nw_rowpanel_start(NwSettings *s, bool play, bool nuworld)
 
 static bool nw_rowpanel_on(const NwRow *r, const char *panel)
 {
-    return SDL_strcmp(r->panel, panel) == 0 && nw_row_shown(r, nw_rowpanel.play, nw_rowpanel.nuworld);
+    return r->panel && SDL_strcmp(r->panel, panel) == 0 && nw_row_shown(r, nw_rowpanel.play, nw_rowpanel.nuworld);
 }
 
 void nw_rowpanel_menu(const char *menu)
@@ -104,7 +104,7 @@ void nw_rowpanel_draw(const char *panel, const NwMenuFacts *facts, NwRowNoteFn n
         }
         if (r->kind == NW_KIND_SECTION) {
             nw_debug_heading(r->name);
-        } else if (nw_row_open(r, &v)) {
+        } else if (nw_row_open(r, &v, false)) {
             nw_rowpanel_row(r, &v);
         }
         if (note) {

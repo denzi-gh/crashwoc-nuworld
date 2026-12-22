@@ -6,6 +6,7 @@
 
 #define NW_PAINT_HEIGHT 720.0f /* design px, origin top left */
 #define NW_PAINT_ITEMS 320
+#define NW_PAINT_NARROW 0.72f
 
 typedef enum NwPaintKind { NW_PAINT_RECT, NW_PAINT_MODEL, NW_PAINT_TEXT, NW_PAINT_KINDS } NwPaintKind;
 typedef enum NwPaintLayer { NW_LAYER_BACK, NW_LAYER_PLATE, NW_LAYER_ON, NW_LAYER_COUNT } NwPaintLayer;
@@ -77,6 +78,7 @@ typedef struct NwBarItem {
 void nw_paint_begin(NwPaint *p, float width, NwMeasure measure);
 float nw_paint_cap(float size);
 float nw_paint_between(const NwPaint *p, float from, float to);
+float nw_paint_wide(const NwPaint *p, float size, const char *text, bool raw);
 
 void nw_paint_rect(NwPaint *p, NwPaintLayer layer, uint32_t slot, float x, float y, float w, float h, uint32_t rgba);
 void nw_paint_shade(NwPaint *p, NwPaintLayer layer, uint32_t slot, float x, float y, float w, float h,

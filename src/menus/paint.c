@@ -10,7 +10,6 @@
 #define NW_CELL_PX 48.0f
 #define NW_CAP_PX 65.0f
 #define NW_FONT_LEAST (0.22f * NW_FONT_PX)
-#define NW_NARROW_LEAST 0.72f
 #define NW_OVERHANG 0.15f
 #define NW_OVERHANG_PERCENT 0.3f
 
@@ -94,7 +93,7 @@ void nw_paint_plate(NwPaint *p, NwPaintLayer layer, uint32_t slot, float x, floa
     nw_paint_rect(p, layer, NW_SLOT_PART(slot, 4), x + w - f, y + f, f, h - f * 2.0f, frame);
 }
 
-static float nw_paint_wide(const NwPaint *p, const char *text, bool raw)
+static float nw_paint_cells(const NwPaint *p, const char *text, bool raw)
 {
     size_t n = SDL_strlen(text);
     if (n == 0) {
@@ -104,14 +103,19 @@ static float nw_paint_wide(const NwPaint *p, const char *text, bool raw)
            (text[n - 1] == '%' ? NW_OVERHANG_PERCENT : NW_OVERHANG);
 }
 
+float nw_paint_wide(const NwPaint *p, float size, const char *text, bool raw)
+{
+    return nw_paint_cells(p, text, raw) * SDL_max(size, NW_FONT_LEAST);
+}
+
 float nw_paint_text(NwPaint *p, uint32_t slot, NwTone tone, NwPaintAlign align, float size, float x, float y,
                     float room, const char *text, bool raw)
 {
     float fit = SDL_max(size, NW_FONT_LEAST), narrow = 1.0f;
-    float cells = nw_paint_wide(p, text, raw);
+    float cells = nw_paint_cells(p, text, raw);
     if (cells * fit > room) {
-        fit = SDL_clamp(room / (cells * NW_NARROW_LEAST), NW_FONT_LEAST, fit);
-        narrow = SDL_clamp(room / (cells * fit), NW_NARROW_LEAST, 1.0f);
+        fit = SDL_clamp(room / (cells * NW_PAINT_NARROW), NW_FONT_LEAST, fit);
+        narrow = SDL_clamp(room / (cells * fit), NW_PAINT_NARROW, 1.0f);
     }
     float w = cells * fit * narrow, h = nw_paint_cap(fit);
     x -= align == NW_ALIGN_RIGHT ? w : align == NW_ALIGN_CENTRE ? w * 0.5f : 0.0f;
@@ -130,7 +134,6 @@ float nw_paint_text(NwPaint *p, uint32_t slot, NwTone tone, NwPaintAlign align, 
 int nw_paint_lines(NwPaint *p, uint32_t slot, NwTone tone, NwPaintAlign align, float size, float x, float y,
                    float room, float line, int most, const char *text)
 {
-    const float fit = SDL_max(size, NW_FONT_LEAST);
     int n = 0;
     while (*text && n < most) {
         char row[sizeof(((NwPaintItem *)0)->text)];
@@ -140,7 +143,7 @@ int nw_paint_lines(NwPaint *p, uint32_t slot, NwTone tone, NwPaintAlign align, f
                 continue;
             }
             SDL_strlcpy(row, text, SDL_min(at + 1, sizeof(row)));
-            if (take && nw_paint_wide(p, row, false) * fit > room) {
+            if (take && nw_paint_wide(p, size, row, false) > room) {
                 break;
             }
             take = at;

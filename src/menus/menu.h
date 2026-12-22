@@ -23,11 +23,12 @@ typedef enum NwMenuKey {
     NW_KEY_NEXT = 0x100,
     NW_KEY_EXTRA = 0x200,
     NW_KEY_OTHER = 0x400,
+    NW_KEY_AGAIN = 0x800,
 } NwMenuKey;
 
 typedef enum NwMenuSound { NW_SOUND_NONE, NW_SOUND_MOVE, NW_SOUND_OK, NW_SOUND_BACK } NwMenuSound;
 
-#define NW_MENU_ACTS(X) X(NONE) X(RESUME) X(OPTIONS) X(WARP_ROOM) X(TITLE) X(DESKTOP) X(RESTART)
+#define NW_MENU_ACTS(X) X(NONE) X(RESUME) X(WARP_ROOM) X(TITLE) X(DESKTOP) X(RESTART) X(SET)
 
 #define NW_MENU_ACT(id) NW_ACT_##id,
 typedef enum NwMenuAct { NW_MENU_ACTS(NW_MENU_ACT) NW_ACT_COUNT } NwMenuAct;
@@ -36,15 +37,19 @@ typedef enum NwMenuAct { NW_MENU_ACTS(NW_MENU_ACT) NW_ACT_COUNT } NwMenuAct;
 typedef struct NwGameWords {
     const char *level;
     const char *resume, *options, *warp_room, *quit, *restart_trial, *yes, *no, *crystals, *gems, *relics;
+    const char *on, *off, *surround, *language;
+    const char *languages[NW_WORD_LANGUAGES];
 } NwGameWords;
 
 typedef struct NwMenuIn {
     int language;
     bool in_hub, time_trial;
+    bool counted;
     const char *desktop, *version;
     uint32_t tick;
     float width;
     const struct NwProgress *progress;
+    const struct NwMenuView *view;
     const NwGameWords *game;
     NwMeasure measure;
 } NwMenuIn;
@@ -57,6 +62,7 @@ typedef struct NwMenuOut {
     int push, push_arg;
     bool pop;
     int result;
+    int row, value;
 } NwMenuOut;
 
 typedef struct NwScreen {
@@ -68,7 +74,7 @@ typedef struct NwScreen {
     bool over;
 } NwScreen;
 
-#define NW_SCREENS(X) X(PAUSE, pause) X(QUESTION, question)
+#define NW_SCREENS(X) X(PAUSE, pause) X(QUESTION, question) X(OPTIONS, options)
 
 #define NW_SCREEN_ID(id, name) NW_SCREEN_##id,
 enum { NW_SCREENS(NW_SCREEN_ID) NW_SCREEN_COUNT };

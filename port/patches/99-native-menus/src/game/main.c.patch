@@ -1,6 +1,13 @@
 --- a/src/game/main.c
 +++ b/src/game/main.c
-@@ -1341,15 +1341,17 @@ void HandlePauseRender(void)
+@@ -1336,20 +1336,22 @@ void HandlePauseRender(void)
+     if (pause_rndr_on != 0 && pause_rt != 0 && NuRndrBeginScene(-1) != 0) {
+         vp = NuVpGetCurrentViewport();
+         NuRndrClear(5, 0, 1.0f);
+-        NuRndrRectUV2di(NW_WIDE(0, nw_wide_vp_x()), 0, vp->width, vp->height, 0.0f, 0.0f, 1.0f, 1.0f, 0x80808080,
+-                        pause_rndr_mtl);
++        NuRndrRectUV2di(NW_WIDE(0, nw_wide_vp_x()), 0, vp->width, vp->height, NW_PAUSE_UV(0, 0.0f),
++                        NW_PAUSE_UV(1, 0.0f), NW_PAUSE_UV(0, 1.0f), NW_PAUSE_UV(1, 1.0f), 0x80808080, pause_rndr_mtl);
          NuRndrEndScene();
      }
      if (Paused != 0 && old_pause_state == 0) {

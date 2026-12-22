@@ -24,9 +24,17 @@ typedef enum NwTab {
 
 typedef enum NwRowKind { NW_KIND_SECTION, NW_KIND_TOGGLE, NW_KIND_CHOICE, NW_KIND_SLIDER } NwRowKind;
 typedef enum NwRowHome { NW_HOME_NONE, NW_HOME_SETTINGS, NW_HOME_SAVE } NwRowHome;
-typedef enum NwRowWhen { NW_WHEN_NOW, NW_WHEN_NEXT_START } NwRowWhen;
+typedef enum NwRowWhen { NW_WHEN_NOW, NW_WHEN_SETTLED, NW_WHEN_NEXT_START } NwRowWhen;
 typedef enum NwRowRun { NW_RUN_FREE, NW_RUN_FIXED } NwRowRun;
-typedef enum NwRowType { NW_TYPE_NONE, NW_TYPE_BOOL, NW_TYPE_INT, NW_TYPE_FLOAT, NW_TYPE_TEXT, NW_TYPE_SIZE } NwRowType;
+typedef enum NwRowType {
+    NW_TYPE_NONE,
+    NW_TYPE_BOOL,
+    NW_TYPE_INT,
+    NW_TYPE_FLOAT,
+    NW_TYPE_TEXT,
+    NW_TYPE_SIZE,
+    NW_TYPE_MOVEMENT,
+} NwRowType;
 
 typedef enum NwMenuShown {
     NW_MENU_ALWAYS,
@@ -40,10 +48,17 @@ typedef struct NwMenuFacts {
     int cards;
     char card[NW_GPU_CARDS][NW_GPU_NAME];
     bool can_pick_card;
+    char card_used[NW_GPU_NAME];
+    bool play;
+    NwMovement custom;
 } NwMenuFacts;
 
+enum { NW_AUTOSAVE_OFF, NW_AUTOSAVE_ON, NW_AUTOSAVE_OVER_NEWER };
+
 typedef struct NwSaveOptions {
-    int music, sfx;
+    int music, sfx, language;
+    bool surround, autosave;
+    bool can_language, can_autosave, newer_autosave;
 } NwSaveOptions;
 
 typedef struct NwMenuView {
@@ -52,9 +67,31 @@ typedef struct NwMenuView {
     NwSaveOptions save;
 } NwMenuView;
 
+typedef enum NwValueWord {
+    NW_VALUE_NONE,
+    NW_VALUE_OFF,
+    NW_VALUE_ON,
+    NW_VALUE_WINDOWED,
+    NW_VALUE_BORDERLESS,
+    NW_VALUE_FULLSCREEN,
+    NW_VALUE_AUTO,
+    NW_VALUE_ADAPTIVE,
+    NW_VALUE_REFRESH,
+    NW_VALUE_EDGES,
+    NW_VALUE_INSIDE_WIDE,
+    NW_VALUE_INSIDE_OLD,
+    NW_VALUE_RETAIL,
+    NW_VALUE_ENHANCED,
+    NW_VALUE_BILINEAR,
+    NW_VALUE_KEYBOARD,
+    NW_VALUE_CUSTOM,
+    NW_VALUE_COUNT,
+} NwValueWord;
+
 typedef struct NwChoice {
     float value;
     const char *name;
+    NwValueWord word;
 } NwChoice;
 
 typedef struct NwRow {
@@ -65,12 +102,14 @@ typedef struct NwRow {
     const NwChoice *choice;
     int choices;
     int min, max, step;
+    int ps2, nuworld;
 } NwRow;
 
 #define NW_ROWS(S, X) \
     S(DISPLAY, VIDEO, "Settings/Video", "Display") \
-    X(WINDOW, VIDEO, CHOICE, SETTINGS, NOW, FREE, "Settings/Video", "Window", window, NW_CHOICES(nw_row_windows)) \
-    X(RESOLUTION, VIDEO, CHOICE, SETTINGS, NOW, FREE, "Settings/Video", "Resolution", resolution, \
+    X(WINDOW, VIDEO, CHOICE, SETTINGS, SETTLED, FREE, "Settings/Video", "Window", window, \
+      NW_CHOICES(nw_row_windows)) \
+    X(RESOLUTION, VIDEO, CHOICE, SETTINGS, SETTLED, FREE, "Settings/Video", "Resolution", resolution, \
       NW_CHOICES(nw_row_resolutions)) \
     X(VSYNC, VIDEO, CHOICE, SETTINGS, NOW, FREE, "Settings/Video", "VSync", vsync, NW_CHOICES(nw_row_vsyncs)) \
     X(FRAME_RATE, VIDEO, CHOICE, SETTINGS, NOW, FREE, "Settings/Video", "Frame rate", fps, NW_CHOICES(nw_row_rates)) \
@@ -90,8 +129,10 @@ typedef struct NwRow {
     S(EFFECTS, VIDEO, "Settings/Video", "Effects") \
     X(GEMS, VIDEO, CHOICE, SETTINGS, NOW, FREE, "Settings/Video", "Gems and relics", gems, NW_CHOICES(nw_row_looks)) \
     X(DRAW_DISTANCE, VIDEO, SLIDER, SETTINGS, NOW, FIXED, "Settings/Video", "Draw distance %", draw_distance, \
-      .min = 100, .max = NW_DRAW_DISTANCE_MAX, .step = 25, .hint = "How far objects are drawn; 100 is the PS2's") \
-    X(FOG, VIDEO, SLIDER, SETTINGS, NOW, FREE, "Settings/Video", "Fog %", fog, .max = 100, .step = 10, \
+      .min = 100, .max = NW_DRAW_DISTANCE_MAX, .step = 25, .ps2 = 100, .nuworld = 400, \
+      .hint = "How far objects are drawn; 100 is the PS2's") \
+    X(FOG, VIDEO, SLIDER, SETTINGS, NOW, FREE, "Settings/Video", "Fog %", fog, .max = 100, .step = 10, .ps2 = 100, \
+      .nuworld = 40, \
       .hint = "How strong the levels' fog is; Smokey and the Bandicoot and Fahrenheit Frenzy start at 100 and put " \
               "yours back after") \
     X(DISTANCE_BLUR, VIDEO, TOGGLE, SETTINGS, NOW, FREE, "Settings/Video", "Distance blur", blur, \
@@ -103,25 +144,30 @@ typedef struct NwRow {
     X(MUSIC, AUDIO, SLIDER, SAVE, NOW, FREE, "Settings/Audio", "Music", music, .max = 100, .step = 5) \
     X(SFX, AUDIO, SLIDER, SAVE, NOW, FREE, "Settings/Audio", "SFX", sfx, .max = 100, .step = 5) \
     X(VOICE, AUDIO, SLIDER, SETTINGS, NOW, FREE, "Settings/Audio", "Voice", voice_volume, .max = 100, .step = 10) \
+    X(SURROUND, AUDIO, TOGGLE, SAVE, NOW, FREE, NULL, "Surround", surround) \
     S(SUBTITLES_SECTION, AUDIO, "Settings/Audio", "Subtitles") \
     X(SUBTITLES, AUDIO, TOGGLE, SETTINGS, NOW, FREE, "Settings/Audio", "Subtitles", subtitles) \
     X(TITLE_SUBTITLES, AUDIO, TOGGLE, SETTINGS, NOW, FREE, "Settings/Audio", "Subtitles on title screen", \
       title_subtitles) \
+    S(GAMEPAD, CONTROLS, NULL, "Gamepad") \
+    X(RUMBLE, CONTROLS, SLIDER, SETTINGS, NOW, FREE, "Settings/Controls", "Rumble %", controls.rumble, .max = 100, \
+      .step = 10) \
     X(LEFT_DEADZONE, CONTROLS, SLIDER, SETTINGS, NOW, FREE, "Settings/Controls", "Left stick deadzone %", \
       controls.left_deadzone, .max = 90, .step = 5) \
     X(RIGHT_DEADZONE, CONTROLS, SLIDER, SETTINGS, NOW, FREE, "Settings/Controls", "Right stick deadzone %", \
       controls.right_deadzone, .max = 90, .step = 5) \
     X(TRIGGER_PRESS, CONTROLS, SLIDER, SETTINGS, NOW, FREE, "Settings/Controls", "Trigger press point %", \
       controls.trigger_press, .min = 1, .max = 100, .step = 5) \
-    X(RUMBLE, CONTROLS, SLIDER, SETTINGS, NOW, FREE, "Settings/Controls", "Rumble %", controls.rumble, .max = 100, \
-      .step = 10) \
     X(PROMPTS, CONTROLS, CHOICE, SETTINGS, NOW, FREE, "Settings/Controls", "Button prompts", controls.prompts, \
       NW_CHOICES(nw_row_prompts)) \
+    S(MOVEMENT, GAMEPLAY, NULL, "Movement") \
+    X(PROFILE, GAMEPLAY, CHOICE, SETTINGS, NOW, FIXED, NULL, "Profile", movement, NW_CHOICES(nw_row_profiles)) \
     S(HUD_SECTION, GAMEPLAY, "Gameplay", "HUD") \
     X(AIR_INDICATOR, GAMEPLAY, TOGGLE, SETTINGS, NOW, FIXED, "Gameplay", "Air indicator", air_indicator) \
     X(BOSS_HEALTH, GAMEPLAY, TOGGLE, SETTINGS, NOW, FIXED, "Gameplay", "Boss health visuals", boss_health) \
+    S(CAMERA, GAMEPLAY, NULL, "Camera") \
     X(CAMERA_STABILITY, GAMEPLAY, SLIDER, SETTINGS, NOW, FIXED, "Gameplay/Camera", "Jump stability %", \
-      camera_stability, .max = 100, .step = 10, \
+      camera_stability, .max = 100, .step = 10, .ps2 = 0, .nuworld = 50, \
       .hint = "0 follows the jump as the PS2, 100 holds the height until he lands") \
     S(HINTS_AND_FIXES, GAMEPLAY, "Gameplay", "Hints and fixes") \
     X(VEHICLE_HINTS, GAMEPLAY, TOGGLE, SETTINGS, NOW, FIXED, "Gameplay", "Vehicle control hints", vehicle_hints) \
@@ -140,10 +186,15 @@ typedef struct NwRow {
     S(FUN, EXTRAS, "Extras", "Fun") \
     X(HOLIDAY, EXTRAS, TOGGLE, SETTINGS, NOW, FIXED, "Extras", "Holiday changes", holiday) \
     X(WOMBAT, EXTRAS, TOGGLE, SETTINGS, NOW, FIXED, "Extras", "WOMBAT cheat", wombat) \
+    S(RECORDS, TRIALS, NULL, "Records") \
     X(LONG_NAMES, TRIALS, TOGGLE, SETTINGS, NOW, FIXED, "Time Trials", "Names of up to 8 letters", long_time_names) \
     X(RELIC_SPIN, TRIALS, TOGGLE, SETTINGS, NOW, FIXED, "Time Trials", "Turning relic on records", relic_spin) \
+    S(GAME, SYSTEM, NULL, "Game") \
+    X(LANGUAGE, SYSTEM, CHOICE, SAVE, NOW, FREE, NULL, "Language", language, NW_CHOICES(nw_row_languages)) \
+    X(AUTOSAVE, SYSTEM, TOGGLE, SAVE, NOW, FIXED, NULL, "Autosave", autosave) \
     X(HARDWARE_SPEED, SYSTEM, TOGGLE, SETTINGS, NOW, FIXED, "Settings/System", "PS2 load times (hardware speed)", \
       hardware_speed) \
+    S(NUWORLD, SYSTEM, NULL, "NuWorld") \
     X(DISCORD, SYSTEM, TOGGLE, SETTINGS, NOW, FREE, "Settings/System", "Discord Rich Presence", discord, \
       .shown = NW_MENU_PLAY) \
     X(UPDATES, SYSTEM, TOGGLE, SETTINGS, NOW, FREE, "Settings/System", "Check for updates", updates, \
@@ -159,9 +210,11 @@ typedef enum NwRowId { NW_ROWS(NW_ROW_ID, NW_ROW_ID) NW_ROW_COUNT } NwRowId;
 const NwRow *nw_rows(int *count);
 const NwRow *nw_row(int id);
 bool nw_row_shown(const NwRow *r, bool play, bool nuworld);
-bool nw_row_open(const NwRow *r, const NwMenuView *v);
+bool nw_row_open(const NwRow *r, const NwMenuView *v, bool counted);
 int nw_row_count(const NwRow *r, const NwMenuView *v);
+bool nw_row_waits(const NwRow *r, const NwMenuView *v);
 int nw_row_get(const NwRow *r, const NwMenuView *v);
+int nw_row_step(const NwRow *r, const NwMenuView *v, int by, bool again);
 bool nw_row_set(const NwRow *r, const NwMenuView *v, NwSettings *s, int value);
 const char *nw_row_name(const NwRow *r, const NwMenuView *v, int index, char *buf, size_t size);
 

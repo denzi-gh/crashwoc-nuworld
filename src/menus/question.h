@@ -8,7 +8,6 @@
     X(TITLE, NW_TEXT_GAME(quit), NW_WORD_UNSAVED) \
     X(DESKTOP, NW_TEXT_WORD(DESKTOP), NW_WORD_UNSAVED)
 
-#define NW_ASK_NONE (-1)
 #define NW_ASK_ID(id, ...) NW_ASK_##id,
 typedef enum NwQuestion { NW_QUESTIONS(NW_ASK_ID) NW_ASK_COUNT } NwQuestion;
 #undef NW_ASK_ID

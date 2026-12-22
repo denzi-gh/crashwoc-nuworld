@@ -5,7 +5,7 @@
 #include <SDL3/SDL.h>
 
 #include "frontend/settings.h"
-#include "menus/registry.h"
+#include "menus/rowtext.h"
 #include "platform/paths.h"
 
 static int failures;
@@ -22,7 +22,8 @@ static char root[1100];
 #define CHECK_ROW(r, cond) \
     do { \
         if (!(cond)) { \
-            fprintf(stderr, "%s:%d: %s, %s: CHECK(%s) failed\n", __FILE__, __LINE__, (r)->panel, (r)->name, #cond); \
+            fprintf(stderr, "%s:%d: %s, %s: CHECK(%s) failed\n", __FILE__, __LINE__, (r)->panel ? (r)->panel : "", \
+                    (r)->name, #cond); \
             failures++; \
         } \
     } while (0)
@@ -44,6 +45,8 @@ static void start(NwMenuView *v, bool facts)
         SDL_strlcpy(v->f.card[i], cards[i], sizeof(v->f.card[i]));
     }
     v->f.can_pick_card = true;
+    v->f.custom = v->s.movement;
+    v->f.custom.monkey_bar_speed++;
 }
 
 static bool same(const void *a, const void *b)
@@ -58,6 +61,11 @@ static bool saved(size_t field)
 #undef UNSAVED
 }
 
+static bool in_panel(const NwRow *r, const char *panel)
+{
+    return r->panel && panel && strcmp(r->panel, panel) == 0;
+}
+
 static void table(void)
 {
     int count;
@@ -67,7 +75,8 @@ static void table(void)
     CHECK(count == NW_ROW_COUNT && !nw_row(-1) && !nw_row(count));
     for (int i = 0; i < count; i++) {
         const NwRow *r = &rows[i];
-        CHECK(r->panel && r->panel[0] && r->name && r->name[0]);
+        CHECK(r->name && r->name[0]);
+        CHECK_ROW(r, r->panel ? r->panel[0] != '\0' : r->tab != NW_TAB_NONE);
         CHECK_ROW(r, r->id == i && nw_row(i) == r);
         CHECK_ROW(r, r->tab < NW_TAB_COUNT || r->tab == NW_TAB_NONE);
         CHECK_ROW(r, (r->kind == NW_KIND_SECTION) == (r->home == NW_HOME_NONE));
@@ -78,20 +87,21 @@ static void table(void)
         for (int j = 0; j < i; j++) {
             const NwRow *q = &rows[j];
             bool heads = r->kind == NW_KIND_SECTION, head = q->kind == NW_KIND_SECTION;
-            CHECK_ROW(r, heads != head || strcmp(r->panel, q->panel) != 0 || strcmp(r->name, q->name) != 0);
+            CHECK_ROW(r, heads != head || !in_panel(q, r->panel) || strcmp(r->name, q->name) != 0);
             CHECK_ROW(r, heads || head || r->home != q->home || r->field != q->field);
         }
         if (r->kind == NW_KIND_SECTION) {
             int own = 0, shown[4] = { 0 };
+            CHECK_ROW(r, r->tab != NW_TAB_NONE && i + 1 < count && rows[i + 1].tab == r->tab);
             for (int j = i + 1; j < count && rows[j].kind != NW_KIND_SECTION; j++) {
-                bool mine = strcmp(rows[j].panel, r->panel) == 0;
+                bool mine = in_panel(&rows[j], r->panel);
                 own += mine;
                 for (int k = 0; k < 4; k++) {
                     shown[k] += mine && nw_row_shown(&rows[j], k & 1, k & 2);
                 }
             }
-            CHECK_ROW(r, own > 0);
-            for (int k = 0; k < 4; k++) {
+            CHECK_ROW(r, !r->panel || own > 0);
+            for (int k = 0; r->panel && k < 4; k++) {
                 CHECK_ROW(r, nw_row_shown(r, k & 1, k & 2) == (shown[k] > 0));
             }
         }
@@ -167,12 +177,13 @@ static void in_file(const NwRow *r, const NwMenuView *v, const NwSettings *was, 
     char word[NW_GPU_NAME], buf[32];
     bool kept = saved(r->field);
     CHECK_ROW(r, nw_settings_equal(was, &v->s) == !kept);
-    CHECK_ROW(r, changed_line(was, &v->s, word, sizeof(word)) == kept);
+    const int lines = changed_line(was, &v->s, word, sizeof(word));
+    CHECK_ROW(r, r->type == NW_TYPE_MOVEMENT ? lines > 0 : lines == kept);
     nw_settings_defaults(&back.s);
     nw_settings_defaults(&def.s);
     CHECK_ROW(r, nw_settings_load(&back.s, root));
     CHECK_ROW(r, nw_row_get(r, &back) == (kept ? value : nw_row_get(r, &def)));
-    if (!kept || r->kind == NW_KIND_SLIDER) {
+    if (!kept || r->kind == NW_KIND_SLIDER || r->type == NW_TYPE_MOVEMENT) {
         return;
     }
     if (r->type == NW_TYPE_BOOL) {
@@ -235,6 +246,7 @@ static void own(const NwMenuView *v, int id, const char *name)
     CHECK_ROW(r, strcmp(nw_row_name(r, v, -1, buf, sizeof(buf)), name) == 0);
     CHECK_ROW(r, !nw_row_set(r, v, &s, -1) && !nw_row_set(r, v, &s, nw_row_count(r, v)) && same(&s, &v->s));
     CHECK_ROW(r, nw_row_set(r, v, &s, 0) && !same(&s, &v->s));
+    CHECK_ROW(r, nw_row_waits(r, v) == (id == NW_ROW_GRAPHICS_CARD));
 }
 
 static void own_values(bool facts)
@@ -294,8 +306,211 @@ static void save_rows(void)
 {
     NwMenuView v;
     start(&v, true);
-    v.save = (NwSaveOptions){ .music = 35, .sfx = 60 };
+    v.save = (NwSaveOptions){ .music = 35, .sfx = 60, .language = 4, .surround = true };
     CHECK(nw_row_get(nw_row(NW_ROW_MUSIC), &v) == 35 && nw_row_get(nw_row(NW_ROW_SFX), &v) == 60);
+    CHECK(nw_row_get(nw_row(NW_ROW_LANGUAGE), &v) == 4 && nw_row_get(nw_row(NW_ROW_SURROUND), &v) == 1);
+    CHECK(nw_row_get(nw_row(NW_ROW_AUTOSAVE), &v) == 0);
+}
+
+static void put(const NwRow *r, NwMenuView *v, int value)
+{
+    char *save = (char *)&v->save + r->field;
+    if (r->home == NW_HOME_SETTINGS) {
+        CHECK_ROW(r, nw_row_set(r, v, &v->s, value));
+    } else if (r->type == NW_TYPE_BOOL) {
+        *(bool *)save = value != 0;
+    } else {
+        *(int *)save = r->kind == NW_KIND_SLIDER ? value : (int)r->choice[value].value;
+    }
+    CHECK_ROW(r, nw_row_get(r, v) == value);
+}
+
+static void step_slider(const NwRow *r, NwMenuView *v)
+{
+    for (int value = r->min; value <= r->max; value++) {
+        int up = value + 1, down = value - 1;
+        while (up % r->step && up < r->max) {
+            up++;
+        }
+        while (down % r->step && down > r->min) {
+            down--;
+        }
+        put(r, v, value);
+        for (int again = 0; again < 2; again++) {
+            CHECK_ROW(r, nw_row_step(r, v, 1, again) == SDL_min(up, r->max));
+            CHECK_ROW(r, nw_row_step(r, v, -1, again) == SDL_max(down, r->min));
+        }
+    }
+}
+
+static void step_choice(const NwRow *r, NwMenuView *v, int count)
+{
+    const bool holds = nw_row_count(r, v) > 6;
+    for (int value = 0; value < count; value++) {
+        const int up = (value + 1) % count, down = (value + count - 1) % count;
+        put(r, v, value);
+        CHECK_ROW(r, nw_row_step(r, v, 1, false) == up && nw_row_step(r, v, -1, false) == down);
+        CHECK_ROW(r, nw_row_step(r, v, 1, true) == (holds && up ? up : value));
+        CHECK_ROW(r, nw_row_step(r, v, -1, true) == (holds && value ? down : value));
+    }
+}
+
+static void steps(void)
+{
+    int count;
+    const NwRow *r = nw_rows(&count);
+    for (int i = 0; i < count; i++, r++) {
+        NwMenuView v;
+        start(&v, true);
+        if (r->kind == NW_KIND_SLIDER) {
+            step_slider(r, &v);
+        } else if (r->kind != NW_KIND_SECTION) {
+            step_choice(r, &v, nw_row_count(r, &v));
+        }
+    }
+}
+
+static void steps_from_own_values(void)
+{
+    static const struct {
+        int row, left, right;
+    } from[] = { { NW_ROW_FRAME_RATE, 1, 2 }, { NW_ROW_MSAA, 1, 2 }, { NW_ROW_ASPECT, 4, 5 }, { NW_ROW_HUD, 2, 1 },
+                 { NW_ROW_RESOLUTION, NW_MENU_SIZES, 0 }, { NW_ROW_GRAPHICS_CARD, 2, 0 } };
+    NwMenuView v;
+    start(&v, true);
+    v.s.fps = 75;
+    v.s.msaa = 3;
+    v.s.aspect = 2.39f;
+    v.s.hud = 1.6f;
+    v.s.resolution = (NwResolution){ 1234, 567 };
+    SDL_strlcpy(v.s.gpu, "Old Card", sizeof(v.s.gpu));
+    for (size_t i = 0; i < SDL_arraysize(from); i++) {
+        const NwRow *r = nw_row(from[i].row);
+        CHECK_ROW(r, nw_row_get(r, &v) == -1);
+        CHECK_ROW(r, nw_row_step(r, &v, -1, false) == from[i].left && nw_row_step(r, &v, 1, false) == from[i].right);
+    }
+    v.s.fps = 500;
+    v.s.msaa = 16;
+    CHECK(nw_row_step(nw_row(NW_ROW_FRAME_RATE), &v, 1, false) == 0);
+    CHECK(nw_row_step(nw_row(NW_ROW_FRAME_RATE), &v, -1, false) == 3);
+    CHECK(nw_row_step(nw_row(NW_ROW_MSAA), &v, 1, false) == 0);
+}
+
+static void profile(void)
+{
+    const NwRow *r = nw_row(NW_ROW_PROFILE);
+    const int retail = NW_MOVEMENT_PROFILE_RETAIL, enhanced = NW_MOVEMENT_PROFILE_NHANCED;
+    const int custom = NW_MOVEMENT_PROFILE_CUSTOM;
+    NwMenuView v;
+    NwMovement mine;
+    start(&v, true);
+    mine = v.f.custom;
+    put(r, &v, custom);
+    CHECK(memcmp(&v.s.movement, &mine, sizeof(mine)) == 0);
+    put(r, &v, retail);
+    CHECK(memcmp(&v.s.movement, &mine, sizeof(mine)) != 0);
+    CHECK(nw_row_step(r, &v, -1, false) == custom);
+    memset(&v.f.custom, 0, sizeof(v.f.custom));
+    CHECK(nw_row_step(r, &v, -1, false) == enhanced && nw_row_step(r, &v, 1, false) == enhanced);
+    CHECK(!nw_row_set(r, &v, &v.s, custom) && nw_row_get(r, &v) == retail);
+    put(r, &v, enhanced);
+    CHECK(nw_row_step(r, &v, -1, false) == retail && nw_row_step(r, &v, 1, false) == retail);
+    v.s.movement = mine;
+    CHECK(nw_row_get(r, &v) == custom);
+    CHECK(nw_row_step(r, &v, -1, false) == enhanced && nw_row_step(r, &v, 1, false) == retail);
+}
+
+static void marks(void)
+{
+    int count, marked = 0;
+    const NwRow *r = nw_rows(&count);
+    NwMenuView v;
+    start(&v, true);
+    for (int i = 0; i < count; i++, r++) {
+        if (r->nuworld) {
+            CHECK_ROW(r, r->kind == NW_KIND_SLIDER && nw_row_get(r, &v) == r->nuworld && r->ps2 != r->nuworld);
+            marked++;
+        }
+    }
+    CHECK(marked > 0);
+}
+
+static NwGameWords game_words(void)
+{
+    static const char *const languages[] = { "ENGLISH", "FRANCAIS", "DEUTSCH", "ITALIANO", "ESPANOL", "NEDERLANDS" };
+    NwGameWords w = {
+        .warp_room = "WARP ROOM", .on = "ON", .off = "OFF", .surround = "SURROUND", .language = "LANGUAGE"
+    };
+    memcpy(w.languages, languages, sizeof(w.languages));
+    return w;
+}
+
+static void texts(void)
+{
+    int count;
+    const NwRow *rows = nw_rows(&count);
+    const NwGameWords words = game_words();
+    NwMenuView v;
+    start(&v, true);
+    v.save.surround = true;
+    NwMenuIn in = { .game = &words, .view = &v };
+    for (in.language = 0; in.language < NW_WORD_LANGUAGES; in.language++) {
+        for (int i = 0; i < NW_TAB_COUNT; i++) {
+            CHECK(nw_tab_word(i, in.language)[0]);
+        }
+        for (int i = 0; i < count; i++) {
+            const NwRow *r = &rows[i];
+            char buf[72];
+            if (r->tab == NW_TAB_NONE) {
+                continue;
+            }
+            CHECK_ROW(r, nw_row_label(r, &in).text && nw_row_label(r, &in).text[0]);
+            CHECK_ROW(r, (nw_row_help(r, in.language)[0] != '\0') == (r->kind != NW_KIND_SECTION));
+            for (int k = 0; r->kind != NW_KIND_SECTION && k < nw_row_count(r, &v); k++) {
+                put(r, &v, r->kind == NW_KIND_SLIDER ? r->min : k);
+                CHECK_ROW(r, nw_row_value(r, &in, buf, sizeof(buf)).text[0]);
+            }
+        }
+    }
+    CHECK(!nw_tab_word(-1, 0)[0] && !nw_tab_word(NW_TAB_COUNT, 0)[0] && !nw_tab_word(0, NW_WORD_LANGUAGES)[0]);
+}
+
+static bool reads(const NwMenuView *v, int id, const char *text)
+{
+    const NwGameWords words = game_words();
+    const NwMenuIn in = { .game = &words, .view = v, .language = 2 };
+    char buf[72];
+    const char *is = nw_row_value(nw_row(id), &in, buf, sizeof(buf)).text;
+    if (strcmp(is, text) != 0) {
+        fprintf(stderr, "%s: \"%s\", not \"%s\"\n", nw_row(id)->name, is, text);
+    }
+    return strcmp(is, text) == 0;
+}
+
+static void value_texts(void)
+{
+    NwMenuView v;
+    start(&v, true);
+    v.s.window = NW_WINDOW_WINDOWED;
+    v.s.vsync = NW_VSYNC_ADAPTIVE;
+    v.s.scale = 4;
+    v.s.msaa = 0;
+    v.s.filter = NW_FILTER_NEAREST;
+    v.s.aspect = 16.0f / 9.0f;
+    v.s.resolution = (NwResolution){ 1920, 1080 };
+    v.s.controls.prompts = NW_PROMPTS_XBOX;
+    v.s.draw_distance = 375;
+    v.s.fps = 75;
+    SDL_strlcpy(v.s.gpu, "Radeon\xC2\xAE [Pro] W6800@x2", sizeof(v.s.gpu));
+    v.save.language = 4;
+    CHECK(reads(&v, NW_ROW_WINDOW, "FENSTER") && reads(&v, NW_ROW_VSYNC, "ADAPTIV"));
+    CHECK(reads(&v, NW_ROW_INTERNAL_SCALE, "4X") && reads(&v, NW_ROW_MSAA, "OFF"));
+    CHECK(reads(&v, NW_ROW_TEXTURE_FILTER, "NEAREST") && reads(&v, NW_ROW_ASPECT, "16:9"));
+    CHECK(reads(&v, NW_ROW_RESOLUTION, "1920X1080") && reads(&v, NW_ROW_PROMPTS, "XBOX"));
+    CHECK(reads(&v, NW_ROW_DRAW_DISTANCE, "375%") && reads(&v, NW_ROW_FRAME_RATE, "75"));
+    CHECK(reads(&v, NW_ROW_GRAPHICS_CARD, "RADEON PRO W6800X2") && reads(&v, NW_ROW_LANGUAGE, "ESPANOL"));
+    put(nw_row(NW_ROW_PROFILE), &v, NW_MOVEMENT_PROFILE_NHANCED);
+    CHECK(reads(&v, NW_ROW_PROFILE, "N. HANCED"));
 }
 
 static void open_rows(void)
@@ -304,14 +519,21 @@ static void open_rows(void)
     const NwRow *r = nw_rows(&count);
     NwMenuView v;
     start(&v, true);
-    for (int k = 0; k < 2 * NW_WINDOW_MODES; k++) {
-        v.s.window = (NwWindowMode)(k / 2);
-        v.f.can_pick_card = k % 2;
+    for (int k = 0; k < 32 * NW_WINDOW_MODES; k++) {
+        const bool counted = k & 16;
+        v.s.window = (NwWindowMode)(k / 32);
+        v.f.can_pick_card = k & 1;
+        v.f.play = k & 2;
+        v.save.can_language = k & 4;
+        v.save.can_autosave = k & 8;
         for (int i = 0; i < count; i++) {
-            bool open = i == NW_ROW_RESOLUTION      ? v.s.window != NW_WINDOW_BORDERLESS
-                        : i == NW_ROW_GRAPHICS_CARD ? v.f.can_pick_card
-                                                    : true;
-            CHECK_ROW(&r[i], nw_row_open(&r[i], &v) == open);
+            bool open = i == NW_ROW_RESOLUTION           ? v.s.window != NW_WINDOW_BORDERLESS
+                        : i == NW_ROW_GRAPHICS_CARD      ? v.f.can_pick_card
+                        : i == NW_ROW_LANGUAGE           ? v.save.can_language
+                        : i == NW_ROW_AUTOSAVE           ? v.save.can_autosave
+                        : r[i].shown == NW_MENU_PLAY     ? v.f.play
+                                                         : true;
+            CHECK_ROW(&r[i], nw_row_open(&r[i], &v, counted) == (open && !(counted && r[i].run == NW_RUN_FIXED)));
         }
     }
 }
@@ -353,6 +575,12 @@ int main(int argc, char *argv[])
     names();
     no_facts();
     save_rows();
+    steps();
+    steps_from_own_values();
+    profile();
+    marks();
+    texts();
+    value_texts();
     open_rows();
     shown_rows();
     if (failures) {

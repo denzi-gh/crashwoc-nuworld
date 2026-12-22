@@ -167,7 +167,7 @@ schema = 1
 "game/shadcom" = { treatment = "compile", override = ["ShadRndr", "ShadDataLoad"], expose = ["palids"] }
 "game/visidat" = { treatment = "compile" }
 "game/cloudfx" = { treatment = "compile", override = ["cloudRender"] }
-"game/sfx" = { treatment = "compile" }
+"game/sfx" = { treatment = "compile", wrap = ["GameAudioUpdate"] }
 "game/move" = { treatment = "compile", wrap = ["AnimateCOCO", "AnimateCRASH", "MoveCOCO", "MoveCRASH", "MoveMECH",
     "MoveSUBMARINE"] }
 "game/chase" = { treatment = "compile", wrap = ["UpdateChase"] }

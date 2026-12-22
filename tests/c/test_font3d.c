@@ -16,6 +16,7 @@
 #include "gameplay/gameplay.h"
 #include "gameplay/holiday.h"
 #include "gameplay/menupaint.h"
+#include "gameplay/nativemenu.h"
 #include "port/rev.h"
 #include "nu3d/nucamera.h"
 #include "nu3d/nugobj.h"
@@ -36,6 +37,7 @@
 #include "vfs/vfs.h"
 
 #include "gsc_builder.h"
+#include "menus/menu.h"
 #include "menus/paint.h"
 
 extern int no_default_font, PS2_REZ_W, PS2_REZ_H, PS2_VCNTR_X, PS2_VCNTR_Y;
@@ -44,6 +46,7 @@ extern struct numtx_s numtx_identity;
 extern struct font3dtab_s Font3DTab[];
 extern struct objtab_s ObjTab[201];
 extern struct game_s Game;
+extern struct cursor_s Cursor;
 extern s32 qseed, pause_rndr_on, pause_rt;
 int NuRndrSetAmbientLight(struct nucolour3_s *colour);
 extern struct font3djchar_s Font3DAccentTab[];
@@ -202,6 +205,46 @@ static void test_over(void)
     CHECK(plate[0] > letter[0] && letter[0] > plate[1] && plate[1] > letter[1] && letter[1] > 0.75f);
     CHECK(SDL_fabsf(x[0][0] - x[0][1]) < 1e-5f && SDL_fabsf(x[1][0] - x[1][1]) < 1e-5f && x[0][0] != 0.0f);
     NuRndrSwapStreamBuffers();
+}
+
+static int letters(float x[256])
+{
+    int n = 0;
+    nw_native_draw(0);
+    NuRndrEndScene();
+    const NwPacket *p = nw_rndr_packet();
+    for (uint32_t i = 0; i < p->ncmds && n < 256; i++) {
+        if (p->cmds[i].op != NW_CMD_RECT && p->cmds[i].op != NW_CMD_VERTS) {
+            x[n++] = p->cmds[i].local[12];
+        }
+    }
+    NuRndrSwapStreamBuffers();
+    return n;
+}
+
+static void open_native(int language)
+{
+    Cursor.menu = 0;
+    nw_native_proc(&Cursor, NULL);
+    Game.language = (u8)language;
+    CHECK(nw_native_open(NW_SCREEN_OPTIONS, 0));
+}
+
+static void test_language(void)
+{
+    static float x[3][256];
+    nw_profile.native_menus = true;
+    open_native(0);
+    const int english = letters(x[0]);
+    NewLanguage(2);
+    const int live = letters(x[1]);
+    open_native(2);
+    CHECK(english > 0 && live > 0 && letters(x[2]) == live && memcmp(x[1], x[2], sizeof(x[1])) == 0);
+    CHECK(live != english || memcmp(x[0], x[1], sizeof(x[0])) != 0);
+    Cursor.menu = -1;
+    nw_native_proc(&Cursor, NULL);
+    NewLanguage(0);
+    nw_profile.native_menus = false;
 }
 
 static int third(const NwPacket *p, int at, uint32_t c[24])
@@ -473,6 +516,7 @@ static void test_synthetic(const char *scratch)
     test_identity(sc->mtls[0]);
     test_tones(sc->mtls[2]);
     test_over();
+    test_language();
     test_models(sc);
     test_holiday(sc->mtls[0], sc->mtls[2]);
 

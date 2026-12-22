@@ -40,7 +40,7 @@ static int layout_wrong(const NwPaint *p, const char *what)
                     i->x, i->y, i->w, i->h);
             wrong++;
         }
-        if (i->kind == NW_PAINT_RECT && i->layer == NW_LAYER_PLATE && i->slot >> 24 == NW_SCREEN_PAUSE &&
+        if (i->kind == NW_PAINT_RECT && i->layer == NW_LAYER_PLATE && i->slot >> 24 != NW_SCREEN_SHARED &&
             i->y + i->h > 648.0f) {
             fprintf(stderr, "%s: slot %08x ends at %.1f\n", what, (unsigned)i->slot, i->y + i->h);
             wrong++;

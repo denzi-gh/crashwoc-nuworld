@@ -10,6 +10,7 @@
 #include "game/creature.h"
 #include "game/gametypes.h"
 #include "gameplay/menutheme.h"
+#include "gameplay/nativemenu.h"
 #include "gfx/interp.h"
 #include "gfx/rndr.h"
 #include "nu3d/nucamera.h"
@@ -79,6 +80,7 @@ static const NwLights nw_menupaint_lamp = {
 
 static struct numtl_s *nw_menupaint_mtl[NW_LAYER_COUNT], *nw_menupaint_dark[SDL_arraysize(nw_menupaint_models)];
 static struct numtl_s *nw_menupaint_picture, *nw_menupaint_behind;
+static int nw_menupaint_kept = 640;
 
 void nw_menupaint_release(void)
 {
@@ -281,12 +283,24 @@ static struct numtl_s *nw_menupaint_flat(int zmode, bool clamp, int tid)
     return mtl;
 }
 
-static void nw_menupaint_screen(struct numtl_s *mtl, float u, float v)
+static void nw_menupaint_screen(struct numtl_s *mtl, float u0, float v0, float u1, float v1)
 {
     const struct nuviewport_s *vp = NuVpGetCurrentViewport();
-    NuRndrRectUV2di(NW_WIDE(0, nw_wide_vp_x()), 0, (int)vp->width, (int)vp->height, 0.0f, 0.0f, u, v, (int)0x80808080u,
+    NuRndrRectUV2di(NW_WIDE(0, nw_wide_vp_x()), 0, (int)vp->width, (int)vp->height, u0, v0, u1, v1, (int)0x80808080u,
                     mtl);
     NuRndrFlush(3);
+}
+
+void nw_menupaint_keep(void)
+{
+    nw_menupaint_kept = nw_wide_width();
+    nw_rndr_keep();
+}
+
+float nw_menupaint_uv(int down, float at)
+{
+    const float was = (float)nw_menupaint_kept, now = (float)nw_wide_width(), part = down ? was / now : now / was;
+    return nw_native_on() && part < 1.0f ? 0.5f + (at - 0.5f) * part : at;
 }
 
 /* what the glass of the won models shows */
@@ -300,7 +314,8 @@ static void nw_menupaint_sheen(void)
         struct nutex_s tex = { 3, 8, 8, 1, rgba, NULL };
         nw_menupaint_behind = nw_menupaint_flat(3, false, NuTexCreate(&tex));
     }
-    nw_menupaint_screen(nw_menupaint_behind, SDL_min(nw_menupaint_width() / 160.0f, 7.9f), NW_PAINT_HEIGHT / 160.0f);
+    nw_menupaint_screen(nw_menupaint_behind, 0.0f, 0.0f, SDL_min(nw_menupaint_width() / 160.0f, 7.9f),
+                        NW_PAINT_HEIGHT / 160.0f);
 }
 
 static void nw_menupaint_item(const NwPaint *p, const NwPaintItem *i, uint32_t tick, float behind, float front,
@@ -340,7 +355,8 @@ static bool nw_menupaint_won(const NwPaint *p, uint32_t tick, float front)
         if (!nw_menupaint_picture || nw_menupaint_picture->tid != pause_rt) {
             nw_menupaint_picture = nw_menupaint_flat(1, true, pause_rt);
         }
-        nw_menupaint_screen(nw_menupaint_picture, 1.0f, 1.0f);
+        nw_menupaint_screen(nw_menupaint_picture, nw_menupaint_uv(0, 0.0f), nw_menupaint_uv(1, 0.0f),
+                            nw_menupaint_uv(0, 1.0f), nw_menupaint_uv(1, 1.0f));
     }
     return any;
 }

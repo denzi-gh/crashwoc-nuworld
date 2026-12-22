@@ -79,7 +79,7 @@ uint32_t nw_menu_key(NwMenu *m, uint16_t held, uint16_t pressed)
         return one;
     }
     uint32_t button = nw_menu_button(pressed, fresh);
-    return button ? button : repeat ? one : 0;
+    return button ? button : repeat ? one | NW_KEY_AGAIN : 0;
 }
 
 static void nw_menu_push(NwMenu *m, const NwMenuIn *in, int screen, int arg)
@@ -149,7 +149,7 @@ void nw_menu_step(NwMenu *m, const NwMenuIn *in, uint16_t held, uint16_t pressed
             nw_menu_pop(m, in, out);
         }
     }
-    m->done = out->act != NW_ACT_NONE;
+    m->done = out->act != NW_ACT_NONE && out->act != NW_ACT_SET;
 }
 
 void nw_menu_draw(const NwMenu *m, const NwMenuIn *in, NwPaint *p)
@@ -163,10 +163,6 @@ void nw_menu_draw(const NwMenu *m, const NwMenuIn *in, NwPaint *p)
         p->over = i > first;
         p->covered = i < m->depth - 1;
         nw_screens[m->slot[i].screen]->draw(m->slot[i].state, in, p);
-        if (!p->over && in->version) {
-            nw_paint_text(p, NW_SLOT(NW_SCREEN_SHARED, NW_SHARED_VERSION, 0), NW_TONE_DIM, NW_ALIGN_LEFT, 22.0f,
-                          p->left + p->margin, 44.0f, p->right - p->left - p->margin * 2.0f, in->version, true);
-        }
     }
 }
 

@@ -136,5 +136,4 @@ void ProcMenu(struct cursor_s *cursor, struct nupad_s *pad)
     if (menu == 8 && new_level != -1) {
         nw_autosave_checkpoint(false);
     }
-    nw_native_take(cursor);
 }

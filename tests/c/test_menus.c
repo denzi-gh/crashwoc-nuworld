@@ -3,11 +3,14 @@
 
 #include <SDL3/SDL.h>
 
+#include "frontend/settings.h"
 #include "menulayout.h"
 #include "menus/menu.h"
+#include "menus/options.h"
 #include "menus/pause.h"
 #include "menus/progress.h"
 #include "menus/question.h"
+#include "menus/rowtext.h"
 
 #define UP 0x1000
 #define RIGHT 0x2000
@@ -34,7 +37,7 @@ static int failures;
 static float letters(const char *text, bool raw)
 {
     float n = 0.0f;
-    if (raw && (strcmp(text, "x") == 0 || strcmp(text, "t") == 0)) {
+    if (raw && text[0] && !text[1] && strchr("xtqr", text[0])) {
         return 2.0f;
     }
     while (*text) {
@@ -52,6 +55,28 @@ static float wider(const char *text, bool raw)
 static NwProgress progress;
 static NwGameWords words;
 static NwPaint paint;
+static NwMenuView view;
+
+static void view_of(NwMenuView *v, bool facts)
+{
+    memset(v, 0, sizeof(*v));
+    nw_settings_defaults(&v->s);
+    if (!facts) {
+        return;
+    }
+    v->f.resolutions = NW_MENU_SIZES;
+    for (int i = 0; i < NW_MENU_SIZES; i++) {
+        v->f.resolution[i] = (NwResolution){ 10240 - 40 * i, 4320 - 20 * i };
+    }
+    v->f.cards = 2;
+    SDL_strlcpy(v->f.card[0], "Geforce RTX 5090 Laptop GPU With A Name Of 48 Mm", sizeof(v->f.card[0]));
+    SDL_strlcpy(v->f.card[1], "Slow Card", sizeof(v->f.card[1]));
+    SDL_strlcpy(v->f.card_used, v->s.gpu, sizeof(v->f.card_used));
+    v->f.can_pick_card = v->f.play = true;
+    v->f.custom = v->s.movement;
+    v->f.custom.monkey_bar_speed++;
+    v->save = (NwSaveOptions){ .music = 80, .sfx = 80, .can_language = true, .can_autosave = true };
+}
 
 static NwMenuIn menu_in(void)
 {
@@ -61,8 +86,12 @@ static NwMenuIn menu_in(void)
     }
     words.level = "PAS DE FUMEE SANS BANDICOOT";
     words.restart_trial = "REESSAYER CONTRE LA MONTRE";
+    words.on = "WWW";
+    words.off = "WWWW";
+    words.surround = words.languages[5] = "WWWWWWWWWW";
+    view_of(&view, true);
     return (NwMenuIn){ .desktop = "WINDOWS", .version = "NUWORLD V10.10.10 TEST 1234567-DIRTY",
-                       .width = 1280.0f, .progress = &progress, .game = &words,
+                       .width = 1280.0f, .progress = &progress, .view = &view, .game = &words,
                        .measure = letters };
 }
 
@@ -131,7 +160,7 @@ static void keys(void)
         for (int t = 0; t < 60; t++) {
             uint32_t key = nw_menu_key(&m, all[i].bit, t ? 0 : all[i].bit);
             bool due = t == 0 || (all[i].repeats && t >= 22 && (t - 22) % 6 == 0);
-            if (key != (due ? all[i].key : 0)) {
+            if (key != (due ? all[i].key | (t ? NW_KEY_AGAIN : 0) : 0)) {
                 fprintf(stderr, "key %04x in tick %d: %x\n", all[i].bit, t, (unsigned)key);
                 failures++;
             }
@@ -151,7 +180,7 @@ static void keys(void)
         CHECK(nw_menu_key(&m, 0, 0) == 0);
         CHECK(nw_menu_key(&m, all[i].bit, all[i].bit) == all[i].key);
         for (int t = 1; t <= 22; t++) {
-            CHECK(nw_menu_key(&m, all[i].bit, 0) == (t == 22 && all[i].repeats ? all[i].key : 0));
+            CHECK(nw_menu_key(&m, all[i].bit, 0) == (t == 22 && all[i].repeats ? all[i].key | NW_KEY_AGAIN : 0));
         }
     }
     NwMenu m = { 0 };
@@ -330,11 +359,11 @@ static void pause_rows(void)
         int count, shown = 0, n = 0;
         const NwPauseRow *rows = nw_pause_rows(&count);
         NwMenuAct acts[16];
-        int asks[16];
+        int pushes[16];
         for (int i = 0; i < count; i++) {
             if (nw_pause_shown(&rows[i], &in)) {
                 CHECK(shown < 16);
-                asks[shown] = rows[i].ask;
+                pushes[shown] = rows[i].push;
                 acts[shown++] = rows[i].act;
             }
         }
@@ -352,9 +381,16 @@ static void pause_rows(void)
                 check_row(&in);
                 NwMenuOut out = tap(&m, &in, CROSS);
                 CHECK(out.sound == NW_SOUND_OK);
-                if (asks[n] == NW_ASK_NONE) {
+                if (pushes[n] == NW_SCREEN_NONE) {
                     CHECK(out.act == acts[n] && nw_menu_top(&m) == NW_SCREEN_PAUSE);
                     CHECK(tap(&m, &in, CROSS).act == NW_ACT_NONE);
+                    continue;
+                }
+                if (pushes[n] != NW_SCREEN_QUESTION) {
+                    CHECK(out.act == NW_ACT_NONE && acts[n] == NW_ACT_NONE && nw_menu_top(&m) == pushes[n]);
+                    out = tap(&m, &in, TRIANGLE);
+                    CHECK(out.act == NW_ACT_NONE && out.sound == NW_SOUND_BACK && nw_menu_top(&m) == NW_SCREEN_PAUSE);
+                    CHECK(strcmp(chosen(&m, &in), row) == 0);
                     continue;
                 }
                 CHECK(out.act == NW_ACT_NONE && nw_menu_top(&m) == NW_SCREEN_QUESTION);
@@ -418,8 +454,8 @@ static void check_words(const NwPaint *p, const char *what)
         if (t->kind != NW_PAINT_TEXT) {
             continue;
         }
-        bool ask = t->slot >> 24 == NW_SCREEN_QUESTION;
-        float n = letters(t->text, t->raw), most = bar_item(t) ? 14.0f : ask || layout_version(t) ? 44.0f : 30.0f;
+        bool wide = t->slot >> 24 == NW_SCREEN_QUESTION || t->slot >> 24 == NW_SCREEN_OPTIONS || layout_version(t);
+        float n = letters(t->text, t->raw), most = bar_item(t) ? 14.0f : wide ? 44.0f : 30.0f;
         if (n > most || strstr(t->text, "(null)")) {
             fprintf(stderr, "%s: \"%s\" is %.1f letters of %.0f\n", what, t->text, n, most);
             failures++;
@@ -436,7 +472,7 @@ static void layout(void)
     NwPauseRow more[16];
     CHECK(count < 16);
     memcpy(more, table, (size_t)count * sizeof(*more));
-    more[count] = (NwPauseRow){ NW_TEXT_GAME(resume), NW_PAUSE_ALWAYS, NW_ASK_NONE, NW_ACT_COUNT };
+    more[count] = (NwPauseRow){ NW_TEXT_GAME(resume), NW_PAUSE_ALWAYS, NW_SCREEN_NONE, 0, NW_ACT_NONE };
     int most = 0;
     for (int language = 0; language < NW_WORD_LANGUAGES; language++) {
         for (size_t w = 0; w < SDL_arraysize(widths); w++) {
@@ -609,9 +645,13 @@ static void covering(void)
 static void version_line(void)
 {
     NwMenuIn in = menu_in();
-    for (int k = 0; k < 4; k++) {
+    for (int k = 0; k < 2 * (NW_SCREEN_COUNT + 1); k++) {
         in.version = k & 1 ? "NUWORLD V1" : NULL;
-        NwMenu m = open_menu(&in, k & 2 ? NW_SCREEN_QUESTION : NW_SCREEN_PAUSE, k & 2 ? NW_ASK_TITLE : 0);
+        NwMenu m = open_menu(&in, NW_SCREEN_PAUSE, 0);
+        if (k / 2 < NW_SCREEN_COUNT) {
+            NwMenu more = open_menu(&in, k / 2, 0);
+            m.slot[m.depth++] = more.slot[0];
+        }
         nw_menu_draw(&m, &in, &paint);
         int lines = 0;
         for (int i = 0; i < paint.n; i++) {
@@ -622,7 +662,7 @@ static void version_line(void)
                 CHECK(strcmp(t->text, "NUWORLD V1") == 0 && !t->over);
             }
         }
-        CHECK(lines == (k & 1));
+        CHECK(lines == (k / 2 == NW_SCREEN_OPTIONS ? 0 : k & 1));
     }
 }
 
@@ -752,6 +792,442 @@ static uint32_t random_bits(void)
     return random_state;
 }
 
+#define LIST_TOP 186.0f
+#define LIST_END 616.0f
+
+static bool put(const NwRow *r, NwMenuView *v, int value)
+{
+    char *save = (char *)&v->save + r->field;
+    if (r->home == NW_HOME_SETTINGS) {
+        return nw_row_set(r, v, &v->s, value);
+    }
+    if (r->id == NW_ROW_AUTOSAVE && value == NW_AUTOSAVE_OVER_NEWER) {
+        v->save.newer_autosave = false;
+    }
+    if (r->type == NW_TYPE_BOOL) {
+        *(bool *)save = value != 0;
+    } else {
+        *(int *)save = r->kind == NW_KIND_SLIDER ? value : (int)r->choice[value].value;
+    }
+    return true;
+}
+
+static int next_row(int tab, int row, int by)
+{
+    do {
+        row = (row + by + NW_ROW_COUNT) % NW_ROW_COUNT;
+    } while (nw_row(row)->tab != tab || nw_row(row)->kind == NW_KIND_SECTION);
+    return row;
+}
+
+static NwMenu open_options(const NwMenuIn *in, int tab, int row)
+{
+    NwMenu m = open_menu(in, NW_SCREEN_OPTIONS, 0);
+    for (int i = 0; i < tab; i++) {
+        tap(&m, in, R1);
+    }
+    for (int i = 0; i < NW_ROW_COUNT && nw_options_chosen(&m) != row; i++) {
+        tap(&m, in, DOWN);
+    }
+    CHECK(nw_options_chosen(&m) == row);
+    return m;
+}
+
+static const NwPaintItem *label_of(const NwMenuIn *in, int row)
+{
+    const float x = paint.left + paint.margin + 56.0f;
+    const char *text = nw_row_label(nw_row(row), in).text;
+    const bool section = nw_row(row)->kind == NW_KIND_SECTION;
+    for (int i = 0; i < paint.n; i++) {
+        const NwPaintItem *t = &paint.item[i];
+        if (t->kind == NW_PAINT_TEXT && strcmp(t->text, text) == 0 && SDL_fabsf(t->x - x) < 0.01f && t->y > LIST_TOP &&
+            (t->size == 20.0f) == section) {
+            return t;
+        }
+    }
+    return NULL;
+}
+
+static const NwPaintItem *value_of(const NwPaintItem *label)
+{
+    const NwPaintItem *value = NULL;
+    const float end = paint.left + paint.margin + nw_paint_between(&paint, 540.0f, 704.0f);
+    for (int i = 0; label && i < paint.n; i++) {
+        const NwPaintItem *t = &paint.item[i];
+        if (t->kind == NW_PAINT_TEXT && t != label && t->x > label->x && t->x + t->w < end &&
+            SDL_fabsf(t->y + t->h * 0.5f - label->y - label->h * 0.5f) < 0.01f && strcmp(t->text, "<") != 0 &&
+            strcmp(t->text, ">") != 0) {
+            value = t;
+        }
+    }
+    return value;
+}
+
+static void look_at(const NwMenu *m, const NwMenuIn *in, int row, int ahead)
+{
+    int wumpas = 0, lit = 0;
+    nw_menu_draw(m, in, &paint);
+    const NwRow *r = nw_row(row);
+    const NwPaintItem *label = label_of(in, row);
+    const bool open = nw_row_open(r, in->view, in->counted);
+    CHECK(label && label->y > LIST_TOP && label->y + label->h < LIST_END && label_of(in, ahead));
+    CHECK(!label || (label->tone == NW_TONE_SELECTED) == open);
+    for (int i = 0; i < paint.n; i++) {
+        const NwPaintItem *t = &paint.item[i];
+        if (t->kind == NW_PAINT_MODEL) {
+            wumpas++;
+            CHECK(label && t->x + t->w < label->x);
+            CHECK(label && SDL_fabsf(t->y + t->h * 0.5f - label->y - label->h * 0.5f) < 0.01f);
+        }
+        lit += t->tone == NW_TONE_SELECTED;
+    }
+    CHECK(wumpas == 1 && lit == (open ? value_of(label) ? 5 : 4 : 1));
+    if (r->id == next_row(r->tab, NW_ROW_COUNT - 1, 1) && nw_row(r->id - 1)->kind == NW_KIND_SECTION) {
+        CHECK(label_of(in, r->id - 1));
+    }
+}
+
+static void walk(const NwMenuIn *in)
+{
+    NwMenu m = open_menu(in, NW_SCREEN_OPTIONS, 0);
+    for (int tab = 0; tab < NW_TAB_COUNT; tab++) {
+        const int first = next_row(tab, NW_ROW_COUNT - 1, 1), last = next_row(tab, first, -1);
+        int row = first, seen = 0;
+        look_at(&m, in, first, first);
+        do {
+            CHECK(tap(&m, in, DOWN).sound == NW_SOUND_MOVE);
+            const int was = row;
+            row = next_row(tab, row, 1);
+            CHECK(nw_options_chosen(&m) == row);
+            look_at(&m, in, row, row == last ? row : next_row(tab, row, 1));
+            CHECK(row == first || label_of(in, was));
+            seen++;
+        } while (row != first && seen < NW_ROW_COUNT);
+        do {
+            CHECK(tap(&m, in, UP).sound == NW_SOUND_MOVE);
+            row = next_row(tab, row, -1);
+            CHECK(nw_options_chosen(&m) == row);
+            look_at(&m, in, row, row == first ? row : next_row(tab, row, -1));
+            seen--;
+        } while (row != first && seen > -NW_ROW_COUNT);
+        CHECK(seen == 0 && row == first);
+        tap(&m, in, UP);
+        CHECK(nw_options_chosen(&m) == last && tap(&m, in, R1).sound == NW_SOUND_MOVE);
+    }
+    const int first = next_row(0, NW_ROW_COUNT - 1, 1), last = next_row(NW_TAB_COUNT - 1, NW_ROW_COUNT - 1, 1);
+    CHECK(nw_options_chosen(&m) == first && tap(&m, in, L1).sound == NW_SOUND_MOVE);
+    CHECK(nw_options_chosen(&m) == last);
+    look_at(&m, in, last, last);
+}
+
+static void options_rows(void)
+{
+    static const float widths[] = { 960.0f, 1152.0f, 1280.0f, 2560.0f };
+    for (size_t w = 0; w < SDL_arraysize(widths) * 3; w++) {
+        NwMenuIn in = menu_in();
+        in.width = widths[w / 3];
+        in.counted = w % 3 == 1;
+        if (w % 3 == 2) {
+            memset(&view, 0, sizeof(view));
+        }
+        walk(&in);
+    }
+}
+
+static void options_visits(void)
+{
+    NwMenuIn in = menu_in();
+    NwMenu m = open_menu(&in, NW_SCREEN_PAUSE, 0);
+    char row[72];
+    tap(&m, &in, DOWN);
+    SDL_strlcpy(row, chosen(&m, &in), sizeof(row));
+    for (int visit = 0; visit < 3; visit++) {
+        CHECK(tap(&m, &in, CROSS).sound == NW_SOUND_OK && nw_menu_top(&m) == NW_SCREEN_OPTIONS);
+        CHECK(nw_options_chosen(&m) == next_row(0, NW_ROW_COUNT - 1, 1));
+        for (int i = 0; i <= visit; i++) {
+            tap(&m, &in, R1);
+            tap(&m, &in, DOWN);
+        }
+        NwMenuOut out = tap(&m, &in, TRIANGLE);
+        CHECK(out.act == NW_ACT_NONE && out.sound == NW_SOUND_BACK && nw_menu_top(&m) == NW_SCREEN_PAUSE);
+        CHECK(strcmp(chosen(&m, &in), row) == 0 && nw_options_chosen(&m) == NW_OPTIONS_NONE);
+    }
+}
+
+static bool silent(const NwMenuOut *out)
+{
+    return out->act == NW_ACT_NONE && out->sound == NW_SOUND_NONE && !out->pop && out->push == NW_SCREEN_NONE;
+}
+
+static void options_change(void)
+{
+    static const uint16_t keys[] = { LEFT, RIGHT, CROSS };
+    for (int row = 0; row < NW_ROW_COUNT; row++) {
+        const NwRow *r = nw_row(row);
+        if (r->tab == NW_TAB_NONE || r->kind == NW_KIND_SECTION) {
+            continue;
+        }
+        NwMenuIn in = menu_in();
+        NwMenu m = open_options(&in, r->tab, row);
+        for (int i = 0; i < 40; i++) {
+            const uint16_t key = keys[random_bits() % 3];
+            const int now = nw_row_get(r, &view), next = nw_row_step(r, &view, key == LEFT ? -1 : 1, false);
+            NwMenuOut out = tap(&m, &in, key);
+            CHECK(!m.done && nw_options_chosen(&m) == row);
+            if (next == now || (key == CROSS && r->kind == NW_KIND_SLIDER)) {
+                CHECK(silent(&out));
+                continue;
+            }
+            CHECK(out.act == NW_ACT_SET && out.sound == NW_SOUND_MOVE && out.row == row && out.value == next);
+            CHECK(put(r, &view, out.value) && nw_row_get(r, &view) == next);
+        }
+        in.counted = r->run == NW_RUN_FIXED;
+        if (nw_row_open(r, &view, in.counted)) {
+            memset(&view.f, 0, sizeof(view.f));
+            memset(&view.save, 0, sizeof(view.save));
+            view.s.window = NW_WINDOW_BORDERLESS;
+        }
+        for (size_t k = 0; k < SDL_arraysize(keys) && !nw_row_open(r, &view, in.counted); k++) {
+            NwMenuOut out = tap(&m, &in, keys[k]);
+            CHECK(silent(&out) && nw_options_chosen(&m) == row);
+        }
+    }
+}
+
+static void options_held(void)
+{
+    for (int row = 0; row < NW_ROW_COUNT; row++) {
+        const NwRow *r = nw_row(row);
+        for (int way = 0; way < 2 && r->tab != NW_TAB_NONE && r->kind != NW_KIND_SECTION; way++) {
+            const uint16_t key = way ? RIGHT : LEFT;
+            NwMenuIn in = menu_in();
+            NwMenu m = open_options(&in, r->tab, row);
+            const int count = nw_row_count(r, &view);
+            const bool slider = r->kind == NW_KIND_SLIDER, repeats = slider || count > 6;
+            CHECK(put(r, &view, slider ? (way ? r->min : r->max) : way ? 0 : count - 1));
+            int last = nw_row_get(r, &view), sets = 0;
+            for (int t = 0; t < 400; t++) {
+                NwMenuOut out;
+                nw_menu_step(&m, &in, key, t ? 0 : key, &out);
+                CHECK((out.act == NW_ACT_SET) == (out.sound == NW_SOUND_MOVE));
+                if (out.act == NW_ACT_SET) {
+                    CHECK(way ? out.value > last : out.value < last);
+                    CHECK(put(r, &view, out.value));
+                    last = out.value;
+                    sets++;
+                }
+            }
+            CHECK(repeats ? last == (slider ? (way ? r->max : r->min) : way ? count - 1 : 0) : sets == 1);
+        }
+    }
+}
+
+static bool shows(const NwMenu *m, const NwMenuIn *in, const char *line)
+{
+    char first[24];
+    SDL_strlcpy(first, line, SDL_min(sizeof(first), (size_t)(strcspn(line, " ") + 1)));
+    nw_menu_draw(m, in, &paint);
+    for (int i = 0; i < paint.n; i++) {
+        const NwPaintItem *t = &paint.item[i];
+        if (t->kind == NW_PAINT_TEXT && strncmp(t->text, first, strlen(first)) == 0 && t->x > paint.width * 0.5f &&
+            strncmp(t->text, line, strlen(t->text)) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void options_autosave(void)
+{
+    static const uint16_t all[] = { LEFT, RIGHT, CROSS, UP, DOWN, L1, R1, SQUARE, CIRCLE, TRIANGLE, START };
+    static const uint16_t arms[] = { LEFT, RIGHT, CROSS };
+    const NwRow *r = nw_row(NW_ROW_AUTOSAVE);
+    const char *asked = nw_word(NW_WORD_NEWER_AUTOSAVE, 0), *help = nw_row_help(r, 0);
+    for (size_t k = 0; k < SDL_arraysize(all) * SDL_arraysize(arms); k++) {
+        const uint16_t key = all[k / SDL_arraysize(arms)];
+        NwMenuIn in = menu_in();
+        view.save.newer_autosave = true;
+        NwMenu pause = open_menu(&in, NW_SCREEN_PAUSE, 0), m = open_options(&in, r->tab, r->id);
+        pause.slot[pause.depth++] = m.slot[0];
+        m = pause;
+        CHECK(shows(&m, &in, help) && !shows(&m, &in, asked));
+        NwMenu calm = m, plain = m;
+        nw_menu_step(&calm, &in, 0, 0, &(NwMenuOut){ 0 });
+        plain = calm;
+        m = calm;
+        NwMenuOut out = tap(&m, &in, arms[k % SDL_arraysize(arms)]);
+        CHECK(out.act == NW_ACT_NONE && nw_menu_top(&m) == NW_SCREEN_OPTIONS && nw_options_chosen(&m) == r->id);
+        CHECK(shows(&m, &in, asked) && !shows(&m, &in, help));
+        const NwPaintItem *value = value_of(label_of(&in, r->id));
+        CHECK(value && strcmp(value->text, words.off) == 0);
+        for (int t = 0; t < 40; t++) {
+            nw_menu_step(&m, &in, arms[k % SDL_arraysize(arms)], 0, &out);
+            CHECK(silent(&out));
+        }
+        nw_menu_step(&m, &in, 0, 0, &out);
+        CHECK(shows(&m, &in, asked));
+
+        out = tap(&m, &in, key);
+        if (key == CROSS) {
+            CHECK(out.act == NW_ACT_SET && out.row == r->id && out.value == NW_AUTOSAVE_OVER_NEWER);
+            CHECK(put(r, &view, out.value) && nw_row_get(r, &view) == NW_AUTOSAVE_ON);
+            CHECK(shows(&m, &in, help) && !shows(&m, &in, asked));
+            out = tap(&m, &in, CROSS);
+            CHECK(out.act == NW_ACT_SET && out.value == NW_AUTOSAVE_OFF);
+        } else if (key == LEFT || key == RIGHT) {
+            CHECK(silent(&out) && shows(&m, &in, help) && !shows(&m, &in, asked));
+            out = tap(&m, &in, key);
+            CHECK(out.act == NW_ACT_NONE && shows(&m, &in, asked));
+        } else {
+            NwMenuOut usual = tap(&plain, &in, key);
+            CHECK(memcmp(&out, &usual, sizeof(out)) == 0 && nw_menu_top(&m) == nw_menu_top(&plain));
+            CHECK(nw_options_chosen(&m) == nw_options_chosen(&plain) && (key == START || !shows(&m, &in, asked)));
+        }
+    }
+    NwMenuIn in = menu_in();
+    NwMenu m = open_options(&in, r->tab, r->id);
+    NwMenuOut out = tap(&m, &in, CROSS);
+    CHECK(out.act == NW_ACT_SET && out.value == NW_AUTOSAVE_ON);
+}
+
+static NwPaintItem copy_of(const NwPaintItem *i)
+{
+    CHECK(i != NULL);
+    return i ? *i : (NwPaintItem){ 0 };
+}
+
+static bool stays(const NwPaintItem *a, const NwPaintItem *b)
+{
+    return a->x == b->x && a->y == b->y && a->w == b->w && a->size == b->size && a->tone != b->tone;
+}
+
+static void check_still(const NwMenuIn *in, const NwMenu *m)
+{
+    const int row = nw_options_chosen(m);
+    const bool open = nw_row_open(nw_row(row), in->view, in->counted);
+    NwMenu after = *m;
+    nw_menu_draw(&after, in, &paint);
+    const NwPaintItem label = copy_of(label_of(in, row)), value = copy_of(value_of(label_of(in, row)));
+    tap(&after, in, DOWN);
+    nw_menu_draw(&after, in, &paint);
+    if (open && nw_options_chosen(&after) > row && label_of(in, row) && label_of(in, row)->y == label.y) {
+        CHECK(stays(&label, label_of(in, row)));
+        const NwPaintItem was = copy_of(value_of(label_of(in, row)));
+        CHECK(stays(&value, &was));
+    }
+}
+
+static int layout_options(const NwMenuIn *in, NwMenu *m, const char *what)
+{
+    nw_menu_draw(m, in, &paint);
+    failures += layout_wrong(&paint, what);
+    check_words(&paint, what);
+    for (int i = 0; i < paint.n; i++) {
+        const NwPaintItem *t = &paint.item[i];
+        const bool list = t->kind != NW_PAINT_RECT && t->y > 180.0f && t->y < 640.0f;
+        if (list && (t->y < LIST_TOP || t->y + t->h > LIST_END + 32.0f)) {
+            fprintf(stderr, "%s: \"%s\" leaves the list\n", what, t->text);
+            failures++;
+        }
+    }
+    return paint.n;
+}
+
+static void options_layout(void)
+{
+    static const float widths[] = { 960.0f, 1120.0f, 1152.0f, 1280.0f, 1680.0f, 2560.0f };
+    int most = 0;
+    for (int k = 0; k < NW_WORD_LANGUAGES * (int)SDL_arraysize(widths) * 2; k++) {
+        NwMenuIn in = menu_in();
+        in.language = k / 2 % NW_WORD_LANGUAGES;
+        in.width = widths[k / 2 / NW_WORD_LANGUAGES];
+        in.counted = k & 1;
+        SDL_strlcpy(view.f.card_used, "Slow Card", sizeof(view.f.card_used));
+        view.save.newer_autosave = true;
+        for (int tab = 0; tab < NW_TAB_COUNT; tab++) {
+            const int first = next_row(tab, NW_ROW_COUNT - 1, 1);
+            NwMenu m = open_options(&in, tab, first);
+            int row = first;
+            do {
+                const NwRow *r = nw_row(row);
+                char what[128];
+                SDL_snprintf(what, sizeof(what), "%s, language %d, width %.0f%s", r->name, in.language, in.width,
+                             in.counted ? ", counted" : "");
+                const int count = r->kind == NW_KIND_SLIDER ? 2 : nw_row_count(r, &view);
+                for (int i = 0; i < count; i++) {
+                    CHECK(put(r, &view, r->kind != NW_KIND_SLIDER ? i : i ? r->max : r->min));
+                    most = SDL_max(most, layout_options(&in, &m, what));
+                }
+                check_still(&in, &m);
+                if (row == NW_ROW_AUTOSAVE && !in.counted) {
+                    NwMenu armed = m;
+                    put(r, &view, NW_AUTOSAVE_OFF);
+                    view.save.newer_autosave = true;
+                    tap(&armed, &in, CROSS);
+                    CHECK(shows(&armed, &in, nw_word(NW_WORD_NEWER_AUTOSAVE, in.language)));
+                    layout_options(&in, &armed, what);
+                }
+                tap(&m, &in, DOWN);
+                row = next_row(tab, row, 1);
+            } while (row != first);
+        }
+        view_of(&view, true);
+        view.s.window = NW_WINDOW_BORDERLESS;
+        NwMenu m = open_options(&in, NW_TAB_VIDEO, NW_ROW_RESOLUTION);
+        layout_options(&in, &m, "borderless");
+        CHECK(!shows(&m, &in, nw_word(NW_WORD_NOT_HERE, in.language)) || in.counted);
+        view.f.can_pick_card = false;
+        m = open_options(&in, NW_TAB_VIDEO, NW_ROW_GRAPHICS_CARD);
+        layout_options(&in, &m, "no card to pick");
+        CHECK(shows(&m, &in, nw_word(NW_WORD_NOT_HERE, in.language)));
+        memset(&view, 0, sizeof(view));
+        for (int tab = 0; tab < NW_TAB_COUNT; tab++) {
+            m = open_options(&in, tab, next_row(tab, NW_ROW_COUNT - 1, 1));
+            layout_options(&in, &m, "before the first publish");
+        }
+    }
+    printf("options: at most %d items of %d\n", most, NW_PAINT_ITEMS);
+}
+
+static void options_notes(void)
+{
+    NwMenuIn in = menu_in();
+    const char *next = nw_word(NW_WORD_NEXT_START, 0), *here = nw_word(NW_WORD_NOT_HERE, 0);
+    NwMenu m = open_options(&in, NW_TAB_VIDEO, NW_ROW_GRAPHICS_CARD);
+    CHECK(!shows(&m, &in, next));
+    CHECK(put(nw_row(NW_ROW_GRAPHICS_CARD), &view, 2) && shows(&m, &in, next) && !shows(&m, &in, here));
+    SDL_strlcpy(view.f.card_used, "Slow Card", sizeof(view.f.card_used));
+    CHECK(!shows(&m, &in, next));
+    for (int row = 0; row < NW_ROW_COUNT; row++) {
+        const NwRow *r = nw_row(row);
+        if (r->tab == NW_TAB_NONE || r->kind == NW_KIND_SECTION) {
+            continue;
+        }
+        view_of(&view, true);
+        m = open_options(&in, r->tab, row);
+        for (int k = 0; k < 2; k++) {
+            in.counted = k;
+            CHECK(shows(&m, &in, nw_row_help(r, 0)) && !shows(&m, &in, next));
+            CHECK(shows(&m, &in, here) == !nw_row_open(r, &view, in.counted));
+            char chip[24];
+            SDL_snprintf(chip, sizeof(chip), "NUWORLD %d%%", r->nuworld);
+            CHECK((painted(chip) != NULL) == (r->nuworld != 0));
+        }
+        in.counted = false;
+    }
+}
+
+static NwMenuAct touches(const NwMenuOut *out)
+{
+    const NwRow *r = nw_row(out->row);
+    return out->act == NW_ACT_SET && (r->home != NW_HOME_SAVE || r->id == NW_ROW_AUTOSAVE) ? NW_ACT_NONE : out->act;
+}
+
+static void carry_out(const NwMenuOut *out, NwMenuView *v)
+{
+    CHECK(out->act != NW_ACT_SET || put(nw_row(out->row), v, out->value));
+}
+
 static void two_machines(void)
 {
     NwMenuIn a = menu_in(), b = menu_in();
@@ -764,12 +1240,23 @@ static void two_machines(void)
     b.measure = wider;
     b.desktop = "LINUX";
     b.tick = 977;
+    static NwMenuView there;
+    view_of(&there, false);
+    b.view = &there;
+    there.save = view.save;
+    there.save.newer_autosave = there.save.can_autosave = true;
+    view.save.can_autosave = false;
+    there.s.window = NW_WINDOW_BORDERLESS;
+    there.s.fog = 75;
+    there.s.movement = (NwMovement)NW_MOVEMENT_RETAIL;
+    b.counted = true;
     NwMenu ma, mb;
-    int acts[NW_ACT_COUNT] = { 0 }, screens[NW_SCREEN_COUNT] = { 0 }, bad = 0;
+    int acts[NW_ACT_COUNT] = { 0 }, screens[NW_SCREEN_COUNT] = { 0 }, bad = 0, sets = 0;
+    int row = NW_OPTIONS_NONE;
     uint16_t held = 0;
     nw_menu_open(&ma, &a, NW_SCREEN_PAUSE, 0);
     nw_menu_open(&mb, &b, NW_SCREEN_PAUSE, 0);
-    for (int i = 0; i < 20000 && !bad; i++) {
+    for (int i = 0; i < 60000 && !bad; i++) {
         uint16_t was = held;
         uint32_t r = random_bits();
         if (r % 3 == 0) {
@@ -783,7 +1270,15 @@ static void two_machines(void)
         a.tick++;
         b.tick++;
         nw_menu_draw(&mb, &b, &paint);
-        bad += oa.act != ob.act || oa.sound != ob.sound || ma.depth != mb.depth || ma.done != mb.done;
+        const bool set = touches(&oa) || touches(&ob);
+        bad += touches(&oa) != touches(&ob) || (set && (oa.row != ob.row || oa.value != ob.value));
+        const int now = nw_options_chosen(&ma);
+        bad += (now == NW_OPTIONS_NONE || now != row) && oa.sound != ob.sound;
+        bad += now != nw_options_chosen(&mb) || ma.depth != mb.depth || ma.done != mb.done;
+        row = now;
+        sets += set;
+        carry_out(&oa, &view);
+        carry_out(&ob, &there);
         for (int d = 0; d < ma.depth; d++) {
             bad += ma.slot[d].screen != mb.slot[d].screen;
         }
@@ -797,7 +1292,7 @@ static void two_machines(void)
             nw_menu_open(&mb, &b, NW_SCREEN_PAUSE, 0);
         }
     }
-    CHECK(bad == 0);
+    CHECK(bad == 0 && sets > 50);
     for (int i = 0; i < NW_ACT_COUNT; i++) {
         CHECK(acts[i] > 0);
     }
@@ -846,6 +1341,13 @@ int main(int argc, char **argv)
     slots();
     painting();
     layout();
+    options_rows();
+    options_visits();
+    options_change();
+    options_held();
+    options_autosave();
+    options_notes();
+    options_layout();
     have();
     covering();
     version_line();

@@ -6,12 +6,12 @@
 #include "menus/question.h"
 
 #define NW_PAUSE_ROWS(X) \
-    X(NW_TEXT_GAME(restart_trial), NW_PAUSE_IN_TRIAL, NW_ASK_NONE, NW_ACT_RESTART) \
-    X(NW_TEXT_GAME(resume), NW_PAUSE_ALWAYS, NW_ASK_NONE, NW_ACT_RESUME) \
-    X(NW_TEXT_GAME(options), NW_PAUSE_ALWAYS, NW_ASK_NONE, NW_ACT_OPTIONS) \
-    X(NW_TEXT_GAME(warp_room), NW_PAUSE_IN_LEVEL, NW_ASK_WARP_ROOM, NW_ACT_WARP_ROOM) \
-    X(NW_TEXT_GAME(quit), NW_PAUSE_IN_HUB, NW_ASK_TITLE, NW_ACT_TITLE) \
-    X(NW_TEXT_WORD(DESKTOP), NW_PAUSE_TO_DESKTOP, NW_ASK_DESKTOP, NW_ACT_DESKTOP)
+    X(NW_TEXT_GAME(restart_trial), NW_PAUSE_IN_TRIAL, NW_SCREEN_NONE, 0, NW_ACT_RESTART) \
+    X(NW_TEXT_GAME(resume), NW_PAUSE_ALWAYS, NW_SCREEN_NONE, 0, NW_ACT_RESUME) \
+    X(NW_TEXT_GAME(options), NW_PAUSE_ALWAYS, NW_SCREEN_OPTIONS, 0, NW_ACT_NONE) \
+    X(NW_TEXT_GAME(warp_room), NW_PAUSE_IN_LEVEL, NW_SCREEN_QUESTION, NW_ASK_WARP_ROOM, NW_ACT_WARP_ROOM) \
+    X(NW_TEXT_GAME(quit), NW_PAUSE_IN_HUB, NW_SCREEN_QUESTION, NW_ASK_TITLE, NW_ACT_TITLE) \
+    X(NW_TEXT_WORD(DESKTOP), NW_PAUSE_TO_DESKTOP, NW_SCREEN_QUESTION, NW_ASK_DESKTOP, NW_ACT_DESKTOP)
 
 #define NW_PAUSE_ROW(...) { __VA_ARGS__ },
 static const NwPauseRow nw_pause_table[] = { NW_PAUSE_ROWS(NW_PAUSE_ROW) };
@@ -102,16 +102,13 @@ static void nw_pause_step(void *st, const NwMenuIn *in, uint32_t key, NwMenuOut 
     NwPauseState *s = st;
     const NwPauseRow *row = &nw_pause_table[s->row];
     if (key & (NW_KEY_UP | NW_KEY_DOWN)) {
-        s->row = nw_pause_next(s->row, key == NW_KEY_UP ? -1 : 1, in);
+        s->row = nw_pause_next(s->row, key & NW_KEY_UP ? -1 : 1, in);
         out->sound = NW_SOUND_MOVE;
     } else if (key == NW_KEY_OK) {
         out->sound = NW_SOUND_OK;
-        if (row->ask != NW_ASK_NONE) {
-            out->push = NW_SCREEN_QUESTION;
-            out->push_arg = row->ask;
-        } else {
-            out->act = row->act;
-        }
+        out->push = row->push;
+        out->push_arg = row->arg;
+        out->act = row->push == NW_SCREEN_NONE ? row->act : NW_ACT_NONE;
     } else if (key == NW_KEY_BACK) {
         out->pop = true;
         out->sound = NW_SOUND_BACK;
@@ -315,7 +312,7 @@ void nw_pause_draw(const NwPauseRow *rows, int count, int row, const NwMenuIn *i
         if (!nw_pause_shown(&rows[i], in)) {
             continue;
         }
-        nw_menu_text(p, in, NW_P(NW_P_ROW, rows[i].act), i == row ? NW_TONE_SELECTED : NW_TONE_LABEL, NW_ALIGN_LEFT,
+        nw_menu_text(p, in, NW_P(NW_P_ROW, i), i == row ? NW_TONE_SELECTED : NW_TONE_LABEL, NW_ALIGN_LEFT,
                      NW_ROW_SIZE, x + NW_ROW_IN, y + (high - nw_paint_cap(NW_ROW_SIZE)) * 0.5f,
                      room - NW_ROW_IN - 22.0f, &rows[i].text);
         if (i == row) {
@@ -323,6 +320,10 @@ void nw_pause_draw(const NwPauseRow *rows, int count, int row, const NwMenuIn *i
                            NW_WUMPA_SIZE, true);
         }
         y += step;
+    }
+    if (in->version) {
+        nw_paint_text(p, NW_SLOT(NW_SCREEN_SHARED, NW_SHARED_VERSION, 0), NW_TONE_DIM, NW_ALIGN_LEFT, 22.0f, x, 44.0f,
+                      p->right - p->margin - x, in->version, true);
     }
     const NwBarItem bar[] = { { "x", nw_word(NW_WORD_SELECT, in->language) },
                               { "t", nw_word(NW_WORD_BACK, in->language) } };

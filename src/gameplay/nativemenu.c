@@ -10,7 +10,9 @@
 #include "gameplay/gameplay.h"
 #include "gameplay/menupaint.h"
 #include "gameplay/menusave.h"
+#include "menus/link.h"
 #include "menus/menu.h"
+#include "menus/options.h"
 #include "menus/progress.h"
 #include "nups2/ps2ctl.h"
 #include "port/autosave.h"
@@ -24,18 +26,21 @@ extern struct nupad_s *Pad[2];
 extern char *LevelName[44][6];
 extern char *tRESUME[6], *tOPTIONS[6], *tWARPROOM[6], *tQUIT[6], *tRESTARTTRIAL[6], *tYES[6], *tNO[6];
 extern char *tCRYSTALS[6], *tGEMS[6], *tRELICS[6];
+extern char *tON[6], *tOFF[6], *tSURROUND[6], *tLANGUAGE[6], *LanguageName[6];
+extern u8 temp_surround, temp_music_volume;
 extern s32 Level, TimeTrial, GameMode, Paused, pause_dir, PLAYERCOUNT, LivesLost;
 extern s32 new_mode, new_level, fadeval, editor_active, cutmovie, stick_bits, stick_bits_db, last_hub, boss_dead;
 extern int cut_on;
 extern u64 LBIT;
 extern f32 tumble_time, tumble_duration;
-void NewMenu(struct cursor_s *cursor, s32 menu, s32 y, s32 level);
 void GameSfx(s32 sfx, struct nuvec_s *pos);
 void PauseGame(void);
 void ResetCheckpoint(s32 iRAIL, s32 iALONG, f32 fALONG, struct nuvec_s *pos);
+void GameAudioUpdate__retail(void);
 
 #define NW_MENU_PAUSE 3
-#define NW_MENU_OPTIONS 4
+#define NW_MENU_SOUND 5
+#define NW_MENU_SOUND_MUSIC 2
 #define NW_LEVEL_HUB 0x25
 #define NW_LEVEL_TITLE 0x23
 #define NW_PAUSED NW_HZ(25, 30)
@@ -52,6 +57,7 @@ static struct {
     uint16_t page;
     NwProgress progress;
     NwGameWords words;
+    NwMenuView view;
 } nw_native;
 
 bool nw_native_on(void)
@@ -62,31 +68,18 @@ bool nw_native_on(void)
     return nw_native.on;
 }
 
-static NwMenuIn nw_native_in(void)
+static bool nw_native_counted(void)
 {
-    return (NwMenuIn){
-        .language = nw_native.language,
-        .in_hub = Level == NW_LEVEL_HUB,
-        .time_trial = TimeTrial != 0,
-        .desktop = nw_menu_desktop(),
-        .version = nw_menu_version(),
-        .tick = nw_native.tick,
-        .width = nw_menupaint_width(),
-        .progress = &nw_native.progress,
-        .game = &nw_native.words,
-        .measure = nw_menupaint_letters,
-    };
+    return false;
 }
 
-static void nw_native_begin(struct cursor_s *cursor, int under, int screen, int arg)
+static void nw_native_speak(int l)
 {
-    const int l = Game.language;
-    nw_native.under = under;
     nw_native.language = l;
-    nw_native.tick = 0;
-    nw_native.page = 0;
     nw_native.words = (NwGameWords){
-        .level = Level == NW_LEVEL_HUB ? tWARPROOM[l] : (u32)Level < SDL_arraysize(LevelName) ? LevelName[Level][l] : "",
+        .level = Level == NW_LEVEL_HUB                     ? tWARPROOM[l]
+                 : (u32)Level < SDL_arraysize(LevelName) ? LevelName[Level][l]
+                                                         : "",
         .resume = tRESUME[l],
         .options = tOPTIONS[l],
         .warp_room = tWARPROOM[l],
@@ -97,14 +90,60 @@ static void nw_native_begin(struct cursor_s *cursor, int under, int screen, int 
         .crystals = tCRYSTALS[l],
         .gems = tGEMS[l],
         .relics = tRELICS[l],
+        .on = tON[l],
+        .off = tOFF[l],
+        .surround = tSURROUND[l],
+        .language = tLANGUAGE[l],
     };
+    SDL_memcpy(nw_native.words.languages, LanguageName, sizeof(nw_native.words.languages));
+}
+
+static NwMenuIn nw_native_in(void)
+{
+    if (nw_native.language != Game.language && (u32)Game.language < NW_WORD_LANGUAGES) {
+        nw_native_speak(Game.language);
+    }
+    nw_link_view(&nw_native.view);
+    nw_menusave_options(&nw_native.view.save);
+    if (!Game.vibration) {
+        nw_native.view.s.controls.rumble = 0;
+    }
+    return (NwMenuIn){
+        .language = nw_native.language,
+        .in_hub = Level == NW_LEVEL_HUB,
+        .time_trial = TimeTrial != 0,
+        .counted = nw_native_counted(),
+        .desktop = nw_menu_desktop(),
+        .version = nw_menu_version(),
+        .tick = nw_native.tick,
+        .width = nw_menupaint_width(),
+        .progress = &nw_native.progress,
+        .view = &nw_native.view,
+        .game = &nw_native.words,
+        .measure = nw_menupaint_letters,
+    };
+}
+
+static void nw_native_begin(struct cursor_s *cursor, int under, int screen, int arg)
+{
+    nw_native.under = under;
+    nw_native.tick = 0;
+    nw_native.page = 0;
+    nw_native_speak(Game.language);
     nw_menusave_progress(&nw_native.progress, Level);
     NwMenuIn in = nw_native_in();
     nw_menu_open(&nw_native.menu, &in, screen, arg);
+    nw_link_set_open(true);
     cursor->menu = NW_MENU_NATIVE;
 }
 
-void nw_native_take(struct cursor_s *cursor)
+static void nw_native_close(void)
+{
+    nw_menu_close(&nw_native.menu);
+    nw_link_set_open(false);
+}
+
+static void nw_native_take(struct cursor_s *cursor)
 {
     if (cursor->menu == NW_MENU_PAUSE && nw_native_on()) {
         nw_native_begin(cursor, NW_MENU_PAUSE, NW_SCREEN_PAUSE, 0);
@@ -156,15 +195,10 @@ static void nw_native_act(struct cursor_s *cursor, NwMenuAct act)
         if (nw_native.under == NW_MENU_PAUSE) {
             pause_dir = 2;
         } else {
-            nw_menu_close(&nw_native.menu);
+            nw_native_close();
             cursor->menu = (signed char)nw_native.under;
             cursor->item_frame = 0;
         }
-        break;
-    case NW_ACT_OPTIONS:
-        nw_menu_close(&nw_native.menu);
-        cursor->menu = NW_MENU_PAUSE;
-        NewMenu(cursor, NW_MENU_OPTIONS, -1, -1);
         break;
     case NW_ACT_WARP_ROOM:
         new_level = NW_LEVEL_HUB;
@@ -189,6 +223,20 @@ static void nw_native_act(struct cursor_s *cursor, NwMenuAct act)
     }
 }
 
+static bool nw_native_set(int row, int value)
+{
+    if (nw_row(row)->home == NW_HOME_SAVE) {
+        return nw_menusave_set(row, value);
+    }
+    if ((row != NW_ROW_RUMBLE || value > 0) && !nw_link_ask(row, value)) {
+        return false;
+    }
+    if (row == NW_ROW_RUMBLE) {
+        Game.vibration = value > 0;
+    }
+    return true;
+}
+
 static uint16_t nw_native_bits(uint32_t pad, s32 stick)
 {
     return (uint16_t)(pad & NW_PAD_DIRECTIONS ? pad : pad | (uint32_t)stick);
@@ -200,7 +248,7 @@ bool nw_native_proc(struct cursor_s *cursor, struct nupad_s *pad)
     uint16_t page = nw_native.page;
     nw_native.page = 0;
     if (cursor->menu != NW_MENU_NATIVE) {
-        nw_menu_close(&nw_native.menu);
+        nw_native_close();
         nw_native_take(cursor);
         return cursor->menu == NW_MENU_NATIVE;
     }
@@ -222,6 +270,9 @@ bool nw_native_proc(struct cursor_s *cursor, struct nupad_s *pad)
     NwMenuIn in = nw_native_in();
     NwMenuOut out;
     nw_menu_step(&nw_native.menu, &in, held, pressed, &out);
+    if (out.act == NW_ACT_SET && !nw_native_set(out.row, out.value)) {
+        out.sound = NW_SOUND_NONE;
+    }
     if (out.sound != NW_SOUND_NONE) {
         GameSfx(sfx[out.sound], NULL);
     }
@@ -238,6 +289,25 @@ void nw_native_draw(int paused)
     NwMenuIn in = nw_native_in();
     nw_menu_draw(&nw_native.menu, &in, &paint);
     nw_menupaint(&paint, nw_native.tick, behind, SDL_clamp(front, 0.0f, 1.0f));
+}
+
+void GameAudioUpdate(void)
+{
+    const struct cursor_s cursor = Cursor;
+    const u8 music = temp_music_volume, surround = temp_surround;
+    const bool heard = nw_options_chosen(&nw_native.menu) == NW_ROW_MUSIC;
+    if (heard) {
+        Cursor.menu = NW_MENU_SOUND;
+        Cursor.y = NW_MENU_SOUND_MUSIC;
+        temp_music_volume = Game.music_volume;
+        temp_surround = Game.surround;
+    }
+    GameAudioUpdate__retail();
+    if (heard) {
+        Cursor = cursor;
+        temp_music_volume = music;
+        temp_surround = surround;
+    }
 }
 
 void nw_native_input(void)
