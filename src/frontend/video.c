@@ -192,9 +192,27 @@ float nw_video_start(NwPlatform *p, NwSettings *s)
     return aspect;
 }
 
+#ifdef __APPLE__
+/* The green button and the menu bar change macOS' fullscreen without the port. */
+static void nw_video_space(NwSettings *s)
+{
+    bool full = SDL_GetWindowFlags(nw_video.platform->window) & SDL_WINDOW_FULLSCREEN;
+    if (full && s->window == NW_WINDOW_WINDOWED) {
+        s->window = NW_WINDOW_BORDERLESS;
+    } else if (!full && s->window != NW_WINDOW_WINDOWED) {
+        s->window = NW_WINDOW_WINDOWED;
+    }
+}
+#endif
+
 void nw_video_event(const SDL_Event *e)
 {
     NwSettings *s = nw_video.settings;
+#ifdef __APPLE__
+    if (s && (e->type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || e->type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN)) {
+        nw_video_space(s);
+    }
+#endif
     if (e->type != SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED || !s || e->window.data2 <= 0) {
         return;
     }

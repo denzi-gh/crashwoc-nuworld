@@ -179,6 +179,54 @@ jobs:
       - run: cmake --build --preset release
       - run: ctest --test-dir build/release --output-on-failure
 
+  macos:
+    runs-on: macos-15 # Apple Silicon
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          # clang 22 as on the other systems; Xcode's clang has its own version and code generation.
+          brew install llvm@22
+          command -v ninja || brew install ninja
+          echo "$(brew --prefix llvm@22)/bin" >> "$GITHUB_PATH"
+          echo "SDKROOT=$(xcrun --sdk macosx --show-sdk-path)" >> "$GITHUB_ENV"
+          python3 -m pip install -r tools/requirements.txt
+      - run: cmake --preset release
+      - run: cmake --build --preset release
+      - run: ctest --test-dir build/release --output-on-failure
+      - run: python3 tools/package.py stage build/release macos-arm64 dist
+      - name: Check the app
+        run: |
+          app=dist/crashwoc-nuworld-macos-arm64/NuWorld.app
+          plutil -lint "$app/Contents/Info.plist"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          version="$(python3 tools/package.py version --full)"
+          [[ "$("$app/Contents/MacOS/NuWorld" --version)" =~ ^"CrashWOC: NuWorld $version "[0-9a-f]{7}$ ]]
+      - name: Check default data folder
+        run: |
+          data="$HOME/Library/Application Support/crashwoc-nuworld"
+          test ! -e "$data"
+          status=0
+          dist/crashwoc-nuworld-macos-arm64/NuWorld.app/Contents/MacOS/NuWorld --verify > verify.log 2>&1 || status=$?
+          test "$status" = 1
+          grep -F "$data/disc/" verify.log
+      - name: Check the data image, the scenes and the boot without data
+        run: |
+          for mode in --check-data --check-scenes "--scene LEVELS/B/HUB/HUB.GSC" --boot-check; do
+            status=0
+            ./build/release/NuWorld --data-dir "$(mktemp -d)" $mode || status=$?
+            test "$status" = 2
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crashwoc-nuworld-macos-arm64
+          path: dist/crashwoc-nuworld-macos-arm64/
+
   sanitize:
     runs-on: ubuntu-22.04
     steps:
@@ -327,7 +375,7 @@ jobs:
 
 
   archive:
-    needs: [linux, windows-msvc]
+    needs: [linux, macos, windows-msvc]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:

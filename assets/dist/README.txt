@@ -10,6 +10,9 @@ Starting
   Windows: run NuWorld.exe. The exe is not signed, so Windows may warn about an
   unrecognised app: choose "More info", then "Run anyway".
   Linux: run ./NuWorld. Needs glibc 2.35 or newer (Ubuntu 22.04 or later) and OpenGL 3.3.
+  macOS: Apple Silicon and macOS 14 or newer. Move NuWorld.app to Applications first, or it
+  cannot update itself. The app is not notarized, so macOS blocks its first start: open
+  System Settings > Privacy & Security, scroll down to NuWorld and choose "Open Anyway".
   On the first start NuWorld asks for the disc image, checks it and imports it.
 
 Keys
@@ -17,12 +20,14 @@ Keys
   F2   Crash's movement
   F11  fullscreen
   F12  screenshot
+  On a Mac keyboard hold fn as well.
 
 Data folder (settings.toml, saves, screenshots, nuworld.log)
   Windows: %APPDATA%\crashwoc-nuworld\
   Linux:   ~/.local/share/crashwoc-nuworld/
-  Portable: put an empty portable.txt next to the executable; the data then goes to
-  user/ beside it.
+  macOS:   ~/Library/Application Support/crashwoc-nuworld/
+  Portable: put an empty portable.txt next to the executable (macOS: next to
+  NuWorld.app); the data then goes to user/ beside it.
 
 Feedback and bugs
   F1 > Help in the game, or https://github.com/denzi-gh/crashwoc-nuworld/issues

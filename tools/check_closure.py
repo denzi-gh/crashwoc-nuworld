@@ -48,6 +48,8 @@ def symbols(nm: str, objects: list[str]) -> tuple[set[str], set[str]]:
         if len(parts) < 2 or parts[0].endswith(":"):
             continue
         name = parts[0].removeprefix("__imp_")
+        if sys.platform == "darwin":
+            name = name.removeprefix("_")
         (undefined if parts[1] in ("U", "u") else defined).add(name)
     return defined, undefined
 
