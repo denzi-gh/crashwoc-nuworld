@@ -14,5 +14,9 @@ typedef struct NwPlatform {
 bool nw_platform_init(NwPlatform *p, const char *title, int width, int height);
 void nw_platform_shutdown(NwPlatform *p);
 void nw_platform_gl_debug(bool on);
+/* For SDL_EVENT_RENDER_DEVICE_RESET: SDL made a new context (Android), or nw_platform_gl_lose asked for one. */
+bool nw_platform_gl_restore(NwPlatform *p);
+/* A lost context to try on the PC: the event above, and a new context when it is handled. */
+void nw_platform_gl_lose(void *user);
 
 #endif
