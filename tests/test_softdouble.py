@@ -34,6 +34,23 @@ class Rewrite(unittest.TestCase):
         self.assertIn("declare float @nw_sd_to_f32(double)", out)
         self.assertEqual(out.count("declare"), 3)
 
+    def test_newlib_keeps_its_double_arithmetic(self):
+        body = [f"  %{i} = tail call double @llvm.experimental.constrained.{op}.f64(double %a, double %b, {MD}) #9"
+                for i, op in enumerate(("fadd", "fsub", "fmul", "fdiv"), 3)]
+        ir = fn(*body, "  ret float %0")
+        self.assertEqual(tool.rewrite(ir, double=False), ir)
+        self.assertEqual(tool.rewrite(ir).count("@nw_sd_"), 8)
+        less = fn("  %3 = tail call i1 @llvm.experimental.constrained.fcmps.f64(double %a, double 0.000000e+00, "
+                  'metadata !"olt", metadata !"fpexcept.maytrap") #9')
+        self.assertEqual(tool.rewrite(less), less)
+        out = tool.rewrite(less, double=False)
+        self.assertIn("  %nw.flush.1.0 = call double @nw_fp_f64_flush(double %a)\n  %3 = tail call i1 ", out)
+        self.assertIn('.fcmps.f64(double %nw.flush.1.0, double 0.000000e+00, metadata !"olt", metadata ', out)
+        trunc = fn(f"  %3 = tail call float @llvm.experimental.constrained.fptrunc.f32.f64(double %a, {MD}) #9")
+        self.assertIn("@nw_sd_to_f32(double %a)", tool.rewrite(trunc, double=False))
+        self.assertTrue(tool.LIBM_UNIT.search("gen/sdk/newlib/libm/math/s_sin.wrap.c"))
+        self.assertFalse(tool.LIBM_UNIT.search("gen/sdk/newlib/libc/stdlib/rand.wrap.c"))
+
     def test_float_arithmetic_goes_through_the_ee_fpu(self):
         ir = fn(f"  %3 = tail call float @llvm.experimental.constrained.fadd.f32(float %0, float 1.0, {MD}) #9",
                 f"  %4 = tail call float @llvm.experimental.constrained.fsub.f32(float %3, float %0, {MD}) #9",
@@ -66,10 +83,39 @@ class Rewrite(unittest.TestCase):
         ir = fn("  %3 = tail call i1 @llvm.experimental.constrained.fcmps.f64(double 1.0, double 2.0, "
                 'metadata !"olt", metadata !"fpexcept.maytrap") #9',
                 f"  %4 = tail call double @llvm.experimental.constrained.sitofp.f64.i32(i32 7, {MD}) #9",
-                "  %5 = tail call i32 @llvm.experimental.constrained.fptosi.i32.f64(double %4, "
+                "  %5 = tail call double @llvm.experimental.constrained.floor.f64(double %4, "
                 'metadata !"fpexcept.maytrap")',
+                "  %6 = tail call float @llvm.experimental.constrained.fmul.f32(float %0, float %0, "
+                f"{MD})",
+                f"  %7 = tail call float @llvm.experimental.constrained.sitofp.f32.i16(i16 7, {MD})",
                 "  ret float %0")
         self.assertEqual(tool.rewrite(ir), ir)
+
+    def test_what_processors_answer_differently_goes_through_helpers(self):
+        maytrap = 'metadata !"fpexcept.maytrap"'
+        ir = fn(f"  %3 = tail call i32 @llvm.experimental.constrained.fptosi.i32.f32(float %0, {maytrap}) #9, !dbg !5",
+                f"  %4 = tail call i32 @llvm.experimental.constrained.fptoui.i32.f64(double 3.0, {maytrap}) #9",
+                f"  %5 = tail call i8 @llvm.experimental.constrained.fptoui.i8.f32(float %0, {maytrap}) #9",
+                f"  %6 = tail call i16 @llvm.experimental.constrained.fptosi.i16.f32(float %0, {maytrap}) #9",
+                f"  %7 = tail call float @llvm.experimental.constrained.minnum.f32(float %0, float 1.0, {maytrap}) #9",
+                f"  %8 = tail call double @llvm.experimental.constrained.maxnum.f64(double 1.0, double 2.0, {maytrap})",
+                "  %9 = tail call float @sqrtf(float noundef %7) #9",
+                "  %10 = tail call i32 @lroundf(float noundef %9) #9",
+                "  ret float %9") + "\ndeclare dllimport float @sqrtf(float noundef) local_unnamed_addr #1"
+        for fpu in (True, False):
+            with self.subTest(fpu=fpu):
+                out = tool.rewrite(ir, fpu)
+                self.assertIn("%3 = tail call i32 @nw_fp_f32_s32(float %0) #9, !dbg !5", out)
+                self.assertIn("%4 = tail call i32 @nw_fp_f64_u32(double 3.0) #9", out)
+                self.assertIn("%5 = tail call i8 @nw_fp_f32_i8(float %0) #9", out)
+                self.assertIn("%6 = tail call i16 @nw_fp_f32_i16(float %0) #9", out)
+                self.assertIn("%7 = tail call float @nw_fp_f32_min(float %0, float 1.0) #9", out)
+                self.assertIn("%8 = tail call double @nw_fp_f64_max(double 1.0, double 2.0)", out)
+                self.assertIn("%9 = tail call float @nw_fp_sqrtf(float noundef %7) #9", out)
+                self.assertIn("declare float @nw_fp_sqrtf(float noundef)", out)
+                self.assertIn("%10 = tail call i32 @nw_fp_lroundf(float noundef %9) #9", out)
+                self.assertIn("declare i16 @nw_fp_f32_i16(float)", out)
+                self.assertNotIn("constrained", out)
 
     def test_unsupported_double_operations_fail(self):
         for line in (f"  %3 = tail call double @llvm.experimental.constrained.sqrt.f64(double 2.0, {MD})",
@@ -78,6 +124,12 @@ class Rewrite(unittest.TestCase):
                      f"<2 x double> %b, {MD})",
                      "  %3 = fadd double 1.0, 2.0",
                      "  %3 = fptrunc double 1.0 to float",
+                     "  %3 = fptosi float %0 to i32",
+                     "  %3 = tail call float @llvm.minnum.f32(float %0, float 1.0)",
+                     f"  %3 = tail call i64 @llvm.experimental.constrained.lround.i64.f32(float %0, {MD})",
+                     f"  %3 = tail call float @llvm.experimental.constrained.maximum.f32(float %0, float %0, {MD})",
+                     "  %3 = tail call <2 x i32> @llvm.experimental.constrained.fptosi.v2i32.v2f32(<2 x float> %a, "
+                     f"{MD})",
                      f"  %3 = tail call float @llvm.experimental.constrained.pow.f32(float %0, float %0, {MD})"):
             with self.subTest(line=line), self.assertRaises(tool.Unsupported):
                 tool.rewrite(fn(line, "  ret float %0"))

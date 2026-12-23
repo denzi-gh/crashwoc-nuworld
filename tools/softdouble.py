@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Compiler launcher: double arithmetic and C runtime float calls go through src/hle/eedouble.c."""
+"""Compiler launcher: double arithmetic and C runtime float calls go through src/hle/eedouble.c, what processors answer
+differently through src/hle/fpconv.c."""
 from __future__ import annotations
 
 import re
@@ -36,13 +37,21 @@ HELPER_DECLS = {
     "nw_fpu_sub": "float @nw_fpu_sub(float, float)",
     "nw_fpu_div": "float @nw_fpu_div(float, float)",
     "nw_fpu_sqrt": "float @nw_fpu_sqrt(float)",
+    "nw_fp_f64_flush": "double @nw_fp_f64_flush(double)",
 }
-# Exact in any rounding.
-EXACT = {"fpext", "fcmp", "fcmps", "fptosi", "fptoui", "floor", "ceil", "trunc", "round", "roundeven", "maxnum",
-         "minnum", "maximum", "minimum", "lround", "llround"}
-EXACT_INT = re.compile(r"f64\.i(8|16|32)$")
+for _f, _t in (("f32", "float"), ("f64", "double")):
+    for _op in ("min", "max"):
+        HELPERS[_op + "num", _f] = (f"nw_fp_{_f}_{_op}", 2)
+        HELPER_DECLS[f"nw_fp_{_f}_{_op}"] = f"{_t} @nw_fp_{_f}_{_op}({_t}, {_t})"
+    for _s, _n in ((s, n) for s in "su" for n in (8, 16, 32, 64)):
+        _name = f"nw_fp_{_f}_{_s if _n > 16 else 'i'}{_n}"
+        HELPERS[f"fpto{_s}i", f"i{_n}.{_f}"] = (_name, 1)
+        HELPER_DECLS[_name] = f"i{_n} @{_name}({_t})"
+# Exact in any rounding, and the same from every processor.
+EXACT = {"fpext", "fcmp", "fcmps", "floor", "ceil", "trunc", "round"}
+EXACT_INT = re.compile(r"f(32|64)\.i(8|16|32)$")
 PLAIN = re.compile(r"=\s*(?:f(?:add|sub|mul|div|rem)\b[^=]*\bdouble\b|frem\b|fptrunc\s+(?:<[^>]*>\s*)?double\b|"
-                   r"[su]itofp\s+(?:<[^>]*>\s*)?i64\b)")
+                   r"[su]itofp\s+(?:<[^>]*>\s*)?i64\b|fpto[su]i\b)|@llvm\.(?:m(?:in|ax)(?:num|imum)|fpto[su]i\.sat)\.")
 # Lowered to C runtime calls after the rewrite.
 LIBM = re.compile(r"@llvm\.(?:experimental\.constrained\.)?(?:sin|cos|tan|asin|acos|atan|atan2|sinh|cosh|tanh|exp|"
                   r"exp2|exp10|log|log2|log10|pow|powi|frem)\.")
@@ -59,12 +68,18 @@ COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
 # One system's headers send a call through another name: Windows' hypot through _hypot, glibc's atof through strtod.
 TWIN = re.compile(r"(?<!\w)@_(hypotf?)(?![\w.$])")
 THROUGH = {"atof": "strtod"}
+# -fmath-errno keeps these calls on every system.
+LIBC = re.compile(r"@(sqrtf|lroundf)(?![\w.$])")
 
 
 FPU = {"fadd", "fsub", "fdiv", "sqrt"}
 PLAIN_FLOAT = re.compile(r"=\s*f(?:add|sub|div)\b[^=]*\bfloat\b|@llvm\.sqrt\.v\d+f32\(")
 SQRT = "@llvm.sqrt.f32("
 VU0 = re.compile(r"vu0", re.I)
+# src/hle/libm.c sets their mode, in which a denormal does not compare as 0.
+LIBM_UNIT = re.compile(r"/newlib/libm/")
+DOUBLE = {"fadd", "fsub", "fmul", "fdiv"}
+COMPARE = re.compile(r"@llvm\.experimental\.constrained\.fcmps?\.f64\(")
 
 
 class Unsupported(Exception):
@@ -88,18 +103,19 @@ def operands(text: str, start: int) -> tuple[list[str], int]:
     raise Unsupported("unterminated call")
 
 
-def rewrite_line(line: str, fn: str, used: set[str], fpu: bool = True) -> str:
+def rewrite_line(line: str, fn: str, used: set[str], fpu: bool = True, double: bool = True) -> str:
     out, pos = [], 0
     for m in CONSTRAINED.finditer(line):
         op, over = m.group(1), m.group(2)
         helper = HELPERS.get((op, over))
-        if helper is not None and over == "f32" and not fpu:
+        if op in FPU and over == "f32" and not fpu or op in DOUBLE and over == "f64" and not double:
             continue
         if helper is None:
             if fpu and op in FPU and over.endswith("f32"):
                 raise Unsupported(f"{fn}: no EE float for {op}.{over}")
-            if "f64" in over and op not in EXACT and not (op in ("sitofp", "uitofp") and EXACT_INT.search(over)):
-                raise Unsupported(f"{fn}: no software double for {op}.{over}")
+            if op not in EXACT and not (op in ("sitofp", "uitofp") and EXACT_INT.search(over)) and not (
+                    op in {"fmul", *FPU} and over.endswith("f32")):
+                raise Unsupported(f"{fn}: no helper for {op}.{over}")
             continue
         name, n = helper
         args, end = operands(line, m.end() - 1)
@@ -111,7 +127,19 @@ def rewrite_line(line: str, fn: str, used: set[str], fpu: bool = True) -> str:
     return "".join(out)
 
 
-def rewrite(ir: str, fpu: bool = True, hosts: set[str] | None = None) -> str:
+def flush(line: str, i: int, used: set[str]) -> str:
+    m = COMPARE.search(line)
+    args, end = operands(line, m.end() - 1)
+    calls = []
+    for k in (0, 1):
+        if "%" in args[k]:
+            calls.append(f"  %nw.flush.{i}.{k} = call double @nw_fp_f64_flush({args[k]})\n")
+            args[k] = f"double %nw.flush.{i}.{k}"
+            used.add("nw_fp_f64_flush")
+    return f"{''.join(calls)}{line[:m.end()]}{', '.join(args)}{line[end - 1:]}"
+
+
+def rewrite(ir: str, fpu: bool = True, hosts: set[str] | None = None, double: bool = True) -> str:
     lines = ir.split("\n")
     defined = {m.group(1) for line in lines if (m := DEFINE.match(line))}
     used: set[str] = set()
@@ -139,9 +167,11 @@ def rewrite(ir: str, fpu: bool = True, hosts: set[str] | None = None) -> str:
                 lines[i] = line = line.replace(SQRT, "@nw_fpu_sqrt(")
                 used.add("nw_fpu_sqrt")
             if "@llvm.experimental.constrained." in line:
-                lines[i] = line = rewrite_line(line, fn, used, fpu)
+                lines[i] = line = rewrite_line(line, fn, used, fpu, double)
+                if not double and COMPARE.search(line):
+                    lines[i] = line = flush(line, i, used)
         if "@" in line:
-            host = HOST_REF.sub(wrap, line)
+            host = HOST_REF.sub(wrap, LIBC.sub(r"@nw_fp_\1", line))
             if hosts is not None:
                 hosts.update(TWIN.findall(line))
             if host != line and line.startswith("declare dllimport "):
@@ -225,8 +255,8 @@ def main(argv: list[str]) -> int:
         return r.returncode
     hosts: set[str] = set()
     try:
-        ll.write_text(rewrite(ll.read_text(encoding="utf-8"), not VU0.search(Path(src).name), hosts),
-                      encoding="utf-8", newline="\n")
+        ll.write_text(rewrite(ll.read_text(encoding="utf-8"), not VU0.search(Path(src).name), hosts,
+                              not LIBM_UNIT.search(Path(src).as_posix())), encoding="utf-8", newline="\n")
         check_host(src, hosts, host_list())
     except Unsupported as e:
         print(f"{src}: softdouble: {e}", file=sys.stderr)
