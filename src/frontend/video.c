@@ -142,7 +142,7 @@ static void nw_video_gpus(const char *gpu)
 {
     SDL_strlcpy(nw_video.facts.card_used, gpu, sizeof(nw_video.facts.card_used));
     nw_video.facts.cards = nw_gpu_list(nw_video.facts.card);
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__)
     nw_video.facts.can_pick_card = true;
 #endif
     for (int i = 0; i < nw_video.facts.cards; i++) {

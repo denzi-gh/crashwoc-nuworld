@@ -137,7 +137,7 @@ typedef struct NwRow {
     X(HUD, VIDEO, CHOICE, SETTINGS, NOW, FREE, "Settings/Video", "HUD", hud, NW_CHOICES(nw_row_huds)) \
     X(GRAPHICS_CARD, VIDEO, CHOICE, SETTINGS, NEXT_START, FREE, "Settings/Video", "Graphics card", gpu, \
       NW_CHOICES(nw_row_cards), \
-      .hint = "Auto lets Windows and the graphics driver choose; NuWorld asks for the faster card.") \
+      .hint = "Auto lets the system and the graphics driver choose; NuWorld asks for the faster card.") \
     S(IMAGE, VIDEO, "Settings/Video", "Image") \
     X(INTERNAL_SCALE, VIDEO, CHOICE, SETTINGS, NOW, FREE, "Settings/Video", "Internal scale", scale, \
       NW_CHOICES(nw_row_scales)) \

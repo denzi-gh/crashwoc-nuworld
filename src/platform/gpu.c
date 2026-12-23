@@ -96,6 +96,7 @@ static bool nw_gpu_card(IDXGIFactory6 *f, DXGI_GPU_PREFERENCE preference, char *
 }
 #endif
 
+#ifndef __linux__
 int nw_gpu_list(char names[NW_GPU_CARDS][NW_GPU_NAME])
 {
     int n = 0;
@@ -125,6 +126,7 @@ int nw_gpu_list(char names[NW_GPU_CARDS][NW_GPU_NAME])
 #endif
     return n;
 }
+#endif
 
 void nw_gpu_prefer(const char *name)
 {
