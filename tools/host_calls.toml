@@ -16,7 +16,8 @@ why = "the numbers in the disc's text files: both libraries round decimal text c
 source = "src/gameplay/jetpack.c"
 calls = { powf = 2 }
 simulation = true
-why = "three fixed input pairs per rate: the same bits on Windows with and without FMA3 and on glibc 2.35 and 2.41"
+why = """every profile's own settings: the same bits on Windows with and without FMA3, on glibc 2.35 and 2.41 and on
+arm64; six of the 4406 inputs a custom slider reaches are a float step apart between Windows and glibc"""
 
 [[unit]]
 source = "src/gameplay/bosspics.c"

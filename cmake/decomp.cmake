@@ -120,7 +120,7 @@ set(nw_decomp_flags
   -Werror=int-to-pointer-cast -Werror=incompatible-pointer-types -Werror=incompatible-function-pointer-types
   -Werror=return-type)
 
-list(APPEND nw_decomp_flags -ffp-exception-behavior=maytrap)
+list(APPEND nw_decomp_flags -ffp-exception-behavior=maytrap -fmath-errno)
 # A local retail reads before setting it is 0 with every compiler (the known ones: NW_HOST_INIT, NW_HOST_KEPT).
 list(APPEND nw_decomp_flags -ftrivial-auto-var-init=zero)
 # The decomp's libm, not values clang folds with the build machine's libm (glibc and UCRT differ).
@@ -150,8 +150,9 @@ target_link_libraries(nuworld_data PUBLIC nuworld_port)
 # No LTO: the data image defines its roots as raw bytes.
 set(nw_game_sources ${nw_dataimage} src/gfx/dma.c src/gfx/fx2.c src/gfx/nulight.c src/gfx/nurndr.c src/gfx/nustream.c
   src/gfx/numtl.c src/gfx/nutex.c src/gfx/nuwater.c src/gfx/ps2txtr.c src/gfx/ptl.c src/hle/asmmem.c src/hle/asmstrm.c
-  src/hle/eefloat.c src/hle/nuanim.c src/hle/nucamvu0.c src/hle/numath.c src/hle/numtxvu0.c src/hle/nuplnvu0.c
-  src/hle/nuvecvu0.c src/port/fptrap.c src/port/game.c src/port/gcutscn.c src/port/heap.c src/port/nuanim.c
+  src/hle/eefloat.c src/hle/libm.c src/hle/nuanim.c src/hle/nucamvu0.c src/hle/numath.c src/hle/numtxvu0.c
+  src/hle/nuplnvu0.c src/hle/nuvecvu0.c
+  src/port/fptrap.c src/port/game.c src/port/gcutscn.c src/port/heap.c src/port/nuanim.c
   src/port/hz.c src/port/nudat.c src/port/nuerror.c src/port/nugscn.c src/port/rev.c
   src/port/nuhgobj.c src/port/level.c src/port/options.c src/port/padscript.c src/port/presence.c
   src/port/capture.c src/port/disc.c src/port/dump.c src/port/ps2video.c src/port/saves.c src/port/scene.c src/port/shadcom.c
@@ -347,6 +348,25 @@ if(NUWORLD_TESTS)
   target_compile_options(nuworld_test_math PRIVATE -Wall -Wextra)
   target_link_libraries(nuworld_test_math PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
   add_test(NAME math COMMAND nuworld_test_math)
+  add_executable(nuworld_test_libm tests/c/test_libm.c)
+  target_include_directories(nuworld_test_libm PRIVATE ${nw_decomp_includes})
+  target_compile_definitions(nuworld_test_libm PRIVATE NW_HOST)
+  target_compile_options(nuworld_test_libm PRIVATE -Wall -Wextra)
+  target_link_libraries(nuworld_test_libm PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
+  add_test(NAME libm COMMAND nuworld_test_libm)
+  add_library(nuworld_test_fpops OBJECT tests/c/fpops.c tests/c/fpops_vu0.c src/hle/eefloat.c src/hle/numtxvu0.c)
+  add_dependencies(nuworld_test_fpops nuworld_gen)
+  target_include_directories(nuworld_test_fpops PRIVATE ${nw_decomp_includes})
+  target_compile_options(nuworld_test_fpops PRIVATE ${nw_decomp_flags} -Wall -Wextra -fno-sanitize=float-cast-overflow)
+  set_target_properties(nuworld_test_fpops PROPERTIES
+    C_COMPILER_LAUNCHER "${Python3_EXECUTABLE};${nw_tools}/softdouble.py")
+  set_property(SOURCE tests/c/fpops.c tests/c/fpops_vu0.c APPEND PROPERTY OBJECT_DEPENDS ${nw_tools}/softdouble.py)
+  add_executable(nuworld_test_fp tests/c/test_fp.c $<TARGET_OBJECTS:nuworld_test_fpops>)
+  target_compile_options(nuworld_test_fp PRIVATE -Wall -Wextra)
+  target_link_libraries(nuworld_test_fp PRIVATE nuworld_port)
+  foreach(part game helpers atof)
+    add_test(NAME fp-${part} COMMAND nuworld_test_fp ${part})
+  endforeach()
   add_executable(nuworld_test_hz tests/c/test_hz.c)
   target_include_directories(nuworld_test_hz PRIVATE ${nw_decomp_includes})
   target_compile_definitions(nuworld_test_hz PRIVATE NW_HOST)
@@ -389,12 +409,12 @@ if(NUWORLD_TESTS)
   target_compile_options(nuworld_test_fptrap PRIVATE -Wall -Wextra)
   target_link_libraries(nuworld_test_fptrap PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
   add_test(NAME fp-traps COMMAND nuworld_test_fptrap)
-  set_tests_properties(fp-traps PROPERTIES ENVIRONMENT NUWORLD_FP_TRAPS=1
+  set_tests_properties(fp-traps PROPERTIES ENVIRONMENT NUWORLD_FP_TRAPS=1 SKIP_RETURN_CODE 77
     PASS_REGULAR_EXPRESSION "fp trap: invalid operation at .*nuworld_test_fptrap")
   add_test(NAME fp-traps-off COMMAND nuworld_test_fptrap)
   set_tests_properties(fp-traps-off PROPERTIES ENVIRONMENT NUWORLD_FP_TRAPS=0)
   add_test(NAME fp-traps-all COMMAND nuworld_test_fptrap)
-  set_tests_properties(fp-traps-all PROPERTIES ENVIRONMENT NUWORLD_FP_TRAPS=all
+  set_tests_properties(fp-traps-all PROPERTIES ENVIRONMENT NUWORLD_FP_TRAPS=all SKIP_RETURN_CODE 77
     PASS_REGULAR_EXPRESSION "fp trap: invalid operation at .*fptrap: the game thread returned")
 
   add_executable(nuworld_test_nugscn tests/c/test_nugscn.c)

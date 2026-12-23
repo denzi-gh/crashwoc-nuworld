@@ -2,20 +2,16 @@
 #include <stdint.h>
 #include <string.h>
 
-#if defined(__x86_64__) || defined(_M_X64)
-#include <xmmintrin.h>
+#include "hle/fpmode.h"
 
 #pragma STDC FENV_ACCESS ON
 
-#define NW_FPU_NEAREST(expr) \
-    unsigned csr = _mm_getcsr(); \
-    _mm_setcsr(csr & ~0x6000u); \
+#define NW_FPU_NEAREST(expr, numbers) \
+    unsigned mode = nw_fp_get(); \
+    nw_fp_set(nw_fp_nearest(mode)); \
     float r = (expr); \
-    _mm_setcsr(csr); \
-    return r
-#else
-#define NW_FPU_NEAREST(expr) return (expr)
-#endif
+    nw_fp_set(mode); \
+    return NW_FP_NAN(r, numbers)
 
 static void nw_fpu_guard(float *d, float *t)
 {
@@ -39,18 +35,20 @@ static void nw_fpu_guard(float *d, float *t)
 float nw_fpu_add(float a, float b)
 {
     nw_fpu_guard(&a, &b);
-    return a + b;
+    float r = a + b;
+    return NW_FP_NAN(r, a == a && b == b);
 }
 
 float nw_fpu_sub(float a, float b)
 {
     nw_fpu_guard(&a, &b);
-    return a - b;
+    float r = a - b;
+    return NW_FP_NAN(r, a == a && b == b);
 }
 
 float nw_fpu_div(float a, float b)
 {
-    NW_FPU_NEAREST(a / b);
+    NW_FPU_NEAREST(a / b, a == a && b == b);
 }
 
 float nw_fpu_sqrt(float x)
@@ -62,5 +60,5 @@ float nw_fpu_sqrt(float x)
         memcpy(&x, &bits, sizeof(bits));
         return x;
     }
-    NW_FPU_NEAREST(sqrtf(fabsf(x)));
+    NW_FPU_NEAREST(sqrtf(fabsf(x)), 0);
 }
