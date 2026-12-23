@@ -60,6 +60,7 @@ typedef ptrdiff_t GLsizeiptr;
 #define GL_SHORT 0x1402
 #define GL_UNSIGNED_SHORT 0x1403
 #define GL_UNSIGNED_INT 0x1405
+#define GL_RED 0x1903
 #define GL_RGBA 0x1908
 #define GL_FLOAT 0x1406
 #define GL_LINE 0x1B01
@@ -116,6 +117,7 @@ typedef ptrdiff_t GLsizeiptr;
 #define GL_RED_INTEGER 0x8D94
 #define GL_RGBA_INTEGER 0x8D99
 #define GL_TEXTURE_BUFFER 0x8C2A
+#define GL_MAX_TEXTURE_BUFFER_SIZE 0x8C2B
 #define GL_RGBA32F 0x8814
 #define GL_R32F 0x822E
 
@@ -125,7 +127,6 @@ typedef ptrdiff_t GLsizeiptr;
     X(void, glClearColor, (GLfloat r, GLfloat g, GLfloat b, GLfloat a)) \
     X(void, glViewport, (GLint x, GLint y, GLsizei w, GLsizei h)) \
     X(void, glScissor, (GLint x, GLint y, GLsizei w, GLsizei h)) \
-    X(void, glClearDepth, (GLdouble depth)) \
     X(const GLubyte *, glGetString, (GLenum name)) \
     X(GLenum, glGetError, (void)) \
     X(void, glGetIntegerv, (GLenum pname, GLint *data)) \
@@ -140,7 +141,6 @@ typedef ptrdiff_t GLsizeiptr;
     X(void, glClearStencil, (GLint s)) \
     X(void, glBlendFuncSeparate, (GLenum srgb, GLenum drgb, GLenum salpha, GLenum dalpha)) \
     X(void, glBlendEquationSeparate, (GLenum rgb, GLenum alpha)) \
-    X(void, glPolygonMode, (GLenum face, GLenum mode)) \
     X(void, glPixelStorei, (GLenum pname, GLint param)) \
     X(void, glReadPixels, (GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, void *data)) \
     X(void, glGenTextures, (GLsizei n, GLuint *textures)) \
@@ -221,7 +221,6 @@ NW_GL_FUNCTIONS(NW_GL_DECLARE)
 #define glClearColor nw_glClearColor
 #define glViewport nw_glViewport
 #define glScissor nw_glScissor
-#define glClearDepth nw_glClearDepth
 #define glGetString nw_glGetString
 #define glGetError nw_glGetError
 #define glGetIntegerv nw_glGetIntegerv
@@ -236,7 +235,6 @@ NW_GL_FUNCTIONS(NW_GL_DECLARE)
 #define glClearStencil nw_glClearStencil
 #define glBlendFuncSeparate nw_glBlendFuncSeparate
 #define glBlendEquationSeparate nw_glBlendEquationSeparate
-#define glPolygonMode nw_glPolygonMode
 #define glPixelStorei nw_glPixelStorei
 #define glReadPixels nw_glReadPixels
 #define glGenTextures nw_glGenTextures
@@ -300,7 +298,27 @@ NW_GL_FUNCTIONS(NW_GL_DECLARE)
 #define glFramebufferRenderbuffer nw_glFramebufferRenderbuffer
 #define glBlitFramebuffer nw_glBlitFramebuffer
 
-/* Needs a current GL context. */
+typedef enum NwGlDialect {
+    NW_GL_33, /* OpenGL 3.3 core: Windows, Linux */
+    NW_GL_41, /* OpenGL 4.1 core: macOS */
+    NW_GL_ES, /* OpenGL ES 3.2: Android */
+    NW_GL_DIALECTS
+} NwGlDialect;
+
+/* The system's own unless set before the window is made. */
+void nw_gl_set_dialect(NwGlDialect dialect);
+/* "3.3", "4.1" or "es". */
+bool nw_gl_parse_dialect(const char *text, NwGlDialect *dialect);
+bool nw_gl_es(void);
+const char *nw_gl_name(void);
+/* SDL's context attributes for the dialect, before the window is made. */
+void nw_gl_attributes(void);
+/* A shader's first lines: its version and, in ES, the precisions. */
+const char *nw_gl_glsl(void);
+/* Needs a current GL context of the dialect. */
 bool nw_gl_load(void);
+void nw_gl_clear_depth(double depth);
+/* Triangles as their edges; ES has only filled ones. */
+void nw_gl_wireframe(bool on);
 
 #endif

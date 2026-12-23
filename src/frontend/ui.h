@@ -19,6 +19,8 @@ typedef enum NwUiFont {
 
 bool nw_ui_init(NwPlatform *p, bool compact);
 void nw_ui_shutdown(void);
+/* In a new context after the old one was lost, before anything else is made in it. */
+bool nw_ui_restore(void);
 
 void nw_ui_event(const SDL_Event *e);
 

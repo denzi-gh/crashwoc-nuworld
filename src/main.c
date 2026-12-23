@@ -11,6 +11,7 @@
 #include "frontend/ui.h"
 #include "frontend/wizard.h"
 #include "gfx/gl.h"
+#include "gfx/vu.h"
 #include "platform/buildid.h"
 #include "platform/crash.h"
 #include "platform/discord.h"
@@ -850,6 +851,15 @@ static bool nw_window_open(NwPlatform *p, const char *data_dir)
     return nw_platform_init(p, NW_APP_NAME, 1280, 720) && nw_window_ready(p, data_dir);
 }
 
+static bool nw_window_restore(NwPlatform *p)
+{
+    if (nw_platform_gl_restore(p) && nw_debug_restore() && nw_backend_restore()) {
+        return true;
+    }
+    nw_log_error(NW_LOG_GL, "no new context: %s", SDL_GetError());
+    return false;
+}
+
 static void nw_window_close(NwPlatform *p)
 {
     nw_debug_shutdown();
@@ -1296,6 +1306,7 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     }
     nw_rowpanel_menu("Debug");
     nw_backend_debug_menu();
+    nw_debug_action("Debug", "Lose the Graphics Context", SDL_SCANCODE_UNKNOWN, nw_platform_gl_lose, NULL);
     {
         char *root = nw_data_root(data_dir);
         nw_help_start(platform.window, root);
@@ -1341,6 +1352,10 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         while (SDL_PollEvent(&event)) {
             if (!nw_debug_event(&event) && event.type == SDL_EVENT_QUIT) {
                 running = false;
+            }
+            if (event.type == SDL_EVENT_RENDER_DEVICE_RESET && !nw_window_restore(&platform)) {
+                running = false;
+                break;
             }
             nw_input_event(&event);
             nw_video_event(&event);
@@ -1693,6 +1708,13 @@ static int nw_setup(const char *data_dir, int max_frames, NwPlatform *window)
         while (SDL_PollEvent(&event)) {
             nw_ui_event(&event);
             nw_wizard_event(wizard, &event);
+            if (event.type == SDL_EVENT_RENDER_DEVICE_RESET) {
+                nw_wizard_restore(wizard);
+                if (!nw_platform_gl_restore(&platform) || !nw_ui_restore()) {
+                    nw_log_error(NW_LOG_GL, "no new context: %s", SDL_GetError());
+                    result = NW_WIZARD_QUIT;
+                }
+            }
             if (event.type == SDL_EVENT_QUIT) {
                 result = NW_WIZARD_QUIT;
             }
@@ -1767,7 +1789,8 @@ int main(int argc, char *argv[])
              strcmp(argv[i], "--aspect") == 0 || strcmp(argv[i], "--revision") == 0 ||
              strcmp(argv[i], "--overlay") == 0 || strcmp(argv[i], "--log") == 0 ||
              strcmp(argv[i], "--log-file") == 0 || strcmp(argv[i], "--crash-test") == 0 ||
-             strcmp(argv[i], "--holiday") == 0) &&
+             strcmp(argv[i], "--holiday") == 0 || strcmp(argv[i], "--gl") == 0 ||
+             strcmp(argv[i], "--gl-texels") == 0) &&
             i + 1 >= argc) {
             fprintf(stderr, NW_APP_NAME ": %s needs a value\n", argv[i]);
             return 2;
@@ -1874,6 +1897,20 @@ int main(int argc, char *argv[])
             nw_log_file_arg = argv[++i];
         } else if (strcmp(argv[i], "--gl-debug") == 0) {
             nw_gl_debug_arg = true;
+        } else if (strcmp(argv[i], "--gl") == 0) {
+            NwGlDialect dialect;
+            if (!nw_gl_parse_dialect(argv[++i], &dialect)) {
+                fprintf(stderr, NW_APP_NAME ": --gl takes 3.3, 4.1 or es\n");
+                return 2;
+            }
+            nw_gl_set_dialect(dialect);
+        } else if (strcmp(argv[i], "--gl-texels") == 0) {
+            int texels = atoi(argv[++i]);
+            if (texels <= 0) {
+                fprintf(stderr, NW_APP_NAME ": --gl-texels takes a positive number of texels\n");
+                return 2;
+            }
+            nw_vu_texel_limit(texels);
         } else if (strcmp(argv[i], "--crash-test") == 0) {
             crash_test = argv[++i];
         }
