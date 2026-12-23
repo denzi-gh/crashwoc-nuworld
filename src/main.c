@@ -44,6 +44,7 @@
 #include "platform/audio.h"
 #include "platform/input.h"
 #include "port/capture.h"
+#include "port/statehash.h"
 #include "port/disc.h"
 #include "port/dump.h"
 #include "port/game.h"
@@ -563,13 +564,15 @@ static char *nw_game_argv[] = { nw_game_arg0, NULL };
 
 static const char *nw_run_level;
 static const char *nw_pad_script;
+static bool nw_run_nhanced; /* a new settings file's game */
+static const char *nw_state_hash;
 static const char *nw_overlays[NW_VFS_OVERLAYS]; /* the later wins */
 static int nw_overlay_count;
 
 /* --pad-script and --revision 1.03 play the retail game: no [game] switches. */
 static bool nw_run_retail(void)
 {
-    return nw_pad_script || !nw_rev;
+    return (nw_pad_script && !nw_run_nhanced) || !nw_rev;
 }
 
 /* also in retail runs: draw only */
@@ -668,6 +671,10 @@ static int nw_boot_prepare(const char *data_dir, NwClockMode mode, bool hardware
         nw_log_error(NW_LOG_APP, "--level %s: no such level on the disc", nw_run_level);
         return 2;
     }
+    if (nw_run_nhanced && !nw_rev) {
+        nw_log_error(NW_LOG_APP, "--nhanced: not with --revision 1.03");
+        return 2;
+    }
     if (nw_pad_script && !nw_pad_script_start(&vfs, nw_pad_script, nw_level_final(), hz)) {
         nw_log_error(NW_LOG_APP, "--pad-script %s: %s", nw_pad_script, SDL_GetError());
         return 2;
@@ -756,6 +763,16 @@ static int nw_boot_check(const char *data_dir, int vblanks, int loads, NwClockMo
     if (code) {
         return code;
     }
+    if (nw_state_hash && !nw_state_hash_start(nw_state_hash, loads ? 0 : vblanks)) {
+        fprintf(stderr, NW_APP_NAME ": --state-hash %s: cannot be written\n", nw_state_hash);
+        return 2;
+    }
+    if (nw_run_nhanced) {
+        NwSettings settings;
+        nw_settings_defaults(&settings);
+        NwProfile game = nw_settings_profile(&settings);
+        nw_profile_apply(&game);
+    }
     nw_stub_set_continue(true);
     nw_ee_park_after((unsigned)loads);
     if (!nw_game_start(nw_game_main, 1, nw_game_argv)) {
@@ -773,7 +790,7 @@ static int nw_boot_check(const char *data_dir, int vblanks, int loads, NwClockMo
             swapped = true;
             first = edge;
         }
-        if (!loads && swapped && edge - first >= (uint64_t)vblanks) {
+        if (!loads && swapped && edge - first >= (uint64_t)vblanks && nw_state_hash_done()) {
             break;
         }
         state = nw_game_state();
@@ -783,6 +800,7 @@ static int nw_boot_check(const char *data_dir, int vblanks, int loads, NwClockMo
     bool reached = loads ? swapped && ended >= (unsigned)loads : swapped && edge - first >= (uint64_t)vblanks;
     bool parked = nw_game_parked();
     state = nw_game_state();
+    nw_state_hash_stop();
     fflush(stderr);
     if (swapped) {
         printf("boot-check: %s at vblank %llu, %llu frames by vblank %llu\n",
@@ -1745,6 +1763,7 @@ int main(int argc, char *argv[])
              strcmp(argv[i], "--dump") == 0 || strcmp(argv[i], "--dump-dir") == 0 ||
              strcmp(argv[i], "--poke") == 0 || strcmp(argv[i], "--dump-after") == 0 ||
              strcmp(argv[i], "--level") == 0 || strcmp(argv[i], "--pad-script") == 0 ||
+             strcmp(argv[i], "--state-hash") == 0 ||
              strcmp(argv[i], "--aspect") == 0 || strcmp(argv[i], "--revision") == 0 ||
              strcmp(argv[i], "--overlay") == 0 || strcmp(argv[i], "--log") == 0 ||
              strcmp(argv[i], "--log-file") == 0 || strcmp(argv[i], "--crash-test") == 0 ||
@@ -1820,6 +1839,10 @@ int main(int argc, char *argv[])
             nw_run_level = argv[++i];
         } else if (strcmp(argv[i], "--pad-script") == 0) {
             nw_pad_script = argv[++i];
+        } else if (strcmp(argv[i], "--nhanced") == 0) {
+            nw_run_nhanced = true;
+        } else if (strcmp(argv[i], "--state-hash") == 0) {
+            nw_state_hash = argv[++i];
         } else if (strcmp(argv[i], "--overlay") == 0) {
             if (nw_overlay_count == NW_VFS_OVERLAYS) {
                 fprintf(stderr, NW_APP_NAME ": at most %d --overlay folders\n", NW_VFS_OVERLAYS);
@@ -1876,6 +1899,10 @@ int main(int argc, char *argv[])
         SDL_free(root);
         nw_crash_arm();
         nw_crash_test(crash_test);
+    }
+    if ((nw_state_hash || nw_run_nhanced) && !boot_check) {
+        fprintf(stderr, NW_APP_NAME ": --state-hash and --nhanced are for --boot-check\n");
+        return 2;
     }
     /* The checks, tests and comparisons read the retail disc. */
     if (nw_overlay_count && (boot_check || capture || dump || check_data || check_scenes || check_disc || check_canon ||

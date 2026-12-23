@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 CONSTRAINED = re.compile(r"@llvm\.experimental\.constrained\.(\w+)\.([\w.]+)\(")
@@ -51,6 +52,13 @@ HOST_FP = ("sin", "cos", "tan", "asin", "acos", "atan", "atan2", "sinh", "cosh",
            "log", "log2", "log10", "log1p", "pow", "fmod", "remainder", "cbrt", "hypot")
 HOST = {*HOST_FP, *(f + "f" for f in HOST_FP), "atof", "strtod", "strtof"}
 HOST_REF = re.compile(r"@(" + "|".join(sorted(HOST, key=len, reverse=True)) + r")(?![\w.$])")
+# Every one of those calls stands in this list with its reason; a unit that differs from it does not build.
+HOST_LIST = Path(__file__).resolve().parent / "host_calls.toml"
+HOST_SITE = re.compile(r"(?<![\w.])(?<!->)(" + "|".join(sorted(HOST, key=len, reverse=True)) + r")\s*\(")
+COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+# One system's headers send a call through another name: Windows' hypot through _hypot, glibc's atof through strtod.
+TWIN = re.compile(r"(?<!\w)@_(hypotf?)(?![\w.$])")
+THROUGH = {"atof": "strtod"}
 
 
 FPU = {"fadd", "fsub", "fdiv", "sqrt"}
@@ -103,11 +111,20 @@ def rewrite_line(line: str, fn: str, used: set[str], fpu: bool = True) -> str:
     return "".join(out)
 
 
-def rewrite(ir: str, fpu: bool = True) -> str:
+def rewrite(ir: str, fpu: bool = True, hosts: set[str] | None = None) -> str:
     lines = ir.split("\n")
     defined = {m.group(1) for line in lines if (m := DEFINE.match(line))}
     used: set[str] = set()
     fn = None
+
+    def wrap(h: re.Match) -> str:
+        if h.group(1) in defined:
+            return h.group(0)
+        # Windows names a string constant after its text (??_C@_03JGHBODFD@pow?$AA@): renamed as ever, but no call.
+        if hosts is not None and not h.string[h.start() - 1:h.start()].isalnum():
+            hosts.add(h.group(1))
+        return "@nw_host_" + h.group(1)
+
     for i, line in enumerate(lines):
         if m := DEFINE.match(line):
             fn = m.group(1)
@@ -124,13 +141,57 @@ def rewrite(ir: str, fpu: bool = True) -> str:
             if "@llvm.experimental.constrained." in line:
                 lines[i] = line = rewrite_line(line, fn, used, fpu)
         if "@" in line:
-            host = HOST_REF.sub(lambda h: h.group(0) if h.group(1) in defined else "@nw_host_" + h.group(1), line)
+            host = HOST_REF.sub(wrap, line)
+            if hosts is not None:
+                hosts.update(TWIN.findall(line))
             if host != line and line.startswith("declare dllimport "):
                 host = "declare " + host[len("declare dllimport "):]
             lines[i] = host
     declared = {m.group(1) for line in lines if (m := re.match(r"declare\b[^@]*@([\w.$]+)\(", line))}
     lines += [f"declare {HELPER_DECLS[n]}" for n in sorted(used - declared)]
     return "\n".join(lines)
+
+
+def unit(src: str) -> str:
+    """A source's name in the list of host calls: its path from the last src or gen folder on."""
+    parts = Path(src).as_posix().split("/")
+    start = max((i for i, p in enumerate(parts[:-1]) if p in ("src", "gen")), default=len(parts) - 1)
+    return "/".join(parts[start:])
+
+
+def host_sites(text: str) -> dict[str, int]:
+    """The call sites of each C runtime float function in a source's text, comments left out."""
+    sites: dict[str, int] = {}
+    for m in HOST_SITE.finditer(COMMENT.sub(" ", text)):
+        sites[m.group(1)] = sites.get(m.group(1), 0) + 1
+    return sites
+
+
+def host_list(path: Path = HOST_LIST) -> dict[str, dict[str, int]]:
+    """The listed host calls by unit. Every entry says whether the simulation has the call, and why that holds."""
+    with path.open("rb") as f:
+        units = tomllib.load(f).get("unit", [])
+    for u in units:
+        if not isinstance(u.get("simulation"), bool) or not u.get("why"):
+            raise Unsupported(f"{path.name}: {u.get('source')} needs simulation = true or false, and a why")
+    return {u["source"]: dict(u["calls"]) for u in units}
+
+
+def check_host(src: str, hosts: set[str], listed: dict[str, dict[str, int]]) -> None:
+    """A unit's calls into the system's C library are the listed ones, name by name and site by site."""
+    want = listed.get(unit(src), {})
+    if not hosts and not want:
+        return
+    sites = host_sites(Path(src).read_text(encoding="utf-8", errors="replace"))
+    found = {name: n for name, n in sites.items() if name in hosts or THROUGH.get(name) in hosts}
+    # Reached through a header or a macro: no site in the text, listed as 0.
+    found.update(dict.fromkeys(hosts - found.keys() - {THROUGH.get(name) for name in found}, 0))
+    if found != want:
+        def say(calls: dict[str, int]) -> str:
+            return ", ".join(f"{name} {n}" for name, n in sorted(calls.items())) or "none"
+        raise Unsupported(f"{unit(src)} calls the system's C library ({say(found)}), {HOST_LIST.name} lists "
+                          f"{say(want)}. No two systems' libraries agree to the bit: the list's head says what "
+                          "a new call needs")
 
 
 def split(args: list[str]) -> tuple[str, str]:
@@ -162,9 +223,11 @@ def main(argv: list[str]) -> int:
     r = subprocess.run([cc, *first])
     if r.returncode:
         return r.returncode
+    hosts: set[str] = set()
     try:
-        ll.write_text(rewrite(ll.read_text(encoding="utf-8"), not VU0.search(Path(src).name)), encoding="utf-8",
-                      newline="\n")
+        ll.write_text(rewrite(ll.read_text(encoding="utf-8"), not VU0.search(Path(src).name), hosts),
+                      encoding="utf-8", newline="\n")
+        check_host(src, hosts, host_list())
     except Unsupported as e:
         print(f"{src}: softdouble: {e}", file=sys.stderr)
         return 1
