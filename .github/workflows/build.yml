@@ -210,10 +210,11 @@ jobs:
       - name: Check default data folder
         run: |
           data="$HOME/Library/Application Support/crashwoc-nuworld"
-          test ! -e "$data"
+          rm -rf "$data" # the tests' own
           status=0
           dist/crashwoc-nuworld-macos-arm64/NuWorld.app/Contents/MacOS/NuWorld --verify > verify.log 2>&1 || status=$?
           test "$status" = 1
+          test -d "$data"
           grep -F "$data/disc/" verify.log
       - name: Check the data image, the scenes and the boot without data
         run: |
