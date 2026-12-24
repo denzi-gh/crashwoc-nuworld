@@ -22,7 +22,6 @@ static FILE *nw_gpu_open(const char *root, const char *path)
     return w > 0 && (size_t)w < sizeof(full) ? fopen(full, "r") : NULL;
 }
 
-/* The rest of the first line that starts with key, without the spaces around it. */
 static bool nw_gpu_line(const char *root, const char *path, const char *key, char *out, size_t size)
 {
     char line[256];
@@ -48,7 +47,6 @@ static bool nw_gpu_line(const char *root, const char *path, const char *key, cha
     return found;
 }
 
-/* "8086  Intel Corporation", then "\t9bc4  CometLake-H GT2 [UHD Graphics]": what is in the brackets, if any are. */
 static bool nw_gpu_pci_name(const char *root, const NwGpuCard *c, char *out, size_t size)
 {
     static const char *const ids[] = { "/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids" };
@@ -105,7 +103,7 @@ static int nw_gpu_class(const NwGpuCard *c)
 {
     switch (c->vendor) {
     case NW_PCI_NVIDIA: return 3;
-    case NW_PCI_INTEL: return SDL_strncmp(c->slot, "0000:00:", 8) == 0 ? 0 : 2; /* the CPU's own is on bus 0 */
+    case NW_PCI_INTEL: return SDL_strncmp(c->slot, "0000:00:", 8) == 0 ? 0 : 2; /* bus 0: in the CPU */
     case NW_PCI_AMD: return 1;
     default: return 0;
     }
@@ -191,7 +189,6 @@ static void nw_gpu_setenv(const char *name, const char *value)
     }
 }
 
-/* A driver without its GL library would leave the game without a window. */
 static bool nw_gpu_loads(const char *library)
 {
     SDL_SharedObject *so = SDL_LoadObject(library);
@@ -218,8 +215,7 @@ void nw_gpu_start(const char *name)
     if (!card) {
         return;
     }
-    /* SDL starts processes with its own copy of the environment, made here: the updater's restart must not inherit
-       the choice, it would look like the player's. The drivers read the C library's. */
+    /* SDL's copy, made here, keeps the choice out of the updater's restart. */
     SDL_GetEnvironment();
     nw_gpu_env(card, &env);
     nw_gpu_setenv(nw_gpu_vars[0], env.offload);

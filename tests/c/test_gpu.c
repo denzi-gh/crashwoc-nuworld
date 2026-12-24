@@ -90,7 +90,6 @@ static void linux_mesa(const char *dir)
     char root[256];
     NwGpuCard c[4];
     SDL_snprintf(root, sizeof(root), "%s/mesa", dir);
-    /* A desktop whose fast card already drives the screen, and nodes that are no PCI card. */
     put_card(root, 128, "amdgpu", "1002:164E", "0000:0f:00.0", "0\n");
     put_card(root, 129, "amdgpu", "1002:73FF", "0000:03:00.0", "1\n");
     put(root, "/sys/class/drm/renderD128/device/mem_info_vram_total", "536870912\n");
@@ -101,7 +100,6 @@ static void linux_mesa(const char *dir)
     CHECK(nw_gpu_pick(c, 2, "auto", false) == NULL);
     CHECK(asks(&c[0], NULL, NULL, "pci-0000_03_00_0"));
 
-    /* nouveau is Mesa too, and a 3D controller has no boot_vga. */
     SDL_snprintf(root, sizeof(root), "%s/nouveau", dir);
     put_card(root, 128, "nouveau", "10DE:1F95", "0000:01:00.0", NULL);
     put_card(root, 129, "i915", "8086:9BC4", "0000:00:02.0", "1\n");
