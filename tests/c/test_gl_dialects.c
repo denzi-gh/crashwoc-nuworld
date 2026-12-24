@@ -817,6 +817,16 @@ static bool window_start(NwPlatform *p, const char *dir)
     return gl_ok("start");
 }
 
+static bool auto_scale(int height, int want)
+{
+    nw_backend_set_options(&(NwRenderOptions){ .scale = 0, .filter = NW_FILTER_RETAIL });
+    nw_backend_frame(height * 4 / 3, height, -1.0);
+    if (nw_backend_scale() != want) {
+        fprintf(stderr, "gl-dialects: auto draws %d rows at %dx, not %dx\n", height, nw_backend_scale(), want);
+    }
+    return nw_backend_scale() == want;
+}
+
 static bool shots(NwPlatform *p, const char *dir, const char *tag, Picture shot[SHOTS])
 {
     static const NwRenderOptions plain = { .scale = 1, .filter = NW_FILTER_RETAIL, .gems = true };
@@ -854,6 +864,7 @@ static bool shots(NwPlatform *p, const char *dir, const char *tag, Picture shot[
     publish(&o, true);
     SDL_snprintf(name, sizeof(name), "%s-again", tag);
     ok = ok && shoot(p->window, dir, name, &shot[SHOT_AGAIN]);
+    ok = ok && auto_scale(1200, 3) && auto_scale(3000, SDL_min(6, NW_BACKEND_SCALE_AUTO));
 
     free_objects(&o);
     ok = ok && gl_ok("frees");
