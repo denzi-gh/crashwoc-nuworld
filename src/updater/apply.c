@@ -216,13 +216,12 @@ bool nw_updater_swap_app(const char *from, const char *app, const char *before)
     bool ok = SDL_RenamePath(to, before);
     if (ok && !SDL_RenamePath(from, to)) {
         char *why = SDL_strdup(SDL_GetError());
-        SDL_RenamePath(before, to); /* if this fails too, before stays (nw_updater_work) */
+        SDL_RenamePath(before, to);
         SDL_SetError("%s", why ? why : "");
         SDL_free(why);
         ok = false;
     }
     if (!ok) {
-        /* macOS asks before one program changes another's app; ad hoc signatures do not tell it these are the same. */
         char *why = SDL_strdup(SDL_GetError());
         SDL_SetError("macOS did not let the updater replace %s (%s). Allow NuWorld under System Settings > Privacy & "
                      "Security > App Management, or install the new version from the release page.",

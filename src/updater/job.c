@@ -173,7 +173,7 @@ static bool nw_updater_work(NwUpdater *u)
         ok = nw_updater_install(u, stage);
         if (!ok) {
             char *why = SDL_strdup(SDL_GetError());
-            if (SDL_GetPathInfo(c->install, NULL)) { /* else the old app is still in there */
+            if (SDL_GetPathInfo(c->install, NULL)) { /* else it holds the old app */
                 nw_paths_remove_tree(stage_dir);
             }
             SDL_SetError("%s", why ? why : "the update failed");

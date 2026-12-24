@@ -20,7 +20,7 @@ Keys
   F2   Crash's movement
   F11  fullscreen
   F12  screenshot
-  On a Mac keyboard hold fn as well.
+  On a Mac keyboard hold fn as well; Ctrl+Cmd+F is fullscreen there, macOS keeps F11.
 
 Data folder (settings.toml, saves, screenshots, nuworld.log)
   Windows: %APPDATA%\crashwoc-nuworld\

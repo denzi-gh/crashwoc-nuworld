@@ -385,7 +385,6 @@ static void nw_crash_load_symbols(NwCrashTable *t)
     SDL_CloseIO(io);
 }
 #elif defined(__APPLE__)
-/* The symbol table is mapped with the program, in __LINKEDIT. */
 static void nw_crash_load_symbols(NwCrashTable *t)
 {
     const struct mach_header_64 *head = &_mh_execute_header;
@@ -411,7 +410,7 @@ static void nw_crash_load_symbols(NwCrashTable *t)
     const char *names = (const char *)(nw_crash.base + linkedit + table->stroff);
     for (uint32_t i = 0; i < table->nsyms; i++) {
         const char *name = names + sym[i].n_un.n_strx;
-        /* Section 1 is __text; C names have a leading underscore, the assembler's labels none. */
+        /* Section 1 is __text. */
         if (!(sym[i].n_type & N_STAB) && (sym[i].n_type & N_TYPE) == N_SECT && sym[i].n_sect == 1 && name[0] == '_' &&
             !nw_crash_add(t, sym[i].n_value, name + 1, SDL_strlen(name + 1))) {
             break;
@@ -612,7 +611,7 @@ static void nw_crash_invalid_parameter(const wchar_t *expr, const wchar_t *fn, c
 }
 #else
 #ifdef __APPLE__
-/* backtrace() in the handler starts at the handler and leaves out who called a function without a frame. */
+/* backtrace() leaves out who called a function without a frame. */
 static int nw_crash_unwind(void *ctx, void **frames, int size)
 {
     const ucontext_t *uc = ctx;
@@ -698,7 +697,7 @@ static void nw_crash_signal(int sig, siginfo_t *info, void *ctx)
             sigaction(sig, &nw_crash.next[i], NULL);
         }
     }
-    if (info->si_code <= 0 || info->si_code == SI_USER) {
+    if (sig == SIGTRAP || info->si_code <= 0 || info->si_code == SI_USER) {
         raise(sig);
     }
 }

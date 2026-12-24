@@ -90,7 +90,7 @@ Settings (`settings.toml`), saves, screenshots and the log (`nuworld.log`) are k
 | F12 | Screenshot |
 | Ctrl+V | Apply a copied movement profile |
 
-On a Mac keyboard hold fn for the F keys; Cmd+V works too.
+On a Mac keyboard hold fn for the F keys. macOS keeps F11 for itself: Ctrl+Cmd+F toggles fullscreen. Cmd+V works too.
 
 Changes are saved to `settings.toml`.
 

@@ -233,7 +233,7 @@ static bool nw_http_curl(const NwCurl *c, const char *url, const char *agent, in
 static bool nw_http_fetch(const char *url, const char *agent, int timeout_ms, NwHttpBody *body, int *status)
 {
 #ifdef __APPLE__
-    static const char *const names[] = { "/usr/lib/libcurl.4.dylib" }; /* no file there: dyld has it in its cache */
+    static const char *const names[] = { "/usr/lib/libcurl.4.dylib" };
 #else
     static const char *const names[] = { "libcurl.so.4", "libcurl-gnutls.so.4", "libcurl.so" };
 #endif

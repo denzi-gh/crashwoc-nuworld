@@ -123,7 +123,7 @@ set(nw_decomp_flags
 list(APPEND nw_decomp_flags -ffp-exception-behavior=maytrap -fmath-errno)
 # A local retail reads before setting it is 0 with every compiler (the known ones: NW_HOST_INIT, NW_HOST_KEPT).
 list(APPEND nw_decomp_flags -ftrivial-auto-var-init=zero)
-# Retail writes past a member into the next one (instNuGCutSceneCreate's name); macOS' headers trap that by default.
+# Retail writes past the end of members (instNuGCutSceneCreate's name); macOS' headers trap that by default.
 list(APPEND nw_decomp_flags -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0)
 # The decomp's libm, not values clang folds with the build machine's libm (glibc and UCRT differ).
 foreach(fn sin cos tan asin acos atan atan2 exp log log10 pow fmod)

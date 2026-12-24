@@ -16,7 +16,7 @@
 enum { NW_UPDATE_IDLE, NW_UPDATE_CHECKING, NW_UPDATE_NONE, NW_UPDATE_NEWER };
 enum { NW_UPDATE_BY_HAND, NW_UPDATE_BY_UPDATER, NW_UPDATE_AFTER_MOVE };
 
-static SDL_AtomicInt nw_update_state, nw_update_on, nw_update_wanted, nw_update_updater;
+static SDL_AtomicInt nw_update_state, nw_update_on, nw_update_wanted, nw_update_how;
 static int nw_update_argc;
 static char **nw_update_argv;
 static char nw_update_build[32], nw_update_found[32]; /* found is written before the state turns NEWER */
@@ -185,7 +185,7 @@ void nw_update_enable(bool on, const char *version)
     if (!on || !SDL_CompareAndSwapAtomicInt(&nw_update_state, NW_UPDATE_IDLE, NW_UPDATE_CHECKING)) {
         return;
     }
-    SDL_SetAtomicInt(&nw_update_updater, nw_update_way());
+    SDL_SetAtomicInt(&nw_update_how, nw_update_way());
     SDL_strlcpy(nw_update_build, version, sizeof(nw_update_build));
     SDL_Thread *thread = SDL_CreateThread(nw_update_run, "update", NULL);
     if (!thread) {
@@ -214,12 +214,12 @@ void nw_update_args(int argc, char **argv)
 
 bool nw_update_installs(void)
 {
-    return SDL_GetAtomicInt(&nw_update_updater) == NW_UPDATE_BY_UPDATER;
+    return SDL_GetAtomicInt(&nw_update_how) == NW_UPDATE_BY_UPDATER;
 }
 
 bool nw_update_needs_move(void)
 {
-    return SDL_GetAtomicInt(&nw_update_updater) == NW_UPDATE_AFTER_MOVE;
+    return SDL_GetAtomicInt(&nw_update_how) == NW_UPDATE_AFTER_MOVE;
 }
 
 void nw_update_install(void)

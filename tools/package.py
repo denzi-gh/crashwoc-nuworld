@@ -173,13 +173,12 @@ def libraries(programs, folders):
 
 
 def macho_problems(data):
-    """What keeps a program from running on every supported Mac."""
     if data[:8] != struct.pack("<II", 0xFEEDFACF, 0x0100000C):
         return ["not an arm64 program"]
     problems, at, oldest = [], 32, None
     for _ in range(struct.unpack_from("<I", data, 16)[0]):
         command, size = struct.unpack_from("<II", data, at)
-        if command & 0x7FFFFFFF in (0x0C, 0x18, 0x1F, 0x23):  # LC_LOAD_DYLIB, weak, reexported, upward
+        if command & 0x7FFFFFFF in (0x0C, 0x18, 0x1F, 0x23):  # LC_LOAD_DYLIB and its kinds
             start = at + struct.unpack_from("<I", data, at + 8)[0]
             name = data[start:data.index(b"\0", start)].decode("utf-8")
             if not name.startswith(("/usr/lib/", "/System/Library/")):
@@ -227,7 +226,7 @@ def stage_app(programs, dest):
         }, f)
     for src in programs[1:]:
         codesign(contents / "MacOS" / src.name)
-    codesign(dest / APP)  # with the main program; last, it covers the rest
+    codesign(dest / APP)  # last: it covers the rest
 
 
 def stage(build, platform, out, runtime=None):
@@ -282,18 +281,14 @@ def archive(name, out, staged):
         if not deny_gamedata.check(deny_gamedata.files_under([str(src)])):
             return False
         files = sorted(p for p in src.rglob("*") if p.is_file())
-        if platform.startswith("windows"):
-            path = out / f"{name}-{platform}.zip"
-            with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-                for f in files:
-                    z.write(f, f"{ROOT}/{f.relative_to(src).as_posix()}")
-        elif platform.startswith("macos"):
+        if platform.startswith(("windows", "macos")):
             path = out / f"{name}-{platform}.zip"
             with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
                 for f in files:
                     info = zipfile.ZipInfo.from_file(f, f"{ROOT}/{f.relative_to(src).as_posix()}")
-                    info.create_system = 3  # Unix, whose modes follow
-                    info.external_attr = (stat.S_IFREG | (0o755 if f.name in programs else 0o644)) << 16
+                    if platform.startswith("macos"):
+                        info.create_system = 3  # Unix
+                        info.external_attr = (stat.S_IFREG | (0o755 if f.name in programs else 0o644)) << 16
                     info.compress_type = zipfile.ZIP_DEFLATED
                     z.writestr(info, f.read_bytes(), compresslevel=9)
         else:

@@ -2,7 +2,6 @@ cmake_minimum_required(VERSION 3.25)
 if(POLICY CMP0168)
   cmake_policy(SET CMP0168 NEW)
 endif()
-# Before project(). The package is for Apple Silicon.
 if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
   set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0 CACHE STRING "Oldest macOS")
   set(CMAKE_OSX_ARCHITECTURES arm64 CACHE STRING "Processor")

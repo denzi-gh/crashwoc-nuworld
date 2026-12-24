@@ -33,17 +33,16 @@ bool nw_update_poll(SDL_Window *window);
 
 void nw_update_args(int argc, char **argv);
 bool nw_update_installs(void);
-/* macOS runs an app outside Applications from a read-only copy, which cannot be updated. */
+/* macOS runs a downloaded app from a read-only copy until it is moved. */
 bool nw_update_needs_move(void);
 void nw_update_install(void);
 void nw_update_cleanup(const char *home);
 
-/* What an update replaces: the .app on macOS, else the program's folder. Ends with a separator, SDL_free it. */
+/* The .app on macOS, else the program's folder; ends with a separator. */
 char *nw_update_home(void);
 bool nw_update_is_app(const char *home);
-/* "<x>.app/" of <x>.app/Contents/MacOS/<program>, NULL for a program outside an .app. */
 char *nw_update_app_of(const char *program);
-/* Where an update is unpacked, on home's volume: in it, but beside an .app, whose signature covers every file. */
+/* In home, but beside an .app: its signature covers every file. */
 char *nw_update_stage(const char *home);
 
 bool nw_update_tag(const char *json, char *out, size_t cap);

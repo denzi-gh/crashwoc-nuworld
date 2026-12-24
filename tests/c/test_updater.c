@@ -1,5 +1,8 @@
 #include <stdio.h>
 #include <string.h>
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 #include <SDL3/SDL.h>
 
@@ -202,6 +205,23 @@ static void test_archives(void)
     const char *texts[] = { "program", "notes" };
     CHECK(unpack(zip_of(names, texts, 2), "zip/"));
     CHECK(holds("zip/", "NuWorld.exe", "program") && holds("zip/", "sub/notes.txt", "notes"));
+#ifndef _WIN32
+    Blob modes = zip_of(names, texts, 2);
+    for (size_t i = 0; i + 42 <= modes.size; i++) {
+        if (SDL_memcmp(modes.data + i, "PK\1\2", 4) == 0) { /* the first file's directory entry */
+            modes.data[i + 40] = 0100755 & 0xFF;
+            modes.data[i + 41] = 0100755 >> 8;
+            break;
+        }
+    }
+    CHECK(unpack(modes, "zip/"));
+    char *program = path("zip/", "NuWorld.exe"), *notes = path("zip/", "sub/notes.txt");
+    struct stat st;
+    CHECK(stat(program, &st) == 0 && (st.st_mode & 0777) == 0755);
+    CHECK(stat(notes, &st) == 0 && (st.st_mode & 0777) == 0644);
+    SDL_free(program);
+    SDL_free(notes);
+#endif
 
     const char *outside[] = { NW_ARCHIVE_ROOT "../escaped.txt" };
     CHECK(!unpack(zip_of(outside, texts, 1), "zip-outside/") && !there("", "escaped.txt"));
@@ -359,10 +379,17 @@ static void test_update(void)
     SDL_free(install);
 }
 
+static bool lost_fetch(void *user, const char *name, const char *to, uint64_t max, NwHttpProgress progress,
+                       void *progress_user)
+{
+    (void)name, (void)to, (void)max, (void)progress, (void)progress_user;
+    nw_paths_remove_tree(user);
+    return SDL_SetError("the app is gone");
+}
+
 #define GAME NW_UPDATER_APP_PROGRAM
 #define STAGE "apps/.Crash.app" NW_UPDATE_STAGE
 
-/* An .app of any name is replaced whole: what the new one does not hold is gone. */
 static void test_app(void)
 {
     uint8_t seed[32] = { 9 }, secret[64], key[1][32];
@@ -386,6 +413,15 @@ static void test_app(void)
     CHECK(!there("apps/", NW_UPDATER_APP) && there("apps/", "user/settings.toml"));
     nw_update_cleanup(install);
     CHECK(!there("", STAGE) && holds("apps/", "Crash.app/" GAME, "new program"));
+
+    char *lost = path("apps/Lost.app", "");
+    put("apps/", "Lost.app/" GAME, "old program", 11);
+    SDL_free(install);
+    config.install = install = path("apps/Lost.app/", "");
+    config.fetch = lost_fetch;
+    config.fetch_user = lost;
+    CHECK(!nw_updater_apply(&config) && !there("apps/", "Lost.app") && there("apps/", ".Lost.app" NW_UPDATE_STAGE));
+    SDL_free(lost);
     SDL_free(install);
 
     install = path("apps/Crash.app/", "");

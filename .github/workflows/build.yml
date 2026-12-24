@@ -190,7 +190,6 @@ jobs:
           python-version: "3.12"
       - name: Install dependencies
         run: |
-          # clang 22 as on the other systems; Xcode's clang has its own version and code generation.
           brew install llvm@22
           command -v ninja || brew install ninja
           echo "$(brew --prefix llvm@22)/bin" >> "$GITHUB_PATH"
@@ -198,6 +197,7 @@ jobs:
           python3 -m pip install -r tools/requirements.txt
       - run: cmake --preset release
       - run: cmake --build --preset release
+      - run: ctest --test-dir build/release --output-on-failure
       - run: python3 tools/package.py stage build/release macos-arm64 dist
       - name: Check the app
         run: |
@@ -226,16 +226,6 @@ jobs:
         with:
           name: crashwoc-nuworld-macos-arm64
           path: dist/crashwoc-nuworld-macos-arm64/
-      # Last, so that a failing test still leaves the app to try on a Mac.
-      - run: ctest --test-dir build/release --output-on-failure
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: macos-gl-dialects
-          path: |
-            build/release/test-gl-dialects/
-            build/release/nuworld_test_gl_dialects
-          if-no-files-found: ignore
 
   sanitize:
     runs-on: ubuntu-22.04

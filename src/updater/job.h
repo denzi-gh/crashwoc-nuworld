@@ -11,7 +11,6 @@
 extern "C" {
 #endif
 
-/* The .app in the archive, and the game in it. */
 #define NW_UPDATER_APP "NuWorld.app"
 #define NW_UPDATER_APP_PROGRAM "Contents/MacOS/NuWorld"
 
@@ -46,7 +45,6 @@ typedef enum NwUpdaterState {
 typedef bool (*NwUpdaterFetch)(void *user, const char *name, const char *path, uint64_t max, NwHttpProgress progress,
                                void *progress_user);
 
-/* install is a folder, whose files are replaced one by one, or an .app (nw_update_is_app), replaced whole. */
 typedef struct NwUpdaterConfig {
     const char *install;
     const char *from;

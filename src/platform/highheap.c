@@ -1,6 +1,5 @@
-/* Reserves every free page below 4 GB before main, so a pointer kept in 32 bits cannot work by chance. arm64 macOS maps
-   nothing there anyway (__PAGEZERO). */
-#if defined(NW_HIGH_HEAP) && !defined(__APPLE__)
+/* Reserves every free page below 4 GB before main, so a pointer kept in 32 bits cannot work by chance. */
+#if defined(NW_HIGH_HEAP) && !defined(__APPLE__) /* macOS: __PAGEZERO */
 #ifndef _WIN32
 #define _GNU_SOURCE /* MAP_FIXED_NOREPLACE */
 #endif

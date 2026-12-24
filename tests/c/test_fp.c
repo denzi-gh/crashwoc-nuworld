@@ -296,7 +296,7 @@ static int nw_fp_atof(void)
     return !nw_fp_report("atof", h, 0x633cb462);
 }
 
-/* What src/gameplay/jetpack.c asks for with the profiles' own settings, at 50 and 60 Hz. */
+/* src/gameplay/jetpack.c's calls with the profiles' own settings. */
 static int nw_fp_powf(void)
 {
     static const struct {
