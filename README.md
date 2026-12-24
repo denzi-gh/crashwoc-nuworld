@@ -23,7 +23,7 @@
   <a href="https://github.com/denzi-gh/crashwoc-nuworld/releases"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fdenzi.dev%2Fapi%2Fdownloads%2Fdenzi-gh%2Fcrashwoc-nuworld&style=flat-square" alt="downloads"></a>
   <a href="https://github.com/denzi-gh/crashwoc-nuworld/stargazers"><img src="https://img.shields.io/github/stars/denzi-gh/crashwoc-nuworld?style=flat-square&color=0084ff" alt="stars"></a>
   <a href="https://github.com/denzi-gh/crashwoc-nuworld/releases/latest"><img src="https://img.shields.io/github/v/release/denzi-gh/crashwoc-nuworld?style=flat-square&label=release" alt="release"></a>
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0084ff?style=flat-square" alt="platform">
+  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-0084ff?style=flat-square" alt="platform">
   <a href="https://discord.gg/kmCPpW4KvJ"><img src="https://img.shields.io/badge/discord-join-5865F2?style=flat-square&logo=discord&logoColor=white" alt="discord"></a>
 </p>
 
@@ -58,9 +58,12 @@ Get the latest build from [Releases](https://github.com/denzi-gh/crashwoc-nuworl
 |---|---|---|
 | Windows (x64) | `CrashWOC-NuWorld-v…-windows-x64.zip` | `NuWorld.exe` |
 | Linux (x86_64) | `CrashWOC-NuWorld-v…-linux-x86_64.tar.gz` | `./NuWorld` |
+| macOS (Apple Silicon) | `CrashWOC-NuWorld-v…-macos-arm64.zip` | `NuWorld.app` |
 
 - Windows: the exe is not signed, so Windows may warn about an unrecognised app: *More info*, then *Run anyway*.
 - Linux: needs glibc 2.35 or newer (Ubuntu 22.04 or later) and OpenGL 3.3.
+- macOS: needs macOS 14 or newer. Move `NuWorld.app` to *Applications* first, or it cannot update itself. The app is
+  not notarized, so macOS blocks its first start: *System Settings > Privacy & Security*, then *Open Anyway*.
 
 ## First startup
 
@@ -75,6 +78,7 @@ Settings (`settings.toml`), saves, screenshots and the log (`nuworld.log`) are k
 |---|---|
 | Windows | `%APPDATA%\crashwoc-nuworld\` |
 | Linux | `~/.local/share/crashwoc-nuworld/` (`$XDG_DATA_HOME`) |
+| macOS | `~/Library/Application Support/crashwoc-nuworld/` |
 
 ## Settings
 
@@ -85,6 +89,8 @@ Settings (`settings.toml`), saves, screenshots and the log (`nuworld.log`) are k
 | F11 | Fullscreen |
 | F12 | Screenshot |
 | Ctrl+V | Apply a copied movement profile |
+
+On a Mac keyboard hold fn for the F keys. macOS keeps F11 for itself: Ctrl+Cmd+F toggles fullscreen. Cmd+V works too.
 
 Changes are saved to `settings.toml`.
 

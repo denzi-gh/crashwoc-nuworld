@@ -366,12 +366,25 @@ static void nw_menu_update_draw(struct cursor_s *cursor)
         { "NUWORLD SLUIT, DOWNLOADT DE NIEUWE", "VERSIE EN START OPNIEUW.", "JE SAVES EN INSTELLINGEN BLIJVEN." },
     };
     static char *install[6] = { "UPDATE", "METTRE A JOUR", "AKTUALISIEREN", "AGGIORNA", "ACTUALIZAR", "BIJWERKEN" };
-    bool installs = nw_update_installs();
+    static char *move_title[6] = {
+        "MOVE NUWORLD FIRST", "DEPLACE NUWORLD", "NUWORLD VERSCHIEBEN", "SPOSTA NUWORLD", "MUEVE NUWORLD",
+        "VERPLAATS NUWORLD",
+    };
+    static char *move_text[6][3] = {
+        { "CLOSE NUWORLD, DRAG IT TO THE", "APPLICATIONS FOLDER AND START IT THERE.", "THEN IT CAN UPDATE ITSELF." },
+        { "FERME NUWORLD, GLISSE LE DANS LE", "DOSSIER APPLICATIONS ET LANCE LE LA.", "IL POURRA ALORS SE METTRE A JOUR." },
+        { "NUWORLD BEENDEN, IN DEN ORDNER", "PROGRAMME ZIEHEN UND DORT STARTEN.", "DANN KANN ES SICH AKTUALISIEREN." },
+        { "CHIUDI NUWORLD, TRASCINALO NELLA", "CARTELLA APPLICAZIONI E AVVIALO LI.", "POI POTRA AGGIORNARSI DA SOLO." },
+        { "CIERRA NUWORLD, ARRASTRALO A LA", "CARPETA APLICACIONES E INICIALO ALLI.", "DESPUES PODRA ACTUALIZARSE SOLO." },
+        { "SLUIT NUWORLD, SLEEP HET NAAR DE MAP", "PROGRAMMAS EN START HET DAAR.", "DAARNA KAN HET ZICHZELF BIJWERKEN." },
+    };
+    bool installs = nw_update_installs(), move = nw_update_needs_move();
     f32 x = 0.0f, y = -0.36f;
     s32 i = 0;
-    nw_menu_confirm_text(installs ? install_title[lang] : title[lang], 0, 0.65f, 0.6f, 28);
+    nw_menu_confirm_text(installs ? install_title[lang] : move ? move_title[lang] : title[lang], 0, 0.65f, 0.6f, 28);
     for (int row = 0; row < 3; row++) {
-        nw_menu_confirm_text(installs ? install_text[lang][row] : text[lang][row], 0, 0.28f - row * 0.15f, 0.4f, 39);
+        char *line = installs ? install_text[lang][row] : move ? move_text[lang][row] : text[lang][row];
+        nw_menu_confirm_text(line, 0, 0.28f - row * 0.15f, 0.4f, 39);
     }
     nw_menu_dialog_entry(cursor, installs ? install[lang] : open[lang], &x, &y, &i);
     nw_menu_dialog_entry(cursor, nw_menu_back[lang], &x, &y, &i);

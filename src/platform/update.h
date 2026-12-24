@@ -6,12 +6,18 @@
 
 #include <SDL3/SDL.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define NW_UPDATE_REPO "denzi-gh/crashwoc-nuworld"
 #define NW_UPDATE_STAGE ".update"
 #define NW_UPDATE_JOURNAL "replaced.txt"
 #define NW_UPDATE_OLD ".old"
 #ifdef _WIN32
 #define NW_UPDATE_UPDATER "NuWorldUpdater.exe"
+#elif defined(__APPLE__)
+#define NW_UPDATE_UPDATER "Contents/MacOS/NuWorldUpdater"
 #else
 #define NW_UPDATE_UPDATER "NuWorldUpdater"
 #endif
@@ -27,11 +33,24 @@ bool nw_update_poll(SDL_Window *window);
 
 void nw_update_args(int argc, char **argv);
 bool nw_update_installs(void);
+/* macOS runs a downloaded app from a read-only copy until it is moved. */
+bool nw_update_needs_move(void);
 void nw_update_install(void);
-void nw_update_cleanup(const char *base);
+void nw_update_cleanup(const char *home);
+
+/* The .app on macOS, else the program's folder; ends with a separator. */
+char *nw_update_home(void);
+bool nw_update_is_app(const char *home);
+char *nw_update_app_of(const char *program);
+/* In home, but beside an .app: its signature covers every file. */
+char *nw_update_stage(const char *home);
 
 bool nw_update_tag(const char *json, char *out, size_t cap);
 /* Each 1 to 3 dotted numbers after an optional v; *order <0, 0 or >0 as a is older, the same or newer. */
 bool nw_update_compare(const char *a, const char *b, int *order);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

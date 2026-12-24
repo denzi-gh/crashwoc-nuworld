@@ -20,6 +20,13 @@ static int order(const char *a, const char *b)
     return nw_update_compare(a, b, &o) ? o : 99;
 }
 
+static bool same(char *got, const char *want)
+{
+    bool ok = got && want ? SDL_strcmp(got, want) == 0 : !got && !want;
+    SDL_free(got);
+    return ok;
+}
+
 int main(void)
 {
     char tag[32];
@@ -43,6 +50,15 @@ int main(void)
     CHECK(order("1.2.3.4", "1.2.3") == 99);
     CHECK(order("", "1") == 99);
     CHECK(order("v", "1") == 99);
+
+    CHECK(same(nw_update_app_of("/Applications/NuWorld.app/Contents/MacOS/NuWorld"), "/Applications/NuWorld.app/"));
+    CHECK(same(nw_update_app_of("/w/build/release/NuWorld"), NULL));
+    CHECK(same(nw_update_app_of("/w/Contents/MacOS/NuWorld"), NULL));
+    CHECK(same(nw_update_app_of("/w/.app/Contents/MacOS/NuWorld"), NULL));
+    CHECK(same(nw_update_app_of("Contents/MacOS/NuWorld"), NULL));
+    CHECK(same(nw_update_app_of("NuWorld"), NULL));
+    CHECK(same(nw_update_stage("/games/nuworld/"), "/games/nuworld/.update"));
+    CHECK(same(nw_update_stage("/Applications/NuWorld.app/"), "/Applications/.NuWorld.app.update"));
 
     if (failures) {
         fprintf(stderr, "%d failure(s)\n", failures);

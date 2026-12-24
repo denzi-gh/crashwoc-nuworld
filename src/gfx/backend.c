@@ -1624,7 +1624,7 @@ static int nw_be_samples(void)
 /* Auto (scale 0) is the least that covers h window rows with bh GS rows. */
 static int nw_be_scale(int h, int bh, int tw, int th)
 {
-    int n = nw_be.opts.scale ? nw_be.opts.scale : (h + bh - 1) / bh;
+    int n = nw_be.opts.scale ? nw_be.opts.scale : SDL_min((h + bh - 1) / bh, NW_BACKEND_SCALE_AUTO);
     n = SDL_clamp(n, 1, NW_BACKEND_SCALE_MAX);
     while (n > 1 && (tw * n > nw_be.max_tex || th * n > nw_be.max_tex)) {
         n--;

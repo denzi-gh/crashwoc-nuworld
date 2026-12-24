@@ -82,11 +82,12 @@ static void nw_platform_gl_output(void)
     }
 }
 
-#ifndef SDL_PLATFORM_WINDOWS
+#if !defined(SDL_PLATFORM_WINDOWS) && !defined(SDL_PLATFORM_MACOS)
+#define NW_PLATFORM_ICON
 extern const unsigned char nw_icon_png[];
 extern const size_t nw_icon_png_size;
 
-/* Windows takes the icon from the exe resource. */
+/* Windows takes the icon from the exe resource, macOS from the .app. */
 static void nw_platform_icon(SDL_Window *window)
 {
     SDL_IOStream *io = SDL_IOFromConstMem(nw_icon_png, nw_icon_png_size);
@@ -120,7 +121,7 @@ bool nw_platform_init(NwPlatform *p, const char *title, int width, int height)
         nw_platform_shutdown(p);
         return false;
     }
-#ifndef SDL_PLATFORM_WINDOWS
+#ifdef NW_PLATFORM_ICON
     nw_platform_icon(p->window);
 #endif
 

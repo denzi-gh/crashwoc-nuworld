@@ -1,6 +1,7 @@
 import contextlib
 import hashlib
 import io
+import plistlib
 import re
 import struct
 import sys
@@ -9,6 +10,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "tools"))
@@ -43,6 +45,16 @@ def pe(imports=(), delayed=()):
         struct.pack_into("<II", head, 0x58 + 112 + 8 * 13, 0x1080, len(delay))
     struct.pack_into("<8sIIII", head, 0x58 + 240, b".rdata", len(body), 0x1000, len(body), 0x200)
     return bytes(head) + body
+
+
+def macho(libraries=("/usr/lib/libSystem.B.dylib",), minos=(14, 0), cpu=0x0100000C):
+    commands = [struct.pack("<6I", 0x32, 24, 1, minos[0] << 16 | minos[1] << 8, 26 << 16, 0)]
+    for name in libraries:
+        text = name.encode() + b"\0"
+        text += bytes(-len(text) % 8)
+        commands.append(struct.pack("<6I", 0x0C, 24 + len(text), 24, 2, 0x10000, 0x10000) + text)
+    body = b"".join(commands)
+    return struct.pack("<8I", 0xFEEDFACF, cpu, 0, 2, len(commands), len(body), 0, 0) + body
 
 
 class Package(unittest.TestCase):
@@ -149,6 +161,38 @@ class Package(unittest.TestCase):
         self.assertEqual(modes["CrashWOC-NuWorld/README.txt"], 0o644)
         self.assertEqual(modes["CrashWOC-NuWorld/recomplauncher.json"], 0o644)
         self.assertEqual(len(modes), 8)
+
+    def test_macos(self):
+        for name in ("NuWorld", "NuWorldUpdater"):
+            (self.build / name).write_bytes(macho())
+        out, signed = self.root / "dist", []
+        with mock.patch.object(package, "codesign", signed.append):
+            self.assertTrue(quiet(package.stage, self.build, "macos-arm64", out))
+        staged = out / "crashwoc-nuworld-macos-arm64"
+        self.assertEqual(sorted(p.name for p in staged.iterdir()),
+                         ["LICENSE.txt", "NuWorld.app", "README.txt", "THIRD_PARTY_NOTICES.txt", "recomplauncher.json"])
+        app = staged / "NuWorld.app"
+        self.assertEqual(signed, [app / "Contents/MacOS/NuWorldUpdater", app])
+        info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+        self.assertEqual(info["CFBundleIdentifier"], "com.crashwoc.nuworld")
+        self.assertEqual(info["CFBundleShortVersionString"], package.version())
+        self.assertTrue((app / "Contents/MacOS" / info["CFBundleExecutable"]).is_file())
+        self.assertEqual((app / "Contents/Resources" / f"{info['CFBundleIconFile']}.icns").read_bytes()[:4], b"icns")
+
+        self.assertTrue(quiet(package.archive, "b", self.root / "out", [staged]))
+        with zipfile.ZipFile(self.root / "out" / "b-macos-arm64.zip") as z:
+            modes = {i.filename: i.external_attr >> 16 for i in z.infolist()}
+        self.assertEqual(modes["CrashWOC-NuWorld/NuWorld.app/Contents/MacOS/NuWorld"], 0o100755)
+        self.assertEqual(modes["CrashWOC-NuWorld/NuWorld.app/Contents/MacOS/NuWorldUpdater"], 0o100755)
+        self.assertEqual(modes["CrashWOC-NuWorld/NuWorld.app/Contents/Info.plist"], 0o100644)
+        self.assertEqual(len(modes), 8)
+
+    def test_macos_program(self):
+        self.assertEqual(package.macho_problems(macho(["/System/Library/Frameworks/AppKit.framework/AppKit"])), [])
+        self.assertIn("not an arm64", package.macho_problems(macho(cpu=0x01000007))[0])
+        self.assertIn("/opt/homebrew/lib/libc++.1.dylib",
+                      package.macho_problems(macho(["/opt/homebrew/lib/libc++.1.dylib"]))[0])
+        self.assertIn("needs macOS 15.0", package.macho_problems(macho(minos=(15, 0)))[0])
 
     def test_game_data_is_refused(self):
         out = self.root / "dist"
