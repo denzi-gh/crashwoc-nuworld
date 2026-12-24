@@ -123,6 +123,8 @@ set(nw_decomp_flags
 list(APPEND nw_decomp_flags -ffp-exception-behavior=maytrap -fmath-errno)
 # A local retail reads before setting it is 0 with every compiler (the known ones: NW_HOST_INIT, NW_HOST_KEPT).
 list(APPEND nw_decomp_flags -ftrivial-auto-var-init=zero)
+# Retail writes past the end of members (instNuGCutSceneCreate's name); macOS' headers trap that by default.
+list(APPEND nw_decomp_flags -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0)
 # The decomp's libm, not values clang folds with the build machine's libm (glibc and UCRT differ).
 foreach(fn sin cos tan asin acos atan atan2 exp log log10 pow fmod)
   list(APPEND nw_decomp_flags -fno-builtin-${fn} -fno-builtin-${fn}f)
@@ -364,7 +366,7 @@ if(NUWORLD_TESTS)
   add_executable(nuworld_test_fp tests/c/test_fp.c $<TARGET_OBJECTS:nuworld_test_fpops>)
   target_compile_options(nuworld_test_fp PRIVATE -Wall -Wextra)
   target_link_libraries(nuworld_test_fp PRIVATE nuworld_port)
-  foreach(part game helpers atof)
+  foreach(part game helpers atof powf)
     add_test(NAME fp-${part} COMMAND nuworld_test_fp ${part})
   endforeach()
   add_executable(nuworld_test_hz tests/c/test_hz.c)

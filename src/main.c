@@ -1224,7 +1224,9 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         nw_crash_dumps(NULL);
     }
     nw_crash_arm();
-    nw_update_cleanup(SDL_GetBasePath());
+    char *home = nw_update_home();
+    nw_update_cleanup(home);
+    SDL_free(home);
     nw_platform_gl_debug(settings.gl_debug || nw_gl_debug_arg);
     if (SDL_strcmp(settings.gpu, "auto") != 0) {
         nw_gpu_prefer(settings.gpu);

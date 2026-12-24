@@ -28,6 +28,7 @@ One issue, one pull request. Problems with the decompilation itself belong in
 - Windows: an [MSYS2](https://www.msys2.org) CLANG64 shell
 - Linux: the X11, Wayland and audio packages that the `linux` job of [build.yml](.github/workflows/build.yml)
   installs
+- macOS: Homebrew's `llvm@22`, first in `PATH`; Xcode's clang is a different version
 
 **Build**
 
@@ -97,7 +98,7 @@ python -m unittest discover -s tests
 python tools/deny_gamedata.py
 ```
 
-CI runs the same checks, plus the Windows and Linux builds, sanitizers, fuzzers and the
+CI runs the same checks, plus the Windows, Linux and macOS builds, sanitizers, fuzzers and the
 [PS2 check](#nw-macros) of the port patches.
 
 ## Pull requests

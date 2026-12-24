@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-"""NuWorld's release packages: the executable with its licences, a readme, RecompLauncher's recomplauncher.json
-and, on Linux, a desktop entry.
+"""NuWorld's release packages: the executable (on macOS NuWorld.app) with its licences, a readme, RecompLauncher's
+recomplauncher.json and, on Linux, a desktop entry.
 
   package.py version [--full]          CMakeLists.txt's version, --full with NUWORLD_TAG ("0.8.0 BETA")
   package.py stage BUILD PLATFORM OUT  OUT/crashwoc-nuworld-PLATFORM/ from a release build dir; on Windows with
-                                       the libraries it loads, and OUT/crashwoc-nuworld-PLATFORM-symbols/
-  package.py archive NAME OUT DIR...   OUT/NAME-PLATFORM.zip (Windows) or .tar.gz per staged DIR, and OUT/SHA256SUMS
+                                       the libraries it loads, and OUT/crashwoc-nuworld-PLATFORM-symbols/;
+                                       on macOS as an app with an ad hoc signature
+  package.py archive NAME OUT DIR...   OUT/NAME-PLATFORM.zip (Windows, macOS) or .tar.gz per staged DIR, and
+                                       OUT/SHA256SUMS
 
-PLATFORM is windows-x64 or linux-x86_64. Every package is checked with tools/deny_gamedata.py.
+PLATFORM is windows-x64, linux-x86_64 or macos-arm64. Every package is checked with tools/deny_gamedata.py.
 """
 import hashlib
 import os
+import plistlib
 import re
 import shutil
+import stat
 import struct
+import subprocess
 import sys
 import tarfile
 import zipfile
@@ -28,6 +33,8 @@ SYMBOLS = "-symbols"
 RUNTIME = "x64/Microsoft.VC*.CRT"
 WINDOWS = frozenset(("advapi32", "gdi32", "imm32", "kernel32", "ole32", "oleaut32", "powrprof", "setupapi",
                      "shell32", "user32", "version", "winhttp", "winmm"))
+APP = "NuWorld.app"
+MACOS = "14.0"
 CRASHPAD = [
     ("Crashpad {tag}", "crashpad", "Apache License 2.0", "https://github.com/getsentry/crashpad", "LICENSE"),
     ("mini_chromium", "crashpad", "BSD 3-Clause License", "https://chromium.googlesource.com/chromium/mini_chromium",
@@ -56,6 +63,14 @@ PLATFORMS = {
             "nuworld.desktop": "assets/dist/nuworld.desktop",
             "nuworld.png": "assets/branding/nuworld-icon-256.png",
         },
+    },
+    "macos-arm64": {
+        "programs": ["NuWorld", "NuWorldUpdater"],
+        "files": [],
+        "symbols": [],
+        "notices": [],
+        "newline": "\n",
+        "extra": {},
     },
 }
 
@@ -157,6 +172,63 @@ def libraries(programs, folders):
     return [found[key] for key in sorted(found)]
 
 
+def macho_problems(data):
+    if data[:8] != struct.pack("<II", 0xFEEDFACF, 0x0100000C):
+        return ["not an arm64 program"]
+    problems, at, oldest = [], 32, None
+    for _ in range(struct.unpack_from("<I", data, 16)[0]):
+        command, size = struct.unpack_from("<II", data, at)
+        if command & 0x7FFFFFFF in (0x0C, 0x18, 0x1F, 0x23):  # LC_LOAD_DYLIB and its kinds
+            start = at + struct.unpack_from("<I", data, at + 8)[0]
+            name = data[start:data.index(b"\0", start)].decode("utf-8")
+            if not name.startswith(("/usr/lib/", "/System/Library/")):
+                problems.append(f"loads {name}: not a macOS library")
+        elif command == 0x32:  # LC_BUILD_VERSION
+            version = struct.unpack_from("<I", data, at + 12)[0]
+            oldest = f"{version >> 16}.{version >> 8 & 0xFF}"
+        at += size
+    if oldest != MACOS:
+        problems.append(f"needs macOS {oldest}, not {MACOS}")
+    return problems
+
+
+def codesign(path):
+    subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(path)], check=True)
+
+
+def stage_app(programs, dest):
+    contents = dest / APP / "Contents"
+    (contents / "MacOS").mkdir(parents=True)
+    (contents / "Resources").mkdir()
+    for src in programs:
+        problems = macho_problems(src.read_bytes())
+        if problems:
+            raise ValueError(f"{src.name} {', '.join(problems)}")
+        shutil.copy2(src, contents / "MacOS" / src.name)
+    shutil.copy2(REPO / "assets/branding/nuworld.icns", contents / "Resources" / "nuworld.icns")
+    with open(contents / "Info.plist", "wb") as f:
+        plistlib.dump({
+            "CFBundleDevelopmentRegion": "en",
+            "CFBundleDisplayName": "CrashWOC: NuWorld",
+            "CFBundleExecutable": "NuWorld",
+            "CFBundleIconFile": "nuworld",
+            "CFBundleIdentifier": "com.crashwoc.nuworld",
+            "CFBundleInfoDictionaryVersion": "6.0",
+            "CFBundleName": "NuWorld",
+            "CFBundlePackageType": "APPL",
+            "CFBundleShortVersionString": version(),
+            "CFBundleVersion": version(),
+            "LSApplicationCategoryType": "public.app-category.games",
+            "LSMinimumSystemVersion": MACOS,
+            "LSSupportsGameMode": True,
+            "NSHighResolutionCapable": True,
+            "SDL_FILESYSTEM_BASE_DIR_TYPE": "parent",  # portable.txt lies beside the app
+        }, f)
+    for src in programs[1:]:
+        codesign(contents / "MacOS" / src.name)
+    codesign(dest / APP)  # last: it covers the rest
+
+
 def stage(build, platform, out, runtime=None):
     spec = PLATFORMS[platform]
     build = Path(build)
@@ -171,6 +243,9 @@ def stage(build, platform, out, runtime=None):
                 redist = os.environ.get("VCToolsRedistDir")
                 runtime = sorted(Path(redist).glob(RUNTIME)) if redist else []
             ship += libraries(programs, [build, *runtime])
+        if platform.startswith("macos"):
+            stage_app(programs, dest)
+            ship = []
         for src in ship:
             shutil.copy2(src, dest / src.name)
         if spec["symbols"]:
@@ -179,7 +254,7 @@ def stage(build, platform, out, runtime=None):
             symbols.mkdir(parents=True)
             for name in spec["symbols"]:
                 shutil.copy2(build / name, symbols / name)
-    except (OSError, ValueError, struct.error) as e:
+    except (OSError, ValueError, struct.error, subprocess.CalledProcessError) as e:
         print(f"error: {e}", file=sys.stderr)
         return False
     newline = spec["newline"]
@@ -206,11 +281,16 @@ def archive(name, out, staged):
         if not deny_gamedata.check(deny_gamedata.files_under([str(src)])):
             return False
         files = sorted(p for p in src.rglob("*") if p.is_file())
-        if platform.startswith("windows"):
+        if platform.startswith(("windows", "macos")):
             path = out / f"{name}-{platform}.zip"
             with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
                 for f in files:
-                    z.write(f, f"{ROOT}/{f.relative_to(src).as_posix()}")
+                    info = zipfile.ZipInfo.from_file(f, f"{ROOT}/{f.relative_to(src).as_posix()}")
+                    if platform.startswith("macos"):
+                        info.create_system = 3  # Unix
+                        info.external_attr = (stat.S_IFREG | (0o755 if f.name in programs else 0o644)) << 16
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    z.writestr(info, f.read_bytes(), compresslevel=9)
         else:
             path = out / f"{name}-{platform}.tar.gz"
             with tarfile.open(path, "w:gz") as t:

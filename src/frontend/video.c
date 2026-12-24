@@ -81,6 +81,9 @@ static void nw_video_set(const NwSettings *s)
     if (!nw_display_set_mode(nw_video.platform->window, s->window, s->resolution)) {
         nw_log_warn(NW_LOG_APP, "window mode: %s", SDL_GetError());
     }
+#ifdef __APPLE__
+    SDL_SyncWindow(nw_video.platform->window); /* or nw_video_event sees fullscreen half changed */
+#endif
 }
 
 static void nw_video_render(const NwSettings *s)
@@ -195,6 +198,12 @@ float nw_video_start(NwPlatform *p, NwSettings *s)
 void nw_video_event(const SDL_Event *e)
 {
     NwSettings *s = nw_video.settings;
+#ifdef __APPLE__
+    if (s && (e->type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || e->type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN)) {
+        bool full = SDL_GetWindowFlags(nw_video.platform->window) & SDL_WINDOW_FULLSCREEN;
+        s->window = nw_display_toggled(s->window, full);
+    }
+#endif
     if (e->type != SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED || !s || e->window.data2 <= 0) {
         return;
     }

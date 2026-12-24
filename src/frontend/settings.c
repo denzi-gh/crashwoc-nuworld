@@ -301,7 +301,7 @@ static const NwSettingKey nw_settings_keys[] = {
     { .table = "video", .name = "interpolation", .kind = NW_SETTING_BOOL, NW_FIELD(interpolation),
       .help = "true: blends frames between game frames, one game frame of delay; false: PS2" },
     { .table = "video", .name = "scale", .kind = NW_SETTING_INT, NW_FIELD(scale), .lo = 0, .hi = NW_BACKEND_SCALE_MAX,
-      .zero = "auto", .help = "internal resolution: auto (screen or higher) or 1-8x PS2" },
+      .zero = "auto", .help = "internal resolution: auto (screen or higher, on macOS at most 4x) or 1-8x PS2" },
     { .table = "video", .name = "msaa", .kind = NW_SETTING_INT, NW_FIELD(msaa), .lo = 0, .hi = 16,
       .help = "multisampling: 0 (off), 2, 4 or 8, capped by the GPU" },
     { .table = "video", .name = "filter", .kind = NW_SETTING_ENUM, NW_FIELD(filter), .hi = NW_FILTERS,
