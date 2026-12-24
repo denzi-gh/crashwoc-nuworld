@@ -713,6 +713,13 @@ static bool shoot(SDL_Window *window, const char *dir, const char *name, Picture
     if (!out->back) {
         fprintf(stderr, "gl-dialects: %s: %s\n", path, SDL_GetError());
     }
+    SDL_Surface *seen = SDL_CreateSurfaceFrom(out->w, out->h, SDL_PIXELFORMAT_RGBX32, out->window, out->w * 4);
+    SDL_snprintf(path, sizeof(path), "%s/%s-window.png", dir, name);
+    if (seen && SDL_FlipSurface(seen, SDL_FLIP_VERTICAL)) {
+        SDL_SavePNG(seen, path);
+        SDL_FlipSurface(seen, SDL_FLIP_VERTICAL);
+    }
+    SDL_DestroySurface(seen);
     return out->back != NULL;
 }
 
@@ -735,6 +742,38 @@ static unsigned compare_rows(const uint8_t *a, const uint8_t *b, int w, int bpp,
     return n;
 }
 
+/* Where two pictures differ: the scene's cells, and the window's rows and columns from the bottom left. */
+static void report(const Picture *a, const Picture *b)
+{
+    int n = a->back->w / WIDTH, bpp = SDL_BYTESPERPIXEL(a->back->format), most = 0;
+    for (int cell = 0; cell < COLS * ROWS; cell++) {
+        unsigned far = 0;
+        for (int y = cell / COLS * CELL_H * n; y < (cell / COLS + 1) * CELL_H * n; y++) {
+            size_t row = (size_t)y * (size_t)a->back->pitch + (size_t)(cell % COLS * CELL_W * n * bpp);
+            far += compare_rows((const uint8_t *)a->back->pixels + row, (const uint8_t *)b->back->pixels + row,
+                                CELL_W * n, bpp, &most);
+        }
+        if (far) {
+            printf("gl-dialects:   cell %d: %u values over 2\n", cell, far);
+        }
+    }
+    int x0 = a->w, y0 = a->h, x1 = -1, y1 = -1;
+    unsigned far = 0;
+    for (int y = 0; y < a->h - MENU_BAR; y++) {
+        for (int x = 0; x < a->w; x++) {
+            size_t p = ((size_t)y * (size_t)a->w + (size_t)x) * 4;
+            unsigned d = compare_rows(a->window + p, b->window + p, 1, 4, &most);
+            if (d) {
+                far += d;
+                x0 = SDL_min(x0, x), x1 = SDL_max(x1, x), y0 = SDL_min(y0, y), y1 = SDL_max(y1, y);
+            }
+        }
+    }
+    if (far) {
+        printf("gl-dialects:   window %d..%d x %d..%d: %u values over 2\n", x0, x1, y0, y1, far);
+    }
+}
+
 /* The same picture: exact, else apart from rounding, which an edge pixel in 2000 may show more. */
 static bool same(const char *name, const Picture *a, const Picture *b, bool exact)
 {
@@ -754,6 +793,9 @@ static bool same(const char *name, const Picture *a, const Picture *b, bool exac
     }
     bool ok = exact ? most <= REPEAT_STEP : far <= (unsigned)(a->back->w * a->back->h + a->w * a->h) / 2000;
     printf("gl-dialects: %-24s largest step %d, %u values over 2%s\n", name, most, far, ok ? "" : ": NOT THE SAME");
+    if (!ok) {
+        report(a, b);
+    }
     return ok;
 }
 
@@ -901,14 +943,17 @@ int main(int argc, char **argv)
         if (!window_open(&p, (NwGlDialect)d)) {
             continue;
         }
-        printf("gl-dialects: %s: %s\n", nw_gl_name(), (const char *)glGetString(GL_VERSION));
+        printf("gl-dialects: %s: %s, %s\n", nw_gl_name(), (const char *)glGetString(GL_VERSION),
+               (const char *)glGetString(GL_RENDERER));
         ok = shots(&p, dir, tags[d], shot[d]);
         ok = ok && window_open(&p, (NwGlDialect)d) && shot_2d(&p, dir, tags[d], &shot[d][SHOT_2D]);
         ok = ok && cells_drawn(&shot[d][SHOT_PLAIN], &shot[d][SHOT_BACKDROP]);
-        ok = ok && same(names[SHOT_AGAIN], &shot[d][SHOT_PLAIN], &shot[d][SHOT_AGAIN], true);
-        ok = ok && same(names[SHOT_2D], &shot[d][SHOT_PLAIN], &shot[d][SHOT_2D], true);
-        for (int s = 0; ok && first >= 0 && s < SHOTS; s++) {
-            ok = same(names[s], &shot[first][s], &shot[d][s], false);
+        if (ok) { /* every comparison, also after one that fails */
+            ok = same(names[SHOT_AGAIN], &shot[d][SHOT_PLAIN], &shot[d][SHOT_AGAIN], true);
+            ok = same(names[SHOT_2D], &shot[d][SHOT_PLAIN], &shot[d][SHOT_2D], true) && ok;
+            for (int s = 0; first >= 0 && s < SHOTS; s++) {
+                ok = same(names[s], &shot[first][s], &shot[d][s], false) && ok;
+            }
         }
         compared += ok && first >= 0;
         first = first < 0 ? d : first;

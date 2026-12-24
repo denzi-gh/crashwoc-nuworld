@@ -198,7 +198,6 @@ jobs:
           python3 -m pip install -r tools/requirements.txt
       - run: cmake --preset release
       - run: cmake --build --preset release
-      - run: ctest --test-dir build/release --output-on-failure
       - run: python3 tools/package.py stage build/release macos-arm64 dist
       - name: Check the app
         run: |
@@ -210,7 +209,7 @@ jobs:
       - name: Check default data folder
         run: |
           data="$HOME/Library/Application Support/crashwoc-nuworld"
-          rm -rf "$data" # the tests' own
+          rm -rf "$data"
           status=0
           dist/crashwoc-nuworld-macos-arm64/NuWorld.app/Contents/MacOS/NuWorld --verify > verify.log 2>&1 || status=$?
           test "$status" = 1
@@ -227,6 +226,16 @@ jobs:
         with:
           name: crashwoc-nuworld-macos-arm64
           path: dist/crashwoc-nuworld-macos-arm64/
+      # Last, so that a failing test still leaves the app to try on a Mac.
+      - run: ctest --test-dir build/release --output-on-failure
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-gl-dialects
+          path: |
+            build/release/test-gl-dialects/
+            build/release/nuworld_test_gl_dialects
+          if-no-files-found: ignore
 
   sanitize:
     runs-on: ubuntu-22.04
