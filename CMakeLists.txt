@@ -432,6 +432,9 @@ if(NUWORLD_TESTS)
         COMMAND crashwoc-nuworld --crash-test segv --data-dir ${CMAKE_CURRENT_BINARY_DIR}/test-crash)
       set_tests_properties(crash-segv PROPERTIES PASS_REGULAR_EXPRESSION
         "${nw_crash_segv}${nw_crash_state}${nw_crash_last}")
+      add_test(NAME crash-trap COMMAND crashwoc-nuworld --crash-test trap)
+      set_tests_properties(crash-trap PROPERTIES PASS_REGULAR_EXPRESSION
+        "CRASH: trap[^\n]* on thread main.*stack:.*nw_crash_test\\+.*${nw_crash_state}${nw_crash_last}")
     endif()
     add_test(NAME crash-abort COMMAND crashwoc-nuworld --crash-test abort)
     set_tests_properties(crash-abort PROPERTIES PASS_REGULAR_EXPRESSION

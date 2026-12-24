@@ -69,7 +69,7 @@ static struct {
     bool dump_on, handler_tried, handler;
 #endif
 #else
-    struct sigaction next[5];
+    struct sigaction next[6];
 #endif
 } nw_crash = { .file = NW_CRASH_NO_FILE, .to_stderr = true };
 
@@ -635,7 +635,7 @@ static int nw_crash_unwind(void *ctx, void **frames, int size)
 }
 #endif
 
-static const int nw_crash_signals[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT };
+static const int nw_crash_signals[] = { SIGSEGV, SIGBUS, SIGILL, SIGTRAP, SIGFPE, SIGABRT };
 
 static void nw_crash_signal(int sig, siginfo_t *info, void *ctx)
 {
@@ -660,6 +660,9 @@ static void nw_crash_signal(int sig, siginfo_t *info, void *ctx)
             break;
         case SIGILL:
             SDL_strlcpy(what, "illegal instruction", sizeof(what));
+            break;
+        case SIGTRAP:
+            SDL_strlcpy(what, "trap", sizeof(what));
             break;
         case SIGFPE:
             SDL_strlcpy(what, "arithmetic exception", sizeof(what));
@@ -835,6 +838,11 @@ _Noreturn void nw_crash_test(const char *kind)
         nw_crash_fatal("crash test");
         exit(1);
     }
+#ifndef _WIN32
+    if (SDL_strcmp(kind, "trap") == 0) {
+        raise(SIGTRAP);
+    }
+#endif
     if (SDL_strcmp(kind, "abort") != 0) {
         nw_crash_test_fault();
     }
