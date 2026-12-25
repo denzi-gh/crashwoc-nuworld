@@ -11,6 +11,7 @@
 #include "game/gametypes.h"
 #include "game/main.retail.h"
 #include "gameplay/gameplay.h"
+#include "gameplay/hubpath.h"
 #include "gameplay/nativemenu.h"
 #include "gfx/interp.h"
 #include "nu3d/nucamera.h"
@@ -203,7 +204,10 @@ bool nw_hubgem_parse(NwHubGemData *d, const char *text, size_t size)
               nw_hubgem_milli(&doc, "message", "scale_milli", 1, 10000, &d->text_scale) &&
               nw_hubgem_int(&doc, "message", "colour", 0, 31, &d->text_colour) &&
               nw_hubgem_list(&doc, "walls", "open_milli", d->wall_open, 4, 4, 4, &boxes) &&
-              nw_hubgem_list(&doc, "walls", "add_milli", d->wall_add, 4, 32, 2, &d->wall_points);
+              nw_hubgem_list(&doc, "walls", "add_milli", d->wall_add, 4, 32, 2, &d->wall_points) &&
+              nw_hubgem_int(&doc, "path", "gems", 0, 0x1F, &d->path_gems) &&
+              nw_hubgem_int(&doc, "path", "gates_open", 0, 7, &d->gates_open) &&
+              nw_hubgem_milli(&doc, "path", "gate_range_milli", 0, 1000000, &d->gate_range);
     d->yaw = (int)((float)yaw * (65536.0f / 360.0f)) & 0xFFFF;
     nw_doc_free(&doc);
     return ok;
@@ -274,9 +278,19 @@ static bool nw_hubgem_shown(const NwHubGemData *d)
            (nw_hg.phase != NW_HUBGEM_IDLE ? nw_hg.appeared : nw_hubgem_owned(d) && nw_hubgem_seen(d));
 }
 
+bool nw_hubgem_out(void)
+{
+    const NwHubGemData *d = nw_hubgem_data();
+    return d && nw_hubgem_shown(d);
+}
+
 static void nw_hubgem_load(const NwHubGemData *d)
 {
     size_t size = (size_t)d->buffer_kb * 1024;
+    if (nw_hubpath_level(d)) {
+        nw_hg.found = true;
+        return;
+    }
     nw_hg.failed = true;
     if (!nw_hg.buf) {
         if (!(nw_hg.buf = SDL_malloc(size))) {
@@ -315,7 +329,7 @@ void nw_hubgem_level(void)
         return;
     }
     const NwHubGemData *d = nw_hubgem_data();
-    if (!d || !nw_hubgem_here(d) || nw_hg.scene || nw_hg.failed || !(nw_hubgem_owned(d) || nw_hubgem_pending(d))) {
+    if (!d || !nw_hubgem_here(d) || nw_hg.found || nw_hg.failed || !(nw_hubgem_owned(d) || nw_hubgem_pending(d))) {
         return;
     }
     NW_DEVIATION(hub_gem);
@@ -398,6 +412,7 @@ static void nw_hubgem_text(const NwHubGemData *d, float dt)
     if (nw_hg.phase == NW_HUBGEM_IDLE && nw_hubgem_shown(d) && player && Cursor.menu == -1) {
         float dx = player->obj.pos.x - d->pos[0], dy = player->obj.pos.y - d->pos[1], dz = player->obj.pos.z - d->pos[2];
         near = dx * dx + dz * dz <= d->text_range * d->text_range && SDL_fabsf(dy) <= d->floor_range;
+        near = nw_hubpath_here() ? nw_hubpath_near() : near;
     }
     float step = d->text_slide > 0.0f ? dt / d->text_slide : 1.0f;
     nw_hg.text = SDL_clamp(nw_hg.text + (near ? step : -step), 0.0f, 1.0f);
@@ -420,7 +435,7 @@ bool nw_hubgem_tick(void)
             nw_hg.settle = 0.0f;
             return false;
         }
-        if (!nw_hg.scene && !nw_hg.failed && (nw_hubgem_owned(d) || nw_hubgem_pending(d))) {
+        if (!nw_hg.found && !nw_hg.failed && (nw_hubgem_owned(d) || nw_hubgem_pending(d))) {
             NW_DEVIATION(hub_gem);
             nw_hubgem_load(d);
         }
@@ -463,7 +478,7 @@ void DoInput(void)
 bool nw_hubgem_camera(struct cammtx_s *cam)
 {
     if (cam != &GameCam[0] || nw_hg.phase == NW_HUBGEM_IDLE) {
-        return false;
+        return nw_hubpath_camera(cam);
     }
     const NwHubGemData *d = nw_hubgem_data();
     if (!d) {
@@ -552,6 +567,10 @@ void nw_hubgem_walls(void)
         return;
     }
     NW_DEVIATION(hub_gem);
+    if (nw_hubpath_below()) {
+        WallSplCount = 0;
+        return;
+    }
     int n = 0;
     for (int i = 0; i + 1 < WallSplCount; i += 2) {
         float mx = (WallSplList[i].x + WallSplList[i + 1].x) * 0.5f;
@@ -588,6 +607,10 @@ void nw_hubgem_collide(struct obj_s *obj)
         return;
     }
     NW_DEVIATION(hub_gem);
+    if (nw_hubpath_here()) {
+        nw_hubpath_collide(obj);
+        return;
+    }
     nw_hg.cyl.oldpos = nw_hg.cyl.pos;
     nw_hg.cyl.mom.x = nw_hg.cyl.mom.y = nw_hg.cyl.mom.z = 0.0f;
     nw_hg.cyl.dyrot = 0;
@@ -597,6 +620,11 @@ void nw_hubgem_collide(struct obj_s *obj)
 void nw_hubgem_draw(void)
 {
     if (!nw_hg.found || !nw_profile.hub_gem) {
+        return;
+    }
+    if (nw_hubpath_here()) {
+        NW_DEVIATION(hub_gem);
+        nw_hubpath_draw();
         return;
     }
     const NwHubGemData *d = nw_hubgem_data();
@@ -633,6 +661,7 @@ void nw_hubgem_message(void)
 void nw_hubgem_close(void)
 {
     nw_hubgem_abort();
+    nw_hubpath_close();
     if (nw_hg.scene) {
         nw_gscn_remove(nw_hg.scene);
         nw_hg.scene = NULL;
