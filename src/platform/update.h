@@ -52,7 +52,7 @@ bool nw_update_poll(SDL_Window *window);
 
 void nw_update_args(int argc, char **argv);
 bool nw_update_installs(void);
-/* macOS runs a downloaded app from a read-only copy until it is moved. */
+/* A downloaded app runs from a read-only copy until it is moved, and so does one in the disk image. */
 bool nw_update_needs_move(void);
 void nw_update_install(void);
 void nw_update_cleanup(const char *home);
@@ -60,6 +60,8 @@ void nw_update_cleanup(const char *home);
 /* The .app on macOS, else the program's folder; ends with a separator. */
 char *nw_update_home(void);
 bool nw_update_is_app(const char *home);
+/* An app in Gatekeeper's read-only copy or on a mounted volume, such as the disk image. */
+bool nw_update_must_move(const char *home);
 char *nw_update_app_of(const char *program);
 /* In home, but beside an .app: its signature covers every file. */
 char *nw_update_stage(const char *home);

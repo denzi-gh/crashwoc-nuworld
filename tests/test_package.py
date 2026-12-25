@@ -1,6 +1,7 @@
 import contextlib
 import hashlib
 import io
+import json
 import plistlib
 import re
 import struct
@@ -189,6 +190,8 @@ class Package(unittest.TestCase):
         self.assertEqual(info["CFBundleShortVersionString"], package.version())
         self.assertTrue((app / "Contents/MacOS" / info["CFBundleExecutable"]).is_file())
         self.assertEqual((app / "Contents/Resources" / f"{info['CFBundleIconFile']}.icns").read_bytes()[:4], b"icns")
+        for name in package.APP_NOTICES:  # the disk image carries only the app
+            self.assertEqual((app / "Contents/Resources" / name).read_bytes(), (staged / name).read_bytes())
 
         self.assertTrue(quiet(package.archive, "b", self.root / "out", [staged]))
         with zipfile.ZipFile(self.root / "out" / "b-macos-arm64.zip") as z:
@@ -196,7 +199,35 @@ class Package(unittest.TestCase):
         self.assertEqual(modes["CrashWOC-NuWorld/NuWorld.app/Contents/MacOS/NuWorld"], 0o100755)
         self.assertEqual(modes["CrashWOC-NuWorld/NuWorld.app/Contents/MacOS/NuWorldUpdater"], 0o100755)
         self.assertEqual(modes["CrashWOC-NuWorld/NuWorld.app/Contents/Info.plist"], 0o100644)
-        self.assertEqual(len(modes), 8)
+        self.assertEqual(len(modes), 10)
+
+    def test_dmg(self):
+        artifact = self.root / "crashwoc-nuworld-macos-arm64.dmg"  # download-artifact's folder for the file
+        artifact.mkdir()
+        (artifact / artifact.name).write_bytes(b"koly")
+        self.assertTrue(quiet(package.archive, "CrashWOC-NuWorld-v9.9.9", self.root / "out", [artifact]))
+        name = "CrashWOC-NuWorld-v9.9.9-macos-arm64.dmg"
+        self.assertEqual((self.root / "out" / name).read_bytes(), b"koly")
+        self.assertEqual((self.root / "out/SHA256SUMS").read_text(), f"{hashlib.sha256(b'koly').hexdigest()}  {name}\n")
+
+    def test_dmg_background(self):
+        width, height = package.DMG_WINDOW
+        half, line = package.DMG_ICON_SIZE / 2, package.DMG_TEXT_SIZE
+        for x, y in package.DMG_ICONS.values():  # each icon and two lines of label in the window
+            self.assertTrue(half <= x <= width - half and half <= y <= height - half - 2 * line, (x, y))
+        for name, scale in (("dmg-background.png", 1), ("dmg-background@2x.png", 2)):
+            png = (REPO / "assets/branding" / name).read_bytes()
+            self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(struct.unpack(">II", png[16:24]), (width * scale, height * scale))
+            notes, at = {}, 8
+            while at < len(png):
+                size, kind = struct.unpack(">I4s", png[at:at + 8])
+                if kind == b"tEXt":
+                    key, _, value = png[at + 8:at + 8 + size].partition(b"\0")
+                    notes[key.decode()] = value.decode()
+                at += 12 + size
+            # a new layout or generator needs a new picture: python tools/dmg_background.py
+            self.assertEqual(json.loads(notes[package.DMG_DRAWN]), package.dmg_layout(), name)
 
     def test_macos_program(self):
         self.assertEqual(package.macho_problems(macho(["/System/Library/Frameworks/AppKit.framework/AppKit"])), [])
