@@ -6,7 +6,7 @@ if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
   set(CMAKE_OSX_DEPLOYMENT_TARGET 14.0 CACHE STRING "Oldest macOS")
   set(CMAKE_OSX_ARCHITECTURES arm64 CACHE STRING "Processor")
 endif()
-project(crashwoc-nuworld VERSION 0.11.3 LANGUAGES C CXX)
+project(crashwoc-nuworld VERSION 0.12.0 LANGUAGES C CXX)
 
 if(NOT CMAKE_C_COMPILER_ID MATCHES "Clang")
   message(WARNING "${PROJECT_NAME} is built and tested with Clang (clang on Linux and macOS, CLANG64 on Windows).")
