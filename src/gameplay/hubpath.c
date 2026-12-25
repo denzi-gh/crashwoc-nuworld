@@ -447,8 +447,8 @@ void HubSelect(struct creature_s *c)
     if (!nw_hubpath_below()) {
         struct nuvec_s was = c->obj.pos;
         HubSelect__retail(c);
-        if (nw_profile.hub_gem) {
-            NW_DEVIATION(hub_gem);
+        if (nw_profile.hub_gem && nw_profile.laser_gates) {
+            NW_DEVIATION(laser_gates);
             nw_hubgate_rooms_select(c, was);
         }
         return;

@@ -621,20 +621,24 @@ void nw_hubgem_collide(struct obj_s *obj)
     ObjectCylinderCollision(obj, &nw_hg.cyl, 1.0f, 0);
 }
 
-void nw_hubgem_fences(void)
+static bool nw_hubgem_lasers(void)
 {
     const NwHubGemData *d = nw_hubgem_data();
-    if (d && nw_hubgem_here(d)) {
-        NW_DEVIATION(hub_gem);
+    return nw_profile.laser_gates && d && nw_hubgem_here(d);
+}
+
+void nw_hubgem_fences(void)
+{
+    if (nw_hubgem_lasers()) {
+        NW_DEVIATION(laser_gates);
         nw_hubgate_rooms_hide();
     }
 }
 
 void nw_hubgem_draw(void)
 {
-    const NwHubGemData *data = nw_hubgem_data();
-    if (data && nw_hubgem_here(data) && GameCam[0].pos.y > 0.0f) {
-        NW_DEVIATION(hub_gem);
+    if (nw_hubgem_lasers() && GameCam[0].pos.y > 0.0f) {
+        NW_DEVIATION(laser_gates);
         nw_hubgate_rooms_draw();
     }
     if (!nw_hg.found || !nw_profile.hub_gem) {
