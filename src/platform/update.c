@@ -6,6 +6,7 @@
 #endif
 
 #include "platform/http.h"
+#include "platform/launcher.h"
 #include "platform/log.h"
 #include "platform/paths.h"
 
@@ -185,6 +186,7 @@ static int nw_update_way(void)
 
 void nw_update_enable(bool on, const char *version)
 {
+    on = on && !nw_launcher_on();
     SDL_SetAtomicInt(&nw_update_on, on);
     if (!on || !SDL_CompareAndSwapAtomicInt(&nw_update_state, NW_UPDATE_IDLE, NW_UPDATE_CHECKING)) {
         return;

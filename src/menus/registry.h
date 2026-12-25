@@ -62,7 +62,7 @@ typedef struct NwMenuFacts {
     NwResolution resolution[NW_MENU_SIZES];
     int cards;
     char card[NW_GPU_CARDS][NW_GPU_NAME];
-    bool can_pick_card, android;
+    bool can_pick_card, android, launcher;
     char card_used[NW_GPU_NAME];
     bool play;
     NwMovement custom;

@@ -218,6 +218,7 @@ if(WIN32)
 endif()
 
 set(NW_VFS_SOURCES
+  src/platform/launcher.c
   src/platform/paths.c
   src/vfs/canon.c
   src/vfs/dat.c

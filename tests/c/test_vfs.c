@@ -506,6 +506,13 @@ static void test_import(void)
     CHECK_FAILS(nw_extract_disc(&disc, &iso, t.known, root, cancel_cb, &limit), "cancelled");
     CHECK(!exists(AT("disc.partial")) && exists(AT("disc/OLD.TXT")));
     SDL_RemovePath(AT("disc/OLD.TXT"));
+
+    CHECK(SDL_CreateDirectory(AT("disc.partial")) && SDL_CreateDirectory(AT("disc.old")));
+    CHECK(nw_extract_current(&disc, &iso, t.known, root, NULL, NULL) == &t.m);
+    CHECK(!exists(AT("disc.partial")) && !exists(AT("disc.old")));
+    SDL_SaveFile(AT("disc/SYSTEM.CNF"), "changed", 7);
+    CHECK_FAILS(nw_extract_current(&disc, &iso, t.known, root, NULL, NULL), "SYSTEM.CNF is 7 bytes");
+    SDL_SaveFile(AT("disc/SYSTEM.CNF"), pal_cnf, strlen(pal_cnf));
 #ifdef SDL_PLATFORM_WINDOWS
     /* A file held open in disc/ blocks the swap: the import fails cleanly and keeps the old disc/. */
     SDL_IOStream *held = SDL_IOFromFile(AT("disc/SYSTEM.CNF"), "rb");
