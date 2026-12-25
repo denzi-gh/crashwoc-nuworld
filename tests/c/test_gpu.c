@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 
 #include <SDL3/SDL.h>
 
@@ -107,6 +108,18 @@ static void linux_mesa(const char *dir)
     CHECK(nw_gpu_pick(c, 2, "auto", false) == &c[0]);
     CHECK(asks(&c[0], NULL, NULL, "pci-0000_01_00_0"));
 }
+
+static void linux_restart(void)
+{
+    unsetenv("DRI_PRIME");
+    unsetenv("__GLX_VENDOR_LIBRARY_NAME");
+    setenv("__NV_PRIME_RENDER_OFFLOAD", "1", 1);
+    CHECK(nw_gpu_forget());
+    CHECK(!getenv("__NV_PRIME_RENDER_OFFLOAD") && getenv("NUWORLD_SYSTEM_GPU"));
+    nw_gpu_start("auto");
+    CHECK(!getenv("NUWORLD_SYSTEM_GPU") && !SDL_getenv("NUWORLD_SYSTEM_GPU"));
+    CHECK(!nw_gpu_forget() && !getenv("NUWORLD_SYSTEM_GPU"));
+}
 #endif
 
 int main(int argc, char *argv[])
@@ -115,6 +128,7 @@ int main(int argc, char *argv[])
     const char *dir = argc > 1 ? argv[1] : "test-gpu";
     linux_nvidia(dir);
     linux_mesa(dir);
+    linux_restart();
 #else
     (void)argc;
     (void)argv;

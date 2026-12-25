@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include <SDL3/SDL.h>
 
@@ -14,6 +15,7 @@
 enum { NW_PCI_AMD = 0x1002, NW_PCI_NVIDIA = 0x10DE, NW_PCI_INTEL = 0x8086 };
 
 static const char *const nw_gpu_vars[] = { "__NV_PRIME_RENDER_OFFLOAD", "__GLX_VENDOR_LIBRARY_NAME", "DRI_PRIME" };
+static const char nw_gpu_system[] = "NUWORLD_SYSTEM_GPU";
 
 static FILE *nw_gpu_open(const char *root, const char *path)
 {
@@ -198,17 +200,66 @@ static bool nw_gpu_loads(const char *library)
     return so != NULL;
 }
 
+static bool nw_gpu_asked(void)
+{
+    bool asked = false;
+    for (size_t i = 0; i < SDL_arraysize(nw_gpu_vars); i++) {
+        const char *value = getenv(nw_gpu_vars[i]);
+        asked |= value && *value;
+    }
+    return asked;
+}
+
+bool nw_gpu_forget(void)
+{
+    bool asked = nw_gpu_asked();
+    for (size_t i = 0; i < SDL_arraysize(nw_gpu_vars); i++) {
+        unsetenv(nw_gpu_vars[i]);
+    }
+    return asked && setenv(nw_gpu_system, "1", 1) == 0;
+}
+
+static char **nw_gpu_args(void)
+{
+    char **args = NULL, *arg = NULL;
+    size_t n = 0, size = 0;
+    FILE *f = fopen("/proc/self/cmdline", "r");
+    while (f && getdelim(&arg, &size, '\0', f) > 0) {
+        char **more = SDL_realloc(args, (n + 2) * sizeof(*args));
+        if (!more) {
+            break;
+        }
+        args = more;
+        args[n++] = arg;
+        args[n] = arg = NULL;
+        size = 0;
+    }
+    if (f) {
+        fclose(f);
+    }
+    return args;
+}
+
+void nw_gpu_restart(void)
+{
+    char **args = nw_gpu_args();
+    if (args && nw_gpu_forget()) {
+        nw_log_warn(NW_LOG_GL, "graphics card: starting again on the system's card");
+        execv("/proc/self/exe", args);
+    }
+}
+
 void nw_gpu_start(const char *name)
 {
+    if (getenv(nw_gpu_system)) {
+        SDL_unsetenv_unsafe(nw_gpu_system);
+        nw_log_warn(NW_LOG_GL, "graphics card: the last start failed on the chosen card, the system chooses");
+        return;
+    }
     NwGpuCard cards[NW_GPU_SCAN];
     NwGpuEnv env;
     int n = nw_gpu_scan("", cards, NW_GPU_SCAN);
-    bool set = false;
-    for (size_t i = 0; i < SDL_arraysize(nw_gpu_vars); i++) {
-        const char *value = getenv(nw_gpu_vars[i]);
-        set |= value && *value;
-    }
-    const NwGpuCard *card = nw_gpu_pick(cards, n, name, set);
+    const NwGpuCard *card = nw_gpu_pick(cards, n, name, nw_gpu_asked());
     if (SDL_strcmp(name, "auto") != 0 && (!card || SDL_strcmp(name, card->name) != 0)) {
         nw_log_warn(NW_LOG_GL, "graphics card \"%s\" is not in this PC, Auto chooses", name);
     }

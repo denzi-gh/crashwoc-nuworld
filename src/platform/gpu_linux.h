@@ -23,5 +23,6 @@ typedef struct NwGpuEnv {
 int nw_gpu_scan(const char *root, NwGpuCard *cards, int max);
 const NwGpuCard *nw_gpu_pick(const NwGpuCard *cards, int n, const char *name, bool set);
 void nw_gpu_env(const NwGpuCard *card, NwGpuEnv *env);
+bool nw_gpu_forget(void);
 
 #endif

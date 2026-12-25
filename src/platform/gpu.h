@@ -13,6 +13,8 @@ void nw_gpu_prefer(const char *name);
 #ifdef __linux__
 /* Before SDL_Init: the drivers read the environment once. */
 void nw_gpu_start(const char *name);
+/* Starts NuWorld again on the system's card; returns if no other card was asked for. */
+void nw_gpu_restart(void);
 #endif
 
 #endif
