@@ -213,8 +213,8 @@ class Package(unittest.TestCase):
     def test_dmg_background(self):
         width, height = package.DMG_WINDOW
         half, line = package.DMG_ICON_SIZE / 2, package.DMG_TEXT_SIZE
-        for x, y in package.DMG_ICONS.values():  # each icon and two lines of label under the 28 pt title bar
-            self.assertTrue(half <= x <= width - half and half <= y <= height - 28 - half - 2 * line, (x, y))
+        for x, y in package.DMG_ICONS.values():  # each icon and two lines of label in the window
+            self.assertTrue(half <= x <= width - half and half <= y <= height - half - 2 * line, (x, y))
         for name, scale in (("dmg-background.png", 1), ("dmg-background@2x.png", 2)):
             png = (REPO / "assets/branding" / name).read_bytes()
             self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")

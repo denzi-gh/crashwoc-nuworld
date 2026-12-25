@@ -22,7 +22,7 @@ import title_logo  # noqa: E402
 VOID, INK, DIM, SPACE = "#05060F", "#F3F5FF", "#8F98BD", "#B0FF2E"  # the website's void, ink, dim, space
 FONT = package.REPO / "assets/branding/fonts/Anybody-Italic.ttf"
 HEADLINE = ("DRAG TO INSTALL", 117, 76, 31)           # text, left, baseline, size (points), or None
-LABEL = 75                                            # a label's middle under its icon (at package.py's sizes)
+LABEL = 84                                            # a label's middle under its icon (Finder on macOS 26)
 PLATES = {package.APP: (116, SPACE), "Applications": (124, DIM)}  # width (NuWorld.app fits), colour
 PLATE_H = 30
 BLADE = [(0.0, 0.42), (0.03, -0.50), (1.0, -0.18), (0.80, 0.50)]  # a shard: tail at 0, tip at 1, height +-0.5
@@ -68,7 +68,7 @@ def drift(width, height, k):
 
 def picture(scale: int) -> Image.Image:
     k = scale * SUPER
-    width, height = package.DMG_WINDOW  # as tall as the whole window, in case a title bar is less than 28 pt
+    width, height = package.DMG_WINDOW
     im = Image.new("RGBA", (width * k, height * k), VOID)
     im.alpha_composite(drift(width, height, k))
     d = ImageDraw.Draw(im)

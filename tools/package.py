@@ -44,7 +44,7 @@ DMG_BACKGROUND = "assets/branding/dmg-background.png"  # and its @2x: tools/dmg_
 DMG_ICONS = {APP: (170, 196), "Applications": (490, 196)}
 DMG_ICON_SIZE, DMG_TEXT_SIZE = 128, 14
 DMG_HIDDEN = (".background.tiff", ".VolumeIcon.icns", ".DS_Store", ".fseventsd")  # off to the right, if shown
-DMG_WINDOW = (660, 388)  # 360 points and the title bar
+DMG_WINDOW = (660, 360)  # the area under the title bar (so on macOS 26)
 DMG_DRAWN = "nuworld-dmg"  # the background's note of the layout and the generator it was drawn with
 CRASHPAD = [
     ("Crashpad {tag}", "crashpad", "Apache License 2.0", "https://github.com/getsentry/crashpad", "LICENSE"),
