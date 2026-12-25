@@ -236,7 +236,6 @@ jobs:
           test "$(readlink "$volume/Applications")" = /Applications
           test -f "$volume/.background.tiff"
           test "$(GetFileInfo -aC "$volume")" = 1  # the volume icon
-          test "$(GetFileInfo -ae "$volume/NuWorld.app")" = 1  # no .app under the icon
           codesign --verify --deep --strict "$volume/NuWorld.app"
           diff -r dist/crashwoc-nuworld-macos-arm64/NuWorld.app "$volume/NuWorld.app"
           hdiutil detach "$volume" || { sleep 5; hdiutil detach -force "$volume"; }

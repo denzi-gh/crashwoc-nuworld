@@ -312,8 +312,7 @@ def dmg(staged, out):
             "text_size": DMG_TEXT_SIZE,
             "icon_locations": {**DMG_ICONS, **{name: (DMG_WINDOW[0] + 100, 60 + 120 * i)
                                                for i, name in enumerate(DMG_HIDDEN)}},
-            "hide_extensions": [APP],
-        })
+        })  # no hide_extensions: its Finder flag on the bundle fails codesign --strict
     except (OSError, ValueError, subprocess.CalledProcessError, dmgbuild.core.DMGError) as e:
         print(f"error: {e}", file=sys.stderr)
         return False
