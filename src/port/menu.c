@@ -208,7 +208,9 @@ const char *nw_menu_desktop(void)
     return "WINDOWS";
 #elif defined(SDL_PLATFORM_MACOS)
     return "MACOS";
-#elif defined(SDL_PLATFORM_LINUX) && !defined(SDL_PLATFORM_ANDROID)
+#elif defined(SDL_PLATFORM_ANDROID)
+    return "ANDROID";
+#elif defined(SDL_PLATFORM_LINUX)
     return "LINUX";
 #else
     return NULL;

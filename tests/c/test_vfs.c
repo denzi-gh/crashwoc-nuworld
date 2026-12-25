@@ -248,6 +248,13 @@ static void test_formats(void)
     CHECK_FAILS(nw_disc_open(&disc, scratch_path("lost.cue")), "lost.bin");
     write_text("empty.cue", "REM nothing\n");
     CHECK_FAILS(nw_disc_open(&disc, scratch_path("empty.cue")), "no FILE");
+    write_text("document", "FILE \"mode2.bin\" BINARY\n  TRACK 01 MODE2/2352\n");
+    CHECK_FAILS(nw_disc_open(&disc, scratch_path("document")), "cue sheet, choose the .bin");
+    if (SDL_CreateDirectory("content:")) {
+        CHECK(SDL_CopyFile(scratch_path("document"), "content:/primary%3ACrash.cue"));
+        CHECK_FAILS(nw_disc_open(&disc, "content://primary%3ACrash.cue"), "cue sheet, choose the .bin");
+        CHECK(SDL_RemovePath("content:/primary%3ACrash.cue") && SDL_RemovePath("content:"));
+    }
 
     memset(img->data, 0, sizeof(img->data));
     write_file("zero.iso", img->data, img->size);

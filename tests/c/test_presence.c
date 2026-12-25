@@ -212,10 +212,28 @@ static void test_screens(void)
     CHECK(is(act(&s).details, "Level 42"));
 }
 
+static void test_waits(void)
+{
+    NwPresenceSnap s = snap(4, "ARCTIC ANTICS");
+    CHECK(!nw_presence_waits(&s));
+    s.menu = 0;
+    CHECK(!nw_presence_waits(&s));
+    s.cutmovie = 0;
+    CHECK(nw_presence_waits(&s));
+    s.menu = 2;
+    CHECK(!nw_presence_waits(&s));
+    s = snap(4, "ARCTIC ANTICS");
+    s.paused = true;
+    CHECK(nw_presence_waits(&s));
+    s.valid = false;
+    CHECK(!nw_presence_waits(&s));
+}
+
 int main(void)
 {
     test_title();
     test_screens();
+    test_waits();
     if (failures) {
         fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

@@ -244,6 +244,86 @@ static void test_spend(void)
     CHECK(nw_game_watch_edge(edges + 2, 0) == edges + 2);
 }
 
+static uint64_t walked;
+static SDL_AtomicInt walk_held;
+
+static void walk_mix(uint64_t v)
+{
+    walked = (walked ^ v) * 0x100000001B3ull;
+}
+
+static void walk_hold(void)
+{
+    SDL_AddAtomicInt(&walk_held, 1);
+}
+
+static int walk_entry(int argc, char **argv)
+{
+    (void)argc, (void)argv;
+    int vbcnt = nuvideo_global_vbcnt;
+    for (int i = 0; i < 240; i++) {
+        walk_mix((uint64_t)sceGsSyncV(0));
+        if (i % 3 == 0) {
+            nw_game_spend_us(7000);
+        }
+        walk_mix(nw_game_edges());
+        walk_mix(nw_game_time_ns());
+        walk_mix((uint64_t)(nuvideo_global_vbcnt - vbcnt));
+        SDL_DelayNS(MS);
+    }
+    return 0;
+}
+
+static uint64_t walk(int holds)
+{
+    walked = 0xCBF29CE484222325ull;
+    SDL_SetAtomicInt(&walk_held, 0);
+    CHECK(nw_game_init(NW_CLOCK_STEPPED, 50));
+    CHECK(nw_game_start(walk_entry, 0, NULL));
+    int held = 0;
+    for (int i = 0; i < holds; i++) {
+        if (nw_game_hold(2000)) {
+            uint64_t edges = nw_game_edges(), was = walked;
+            SDL_Delay(3);
+            CHECK(nw_game_edges() == edges && walked == was);
+            held++;
+        }
+        nw_game_release();
+        SDL_Delay(2);
+    }
+    for (int i = 0; i < 10000 && nw_game_state() == NW_GAME_RUNNING; i++) {
+        SDL_Delay(1);
+    }
+    CHECK(nw_game_state() == NW_GAME_RETURNED);
+    CHECK(SDL_GetAtomicInt(&walk_held) <= held && (SDL_GetAtomicInt(&walk_held) > 0) == (holds > 0));
+    nw_game_shutdown();
+    return walked;
+}
+
+static void test_hold_stepped(void)
+{
+    nw_game_on_hold(walk_hold);
+    uint64_t plain = walk(0);
+    CHECK(walk(0) == plain);
+    CHECK(walk(20) == plain);
+}
+
+static void test_hold_realtime(void)
+{
+    SDL_SetAtomicInt(&walk_held, 0);
+    CHECK(nw_game_hold(2000));
+    CHECK(SDL_GetAtomicInt(&walk_held) == 1);
+    SDL_Delay(60);
+    uint64_t edges = nw_game_edges(), ns = nw_game_time_ns();
+    double at = nw_game_edge_time();
+    SDL_Delay(200);
+    CHECK(nw_game_edges() == edges && nw_game_time_ns() == ns && nw_game_edge_time() == at);
+    nw_game_release();
+    CHECK(nw_game_time_ns() - ns < 200 * MS);
+    CHECK(nw_game_watch_edge(edges, 2000) <= edges + 2);
+    CHECK(nw_game_hold(2000));
+}
+
 static int spin_entry(int argc, char **argv)
 {
     (void)argc, (void)argv;
@@ -266,10 +346,12 @@ int main(void)
     test_semaphores();
     test_spend();
     nw_game_shutdown();
+    test_hold_stepped();
 
     CHECK(nw_game_init(NW_CLOCK_REALTIME, 50));
     CHECK(nw_game_start(spin_entry, 0, NULL));
     CHECK(nw_game_wait_edge(nw_game_wait_edge(0, 2000), 2000) >= 2);
+    test_hold_realtime();
     CHECK(nw_game_stop(2000) == NW_GAME_PARKED);
 
     if (failures) {

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_ask">Aggiornare l\'app?</string>
+    <string name="update_about">NuWorld %1$s, %2$d MB. I tuoi salvataggi restano.</string>
+    <string name="update_yes">Aggiorna</string>
+    <string name="update_later">Più tardi</string>
+    <string name="update_loads">Download di NuWorld %1$s</string>
+    <string name="update_cancel">Annulla</string>
+    <string name="update_failed">Aggiornamento non riuscito</string>
+    <string name="update_network">Download interrotto. Controlla la connessione.</string>
+    <string name="update_space">Lo spazio libero non basta.</string>
+    <string name="update_damaged">Il download era danneggiato.</string>
+    <string name="update_installer">Android non ha potuto aprire il programma di installazione.</string>
+</resources>

@@ -9,6 +9,8 @@
 #define NW_BACKEND_SCALE_MAX 8
 #ifdef __APPLE__
 #define NW_BACKEND_SCALE_AUTO 4 /* the most auto takes: a MacBook is too slow for every pixel of its display */
+#elif defined(__ANDROID__)
+#define NW_BACKEND_SCALE_AUTO 3
 #else
 #define NW_BACKEND_SCALE_AUTO NW_BACKEND_SCALE_MAX
 #endif
