@@ -216,6 +216,8 @@ typedef struct NwRow {
       .shown = NW_MENU_NUWORLD) \
     X(LEVEL_PREVIEWS, EXTRAS, TOGGLE, SETTINGS, NOW, FIXED, "Extras", "Show new level previews", level_previews, \
       .shown = NW_MENU_NUWORLD) \
+    X(LASER_GATES, EXTRAS, TOGGLE, SETTINGS, NOW, FIXED, "Extras", "New laser gates", laser_gates, \
+      .shown = NW_MENU_NUWORLD) \
     S(STORY, EXTRAS, "Extras", "Story") \
     X(FIRST_BOSS_CUT, EXTRAS, TOGGLE, SETTINGS, NOW, FIXED, "Extras", "Play unused Aku Aku cutscene", first_boss_cut) \
     S(FUN, EXTRAS, "Extras", "Fun") \

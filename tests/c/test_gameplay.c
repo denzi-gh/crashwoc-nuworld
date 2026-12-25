@@ -4190,6 +4190,11 @@ static void hub_gem(void)
     CHECK(!hub_gem_variant("buffer_kb = 12288", "buffer_kb = 'x'"));
     CHECK(!hub_gem_variant("level = 7", "level = 40"));
     CHECK(!hub_gem_variant("hide_hud = true", ""));
+    CHECK(d->path_gems == 0x1F && d->gates_open == 0 && d->gate_range > 0.0f);
+    CHECK(hub_gem_variant("gates_open = 0", "gates_open = 7"));
+    CHECK(!hub_gem_variant("gates_open = 0", "gates_open = 8"));
+    CHECK(!hub_gem_variant("gems = 0x1F", "gems = 0x20"));
+    CHECK(!hub_gem_variant("gate_range_milli = 3200", ""));
 
     s32 level = Level, mode = GameMode, menu = Cursor.menu, count = PLAYERCOUNT, fade = fadeval, last = last_level;
     u32 frame = GameTimer.frame;

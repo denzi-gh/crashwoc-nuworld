@@ -547,7 +547,8 @@ static void open_rows(void)
 static void shown_rows(void)
 {
     static const int play[] = { NW_ROW_DISCORD, NW_ROW_UPDATES };
-    static const int nuworld[] = { NW_ROW_WARP_ROOM, NW_ROW_BOSS_PICS, NW_ROW_LEVEL_PREVIEWS, NW_ROW_HITBOXES };
+    static const int nuworld[] = { NW_ROW_WARP_ROOM, NW_ROW_BOSS_PICS, NW_ROW_LEVEL_PREVIEWS, NW_ROW_LASER_GATES,
+        NW_ROW_HITBOXES };
     static const int always[] = { NW_ROW_WINDOW, NW_ROW_MUSIC, NW_ROW_AIR_INDICATOR, NW_ROW_HARDWARE_SPEED };
     for (int k = 0; k < 4; k++) {
         bool p = k & 1, n = k & 2;

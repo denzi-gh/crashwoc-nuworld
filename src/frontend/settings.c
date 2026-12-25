@@ -388,6 +388,8 @@ static const NwSettingKey nw_settings_keys[] = {
               "left out of the crate count" },
     { .table = "game", .name = "holiday", .kind = NW_SETTING_BOOL, NW_FIELD(holiday),
       .help = "true: seasonal Warp Room decorations (Christmas: 1-31 December)" },
+    { .table = "game", .name = "laser_gates", .kind = NW_SETTING_BOOL, NW_FIELD(laser_gates),
+      .help = "true: lightning in front of the Warp Room's locked rooms; false: PS2" },
     { .table = "game", .name = "native_menus", .kind = NW_SETTING_BOOL, NW_FIELD(native_menus),
       .help = "true: NuWorld's own pause menu, options and level select; false: PS2" },
     { .table = "game", .sub = "movement", .name = "monkey_bar_speed", .kind = NW_SETTING_INT,
