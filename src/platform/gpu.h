@@ -10,5 +10,9 @@
 bool nw_gpu_flags(const char *flags, int preference, char *out, size_t size);
 int nw_gpu_list(char names[NW_GPU_CARDS][NW_GPU_NAME]);
 void nw_gpu_prefer(const char *name);
+#ifdef __linux__
+/* Asks the drivers for a card, "auto" for the faster one. Before SDL_Init: they read the environment once. */
+void nw_gpu_start(const char *name);
+#endif
 
 #endif
