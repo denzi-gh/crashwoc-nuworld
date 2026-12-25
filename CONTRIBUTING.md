@@ -29,6 +29,8 @@ One issue, one pull request. Problems with the decompilation itself belong in
 - Linux: the X11, Wayland and audio packages that the `linux` job of [build.yml](.github/workflows/build.yml)
   installs
 - macOS: Homebrew's `llvm@22`, first in `PATH`; Xcode's clang is a different version
+- Android: clang 22, the SDK (`ANDROID_HOME`: `platforms;android-35`, `build-tools;36.1.0`,
+  `platform-tools`), NDK 28.2 (`ANDROID_NDK_HOME`) and a JDK 17 or newer
 
 **Build**
 
@@ -40,7 +42,14 @@ cmake --preset release
 cmake --build --preset release
 ```
 
-The `debug` and `asan` presets work the same way.
+The `debug` and `asan` presets work the same way. For Android, `NuWorld Dev` installs next to a released NuWorld:
+
+```sh
+cmake --preset android
+cmake --build --preset android
+python tools/apk.py make build/android dist
+adb install -r dist/crashwoc-nuworld-android-arm64.apk
+```
 
 
 ## Where changes are made
@@ -98,7 +107,7 @@ python -m unittest discover -s tests
 python tools/deny_gamedata.py
 ```
 
-CI runs the same checks, plus the Windows, Linux and macOS builds, sanitizers, fuzzers and the
+CI runs the same checks, plus the Windows, Linux, macOS and Android builds, sanitizers, fuzzers and the
 [PS2 check](#nw-macros) of the port patches.
 
 ## Pull requests

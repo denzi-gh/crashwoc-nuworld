@@ -7,7 +7,7 @@ recomplauncher.json and, on Linux, a desktop entry.
                                        the libraries it loads, and OUT/crashwoc-nuworld-PLATFORM-symbols/;
                                        on macOS as an app with an ad hoc signature
   package.py archive NAME OUT DIR...   OUT/NAME-PLATFORM.zip (Windows, macOS) or .tar.gz per staged DIR, and
-                                       OUT/SHA256SUMS
+                                       OUT/SHA256SUMS; a DIR that ends in .apk is an APK and only copied
 
 PLATFORM is windows-x64, linux-x86_64 or macos-arm64. Every package is checked with tools/deny_gamedata.py.
 """
@@ -277,6 +277,9 @@ def archive(name, out, staged):
     made = []
     for src in map(Path, staged):
         platform = src.name.removeprefix(PREFIX)
+        if src.suffix == ".apk":
+            made.append(Path(shutil.copyfile(src, out / f"{name}-{platform}")))
+            continue
         programs = PLATFORMS[platform.removesuffix(SYMBOLS)]["programs"]
         if not deny_gamedata.check(deny_gamedata.files_under([str(src)])):
             return False

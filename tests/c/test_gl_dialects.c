@@ -797,6 +797,30 @@ static bool window_open(NwPlatform *p, NwGlDialect dialect)
     return false;
 }
 
+static bool pad_left_alone(void)
+{
+    SDL_VirtualJoystickDesc desc;
+    SDL_INIT_INTERFACE(&desc);
+    desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+    desc.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+    if (!SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
+        fprintf(stderr, "gl-dialects: %s\n", SDL_GetError());
+        return false;
+    }
+    const SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
+    SDL_Event e = { .gdevice = { .type = SDL_EVENT_GAMEPAD_ADDED, .which = id } };
+    nw_debug_event(&e);
+    nw_debug_frame();
+    const bool alone = id && !SDL_GetGamepadFromID(id);
+    if (!alone) {
+        fprintf(stderr, "gl-dialects: the overlay holds the pad\n");
+    }
+    SDL_DetachVirtualJoystick(id);
+    SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+    return alone;
+}
+
 static void window_close(NwPlatform *p)
 {
     nw_debug_shutdown();
@@ -838,7 +862,7 @@ static bool shots(NwPlatform *p, const char *dir, const char *tag, Picture shot[
     nw_backend_set_options(&plain);
     publish(&o, false);
     SDL_snprintf(name, sizeof(name), "%s-backdrop", tag);
-    ok = ok && shoot(p->window, dir, name, &shot[SHOT_BACKDROP]);
+    ok = ok && shoot(p->window, dir, name, &shot[SHOT_BACKDROP]) && pad_left_alone();
     nw_gpu_queue(NW_GPU_FREE_MESH, o.spare);
     publish(&o, true);
     SDL_snprintf(name, sizeof(name), "%s-plain", tag);

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_ask">¿Actualizar la app?</string>
+    <string name="update_about">NuWorld %1$s, %2$d MB. Tus partidas se conservan.</string>
+    <string name="update_yes">Actualizar</string>
+    <string name="update_later">Más tarde</string>
+    <string name="update_loads">Descargando NuWorld %1$s</string>
+    <string name="update_cancel">Cancelar</string>
+    <string name="update_failed">Error al actualizar</string>
+    <string name="update_network">Descarga interrumpida. Comprueba tu conexión.</string>
+    <string name="update_space">No hay suficiente espacio libre.</string>
+    <string name="update_damaged">La descarga estaba dañada.</string>
+    <string name="update_installer">Android no pudo abrir el instalador.</string>
+</resources>

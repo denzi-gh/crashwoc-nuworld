@@ -146,6 +146,17 @@ class Package(unittest.TestCase):
         self.assertEqual(sums, "".join(f"{hashlib.sha256(p.read_bytes()).hexdigest()}  {p.name}\n"
                                        for p in (symbols_path, zip_path)))
 
+    def test_apk(self):
+        apk = self.root / "crashwoc-nuworld-android-arm64.apk"
+        apk.write_bytes(b"PK signed")
+        self.assertTrue(quiet(package.archive, "CrashWOC-NuWorld-v9.9.9", self.root / "out", [apk]))
+        name = "CrashWOC-NuWorld-v9.9.9-android-arm64.apk"
+        self.assertEqual((self.root / "out" / name).read_bytes(), b"PK signed")
+        self.assertEqual((self.root / "out/SHA256SUMS").read_text(),
+                         f"{hashlib.sha256(b'PK signed').hexdigest()}  {name}\n")
+        header = (REPO / "src/updater/appupdate.h").read_text(encoding="utf-8")
+        self.assertIn('#define NW_APPUPDATE_ARCHIVE "android-arm64.apk"', header)
+
     def test_linux(self):
         out = self.root / "dist"
         self.assertTrue(quiet(package.stage, self.build, "linux-x86_64", out))

@@ -28,11 +28,22 @@ static bool nw_video_near(NwResolution a, NwResolution b)
     return SDL_abs(a.w - b.w) <= 2 && SDL_abs(a.h - b.h) <= 2;
 }
 
+static NwWindowMode nw_video_mode(const NwSettings *s)
+{
+#ifdef SDL_PLATFORM_ANDROID
+    (void)s;
+    return NW_WINDOW_BORDERLESS;
+#else
+    return s->window;
+#endif
+}
+
 static float nw_video_shape(const NwSettings *s)
 {
-    NwResolution r = s->window == NW_WINDOW_WINDOWED && s->resolution.w > 0
+    const NwWindowMode mode = nw_video_mode(s);
+    NwResolution r = mode == NW_WINDOW_WINDOWED && s->resolution.w > 0
                          ? s->resolution
-                         : nw_display_fullscreen(nw_video.platform->window, s->window, s->resolution);
+                         : nw_display_fullscreen(nw_video.platform->window, mode, s->resolution);
     return r.w > 0 && r.h > 0 ? (float)r.w / (float)r.h : 16.0f / 9.0f;
 }
 
@@ -75,10 +86,11 @@ static void nw_video_autosize(float aspect)
 
 static void nw_video_set(const NwSettings *s)
 {
-    if (s->window == NW_WINDOW_WINDOWED && s->resolution.w > 0) {
+    const NwWindowMode mode = nw_video_mode(s);
+    if (mode == NW_WINDOW_WINDOWED && s->resolution.w > 0) {
         nw_video.asked = s->resolution;
     }
-    if (!nw_display_set_mode(nw_video.platform->window, s->window, s->resolution)) {
+    if (!nw_display_set_mode(nw_video.platform->window, mode, s->resolution)) {
         nw_log_warn(NW_LOG_APP, "window mode: %s", SDL_GetError());
     }
 #ifdef __APPLE__
@@ -148,6 +160,9 @@ static void nw_video_gpus(const char *gpu)
 #ifdef _WIN32
     nw_video.facts.can_pick_card = true;
 #endif
+#ifdef SDL_PLATFORM_ANDROID
+    nw_video.facts.android = true;
+#endif
     for (int i = 0; i < nw_video.facts.cards; i++) {
         nw_log_info(NW_LOG_GL, "graphics card: %s", nw_video.facts.card[i]);
     }
@@ -178,14 +193,16 @@ float nw_video_start(NwPlatform *p, NwSettings *s)
     nw_video.fullscreen = s->window == NW_WINDOW_WINDOWED ? NW_WINDOW_BORDERLESS : s->window;
     nw_video_gpus(s->gpu);
     nw_debug_panel("Settings", "Video", nw_video_panel, s, false);
-    nw_debug_action("Settings", "Fullscreen", SDL_SCANCODE_F11, nw_video_toggle, s);
+    if (!nw_video.facts.android) {
+        nw_debug_action("Settings", "Fullscreen", SDL_SCANCODE_F11, nw_video_toggle, s);
+    }
     float aspect = nw_video_aspect(s);
     nw_video.aspect = aspect;
     nw_video.hud = s->hud;
     if (s->resolution.w <= 0) {
         nw_video_autosize(aspect);
     }
-    if (s->window != NW_WINDOW_WINDOWED || s->resolution.w > 0) {
+    if (nw_video_mode(s) != NW_WINDOW_WINDOWED || s->resolution.w > 0) {
         nw_video_set(s);
     }
     nw_video_vsync(s->vsync);
@@ -211,8 +228,9 @@ void nw_video_event(const SDL_Event *e)
     nw_display_compose(nw_video.platform->window); /* SDL puts a restored fullscreen window back at monitor size */
     nw_display_size(nw_video.platform->window, &w, &h);
     nw_video_wide(s, h > 0 ? (float)w / (float)h : nw_video.aspect);
-    if (s->window != NW_WINDOW_WINDOWED || (SDL_GetWindowFlags(nw_video.platform->window) &
-                                            (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED))) {
+    if (nw_video_mode(s) != NW_WINDOW_WINDOWED ||
+        (SDL_GetWindowFlags(nw_video.platform->window) &
+         (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED))) {
         return;
     }
     NwResolution px = { e->window.data1, e->window.data2 };
@@ -250,7 +268,7 @@ void nw_video_apply(const NwSettings *s, const NwSettings *was)
     if (s->window != NW_WINDOW_WINDOWED) {
         nw_video.fullscreen = s->window;
     }
-    bool windowed = s->window == NW_WINDOW_WINDOWED && was->window == NW_WINDOW_WINDOWED;
+    bool windowed = nw_video_mode(s) == NW_WINDOW_WINDOWED && nw_video_mode(was) == NW_WINDOW_WINDOWED;
     if (windowed && s->resolution.w <= 0) {
         nw_video_autosize(nw_video_aspect(s));
     } else if (!windowed || !nw_video_near(s->resolution, (NwResolution){ w, h })) { /* not the drag that set it */

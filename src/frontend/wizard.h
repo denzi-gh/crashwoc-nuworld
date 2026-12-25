@@ -27,6 +27,8 @@ void nw_wizard_destroy(NwWizard *w);
 
 void nw_wizard_event(NwWizard *w, const SDL_Event *e);
 
+bool nw_wizard_waits(const NwWizard *w);
+
 /* Draws one frame between nw_ui_begin and nw_ui_end. */
 NwWizardResult nw_wizard_draw(NwWizard *w);
 

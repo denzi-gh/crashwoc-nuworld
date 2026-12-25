@@ -62,7 +62,7 @@ typedef struct NwMenuFacts {
     NwResolution resolution[NW_MENU_SIZES];
     int cards;
     char card[NW_GPU_CARDS][NW_GPU_NAME];
-    bool can_pick_card;
+    bool can_pick_card, android;
     char card_used[NW_GPU_NAME];
     bool play;
     NwMovement custom;
@@ -105,6 +105,10 @@ typedef enum NwValueWord {
     NW_VALUE_BILINEAR,
     NW_VALUE_KEYBOARD,
     NW_VALUE_CUSTOM,
+    NW_VALUE_STICK,
+    NW_VALUE_D_PAD,
+    NW_VALUE_HOLD,
+    NW_VALUE_TOGGLE,
     NW_VALUE_COUNT,
 } NwValueWord;
 
@@ -182,6 +186,15 @@ typedef struct NwRow {
       NW_CHOICES(nw_row_prompts)) \
     S(BUTTONS_SECTION, CONTROLS, NULL, "Buttons") \
     X(BUTTONS, CONTROLS, LINK, SETTINGS, NOW, FIXED, NULL, "Change buttons", controls) \
+    S(TOUCH, CONTROLS, NULL, "Touch") \
+    X(TOUCH_SIZE, CONTROLS, SLIDER, SETTINGS, NOW, FREE, NULL, "Touch button size %", touch.size, .min = 60, \
+      .max = 150, .step = 10) \
+    X(TOUCH_OPACITY, CONTROLS, SLIDER, SETTINGS, NOW, FREE, NULL, "Touch button opacity %", touch.opacity, .min = 10, \
+      .max = 100, .step = 10) \
+    X(TOUCH_MOVEMENT, CONTROLS, CHOICE, SETTINGS, NOW, FREE, NULL, "Touch movement", touch.dpad, \
+      NW_CHOICES(nw_row_touch_moves)) \
+    X(TOUCH_SHOULDERS, CONTROLS, CHOICE, SETTINGS, NOW, FREE, NULL, "Touch shoulder buttons", touch.latch, \
+      NW_CHOICES(nw_row_touch_shoulders)) \
     S(MOVEMENT, GAMEPLAY, NULL, "Movement") \
     X(PROFILE, GAMEPLAY, CHOICE, SETTINGS, NOW, FIXED, NULL, "Profile", movement, NW_CHOICES(nw_row_profiles)) \
     S(HUD_SECTION, GAMEPLAY, "Gameplay", "HUD") \

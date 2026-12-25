@@ -18,6 +18,13 @@ extern const unsigned char nw_beta_menu_png[];
 extern const size_t nw_beta_menu_png_size;
 }
 
+#ifdef SDL_PLATFORM_ANDROID
+#define NW_WIZARD_ANDROID true
+#define NW_WIZARD_FORMATS ".iso or .bin"
+#else
+#define NW_WIZARD_ANDROID false
+#define NW_WIZARD_FORMATS ".iso, or .bin with its .cue"
+#endif
 #define NW_WIZARD_RESCAN_MS 1000
 #define NW_WIZARD_MARGIN 16.0f /* around the window, unscaled */
 #define NW_WIZARD_FEEDBACK_URL "https://github.com/denzi-gh/crashwoc-nuworld/issues/new?template=0-beta_feedback.yml"
@@ -40,7 +47,7 @@ struct NwWizard {
     NwImport *job;
     const NwManifest *imported;
     char *image;
-    bool had_disc;
+    bool had_disc, choosing;
     NwImageList list;
     Uint64 scanned;  /* SDL_GetTicks of the last scan, 0 = never */
     char notice[512];
@@ -62,6 +69,9 @@ static const ImVec4 nw_wizard_bad(1.0f, 0.45f, 0.40f, 1.0f);
 static const char *nw_wizard_basename(const char *path)
 {
     const char *name = path;
+    if (SDL_strncmp(path, "content://", 10) == 0) {
+        return "Disc image";
+    }
     for (const char *p = path; *p; p++) {
         if (*p == '/' || *p == '\\') {
             name = p + 1;
@@ -90,12 +100,9 @@ static void SDLCALL nw_wizard_picked(void *user, const char *const *files, int f
 {
     SDL_Event e;
     (void)filter;
-    if (files && !files[0]) {
-        return; /* cancelled */
-    }
     SDL_zero(e);
     e.type = (Uint32)(uintptr_t)user;
-    e.user.data1 = files ? SDL_strdup(files[0]) : NULL;
+    e.user.data1 = files && files[0] ? SDL_strdup(files[0]) : NULL;
     e.user.data2 = files ? NULL : SDL_strdup(SDL_GetError());
     if (!SDL_PushEvent(&e)) {
         SDL_free(e.user.data1);
@@ -174,16 +181,21 @@ void nw_wizard_event(NwWizard *w, const SDL_Event *e)
         }
     } else if (w->dialog_event && e->type == w->dialog_event) {
         char *path = (char *)e->user.data1, *why = (char *)e->user.data2;
+        w->choosing = false;
         if (path && w->page == NW_PAGE_PICK) {
             nw_wizard_start(w, path);
         } else if (why) {
-            SDL_snprintf(w->notice, sizeof(w->notice),
-                         "No file dialog available (%s). Drop the image here or use the import folder.",
-                         why);
+            SDL_snprintf(w->notice, sizeof(w->notice), "No file dialog available (%s).%s", why,
+                         NW_WIZARD_ANDROID ? "" : " Drop the image here or use the import folder.");
         }
         SDL_free(path);
         SDL_free(why);
     }
+}
+
+bool nw_wizard_waits(const NwWizard *w)
+{
+    return !w->choosing && (w->page == NW_PAGE_PICK || w->page == NW_PAGE_FAILED);
 }
 
 static void nw_wizard_heading(const char *text)
@@ -220,9 +232,8 @@ static void nw_wizard_align_right(const char *const *labels, int count)
     }
 }
 
-static NwWizardResult nw_wizard_pick(NwWizard *w)
+static void nw_wizard_folder(NwWizard *w)
 {
-    NwWizardResult result = NW_WIZARD_OPEN;
     Uint64 now = SDL_GetTicks();
     if (!w->scanned || now - w->scanned >= NW_WIZARD_RESCAN_MS) {
         nw_import_list_free(&w->list);
@@ -231,30 +242,6 @@ static NwWizardResult nw_wizard_pick(NwWizard *w)
         }
         w->scanned = now ? now : 1;
     }
-
-    nw_wizard_title("Welcome");
-    ImGui::TextWrapped("NuWorld needs a disc image of your own copy of the game:");
-    ImGui::BulletText("Crash Bandicoot: The Wrath of Cortex for PS2: PAL v1.03 or v2.01 Platinum (SLES-50386), USA "
-                      "v1.00 or v1.01 Greatest Hits (SLUS-20238)");
-    ImGui::BulletText(".iso, or .bin with its .cue");
-
-    if (w->had_disc) {
-        nw_wizard_wrapped(nw_wizard_ok, "A disc is already imported. It is only replaced if the new import works.");
-    }
-    if (w->notice[0]) {
-        nw_wizard_wrapped(nw_wizard_warn, w->notice);
-    }
-
-    nw_wizard_heading("Disc image");
-    ImGui::BeginDisabled(!w->dialog_event);
-    if (ImGui::Button("Choose file...")) {
-        SDL_ShowOpenFileDialog(nw_wizard_picked, (void *)(uintptr_t)w->dialog_event, w->window, nw_wizard_filters,
-                               (int)SDL_arraysize(nw_wizard_filters), NULL, false);
-    }
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("or drop it here");
 
     nw_wizard_heading("Import folder");
     ImGui::TextWrapped("Or copy it into this folder and pick it below (Steam Deck: use Desktop Mode).");
@@ -293,12 +280,48 @@ static NwWizardResult nw_wizard_pick(NwWizard *w)
         }
         ImGui::EndTable();
     }
+}
+
+static NwWizardResult nw_wizard_pick(NwWizard *w)
+{
+    NwWizardResult result = NW_WIZARD_OPEN;
+    nw_wizard_title("Welcome");
+    ImGui::TextWrapped("NuWorld needs a disc image of your own copy of the game:");
+    ImGui::Bullet();
+    ImGui::TextWrapped("Crash Bandicoot: The Wrath of Cortex for PS2: PAL v1.03 or v2.01 Platinum (SLES-50386), USA "
+                       "v1.00 or v1.01 Greatest Hits (SLUS-20238)");
+    ImGui::BulletText(NW_WIZARD_FORMATS);
+
+    if (w->had_disc) {
+        nw_wizard_wrapped(nw_wizard_ok, "A disc is already imported. It is only replaced if the new import works.");
+    }
+    if (w->notice[0]) {
+        nw_wizard_wrapped(nw_wizard_warn, w->notice);
+    }
+
+    nw_wizard_heading("Disc image");
+    ImGui::BeginDisabled(!w->dialog_event);
+    if (ImGui::Button("Choose file...")) {
+        w->choosing = true;
+        SDL_ShowOpenFileDialog(nw_wizard_picked, (void *)(uintptr_t)w->dialog_event, w->window, nw_wizard_filters,
+                               (int)SDL_arraysize(nw_wizard_filters), NULL, false);
+    }
+    ImGui::EndDisabled();
+    if (!NW_WIZARD_ANDROID) {
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextDisabled("or drop it here");
+
+        nw_wizard_folder(w);
+    }
 
     ImGui::Spacing();
     ImGui::Separator();
-    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
-    ImGui::TextWrapped("Data folder: %s", w->root);
-    ImGui::PopStyleColor();
+    if (!NW_WIZARD_ANDROID) {
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+        ImGui::TextWrapped("Data folder: %s", w->root);
+        ImGui::PopStyleColor();
+    }
     static const char *const both[] = { "Start game", "Quit" }, *const quit[] = { "Quit" };
     nw_wizard_align_right(w->had_disc ? both : quit, w->had_disc ? 2 : 1);
     if (w->had_disc) {
@@ -353,20 +376,28 @@ static void nw_wizard_run(NwWizard *w)
     }
 }
 
-static void nw_wizard_done(NwWizard *w)
+static NwWizardResult nw_wizard_done(NwWizard *w)
 {
     char matches[64];
     SDL_snprintf(matches, sizeof(matches), "Every file matches %s", w->imported ? w->imported->name : "the disc");
     nw_wizard_title("Disc imported");
     nw_wizard_wrapped(nw_wizard_ok, matches);
-    ImGui::TextWrapped("The game files are in %s" NW_DISC_DIR ". You will not need the disc image again, you can delete it if you want!",
-                       w->root);
+    if (NW_WIZARD_ANDROID) {
+        ImGui::TextWrapped("You will not need the disc image again, you can delete it if you want!");
+    } else {
+        ImGui::TextWrapped("The game files are in %s" NW_DISC_DIR ". You will not need the disc image again, you can delete it if you want!",
+                           w->root);
+    }
     ImGui::Spacing();
-    static const char *const next[] = { "Continue" };
+    static const char *const next[] = { NW_WIZARD_ANDROID ? "Start game" : "Continue" };
     nw_wizard_align_right(next, 1);
-    if (ImGui::Button("Continue")) {
+    if (ImGui::Button(next[0])) {
+        if (NW_WIZARD_ANDROID) {
+            return NW_WIZARD_CLOSED;
+        }
         w->page = NW_PAGE_WELCOME;
     }
+    return NW_WIZARD_OPEN;
 }
 
 static void nw_wizard_load_shot(NwWizard *w)
@@ -530,7 +561,7 @@ NwWizardResult nw_wizard_draw(NwWizard *w)
         nw_wizard_run(w);
         break;
     case NW_PAGE_DONE:
-        nw_wizard_done(w);
+        result = nw_wizard_done(w);
         break;
     case NW_PAGE_FAILED:
         nw_wizard_failed(w);

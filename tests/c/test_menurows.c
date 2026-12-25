@@ -519,9 +519,11 @@ static void open_rows(void)
     const NwRow *r = nw_rows(&count);
     NwMenuView v;
     start(&v, true);
-    for (int k = 0; k < 32 * NW_WINDOW_MODES; k++) {
+    static const int desktop[] = { NW_ROW_WINDOW, NW_ROW_RESOLUTION, NW_ROW_VSYNC, NW_ROW_GRAPHICS_CARD, NW_ROW_DISCORD };
+    for (int k = 0; k < 64 * NW_WINDOW_MODES; k++) {
         const bool counted = k & 16;
-        v.s.window = (NwWindowMode)(k / 32);
+        v.s.window = (NwWindowMode)(k / 64);
+        v.f.android = k & 32;
         v.f.can_pick_card = k & 1;
         v.f.play = k & 2;
         v.save.can_language = k & 4;
@@ -531,8 +533,12 @@ static void open_rows(void)
                         : i == NW_ROW_GRAPHICS_CARD      ? v.f.can_pick_card
                         : i == NW_ROW_LANGUAGE           ? v.save.can_language
                         : i == NW_ROW_AUTOSAVE           ? v.save.can_autosave
+                        : i >= NW_ROW_TOUCH_SIZE && i <= NW_ROW_TOUCH_SHOULDERS ? v.f.android
                         : r[i].shown == NW_MENU_PLAY     ? v.f.play
                                                          : true;
+            for (size_t d = 0; d < SDL_arraysize(desktop); d++) {
+                open = open && !(v.f.android && i == desktop[d]);
+            }
             CHECK_ROW(&r[i], nw_row_open(&r[i], &v, counted) == (open && !(counted && r[i].run == NW_RUN_FIXED)));
         }
     }
