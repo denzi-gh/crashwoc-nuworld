@@ -6,8 +6,11 @@ recomplauncher.json and, on Linux, a desktop entry.
   package.py stage BUILD PLATFORM OUT  OUT/crashwoc-nuworld-PLATFORM/ from a release build dir; on Windows with
                                        the libraries it loads, and OUT/crashwoc-nuworld-PLATFORM-symbols/;
                                        on macOS as an app with an ad hoc signature
+  package.py dmg STAGED OUT            OUT/crashwoc-nuworld-macos-arm64.dmg from the staged macOS package: its app
+                                       beside a link to Applications (on macOS, with dmgbuild)
   package.py archive NAME OUT DIR...   OUT/NAME-PLATFORM.zip (Windows, macOS) or .tar.gz per staged DIR, and
-                                       OUT/SHA256SUMS; a DIR that ends in .apk is an APK and only copied
+                                       OUT/SHA256SUMS; a DIR that ends in .apk or .dmg is only copied, from inside
+                                       it if it is a folder (download-artifact puts a file artifact in one)
 
 PLATFORM is windows-x64, linux-x86_64 or macos-arm64. Every package is checked with tools/deny_gamedata.py.
 """
@@ -35,6 +38,14 @@ WINDOWS = frozenset(("advapi32", "gdi32", "imm32", "kernel32", "ole32", "oleaut3
                      "shell32", "user32", "version", "winhttp", "winmm"))
 APP = "NuWorld.app"
 MACOS = "14.0"
+APP_NOTICES = ("LICENSE.txt", "THIRD_PARTY_NOTICES.txt")  # in the app too: the disk image holds only the app
+DMG = "macos-arm64.dmg"
+DMG_BACKGROUND = "assets/branding/dmg-background.png"  # and its @2x: tools/dmg_background.py draws them
+DMG_ICONS = {APP: (170, 196), "Applications": (490, 196)}
+DMG_ICON_SIZE, DMG_TEXT_SIZE = 128, 14
+DMG_HIDDEN = (".background.tiff", ".VolumeIcon.icns", ".DS_Store", ".fseventsd")  # off to the right, if shown
+DMG_WINDOW = (660, 388)  # 360 points and the title bar
+DMG_DRAWN = "nuworld-dmg"  # the background's note of the layout and the generator it was drawn with
 CRASHPAD = [
     ("Crashpad {tag}", "crashpad", "Apache License 2.0", "https://github.com/getsentry/crashpad", "LICENSE"),
     ("mini_chromium", "crashpad", "BSD 3-Clause License", "https://chromium.googlesource.com/chromium/mini_chromium",
@@ -196,7 +207,7 @@ def codesign(path):
     subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(path)], check=True)
 
 
-def stage_app(programs, dest):
+def stage_app(programs, dest, texts):
     contents = dest / APP / "Contents"
     (contents / "MacOS").mkdir(parents=True)
     (contents / "Resources").mkdir()
@@ -206,6 +217,8 @@ def stage_app(programs, dest):
             raise ValueError(f"{src.name} {', '.join(problems)}")
         shutil.copy2(src, contents / "MacOS" / src.name)
     shutil.copy2(REPO / "assets/branding/nuworld.icns", contents / "Resources" / "nuworld.icns")
+    for name in APP_NOTICES:
+        write_text(contents / "Resources" / name, texts[name], "\n")
     with open(contents / "Info.plist", "wb") as f:
         plistlib.dump({
             "CFBundleDevelopmentRegion": "en",
@@ -237,14 +250,17 @@ def stage(build, platform, out, runtime=None):
     dest.mkdir(parents=True)
     programs = [build / name for name in spec["programs"]]
     ship = programs + [build / name for name in spec["files"]]
+    readme = (REPO / "assets/dist/README.txt").read_text(encoding="utf-8").replace("{version}", version(full=True))
+    texts = {"LICENSE.txt": (REPO / "LICENSE").read_text(encoding="utf-8"), "README.txt": readme}
     try:
+        texts["THIRD_PARTY_NOTICES.txt"] = notices(build, spec["notices"])
         if platform.startswith("windows"):
             if runtime is None:
                 redist = os.environ.get("VCToolsRedistDir")
                 runtime = sorted(Path(redist).glob(RUNTIME)) if redist else []
             ship += libraries(programs, [build, *runtime])
         if platform.startswith("macos"):
-            stage_app(programs, dest)
+            stage_app(programs, dest, texts)
             ship = []
         for src in ship:
             shutil.copy2(src, dest / src.name)
@@ -257,18 +273,52 @@ def stage(build, platform, out, runtime=None):
     except (OSError, ValueError, struct.error, subprocess.CalledProcessError) as e:
         print(f"error: {e}", file=sys.stderr)
         return False
-    newline = spec["newline"]
-    write_text(dest / "LICENSE.txt", (REPO / "LICENSE").read_text(encoding="utf-8"), newline)
-    readme = (REPO / "assets/dist/README.txt").read_text(encoding="utf-8")
-    write_text(dest / "README.txt", readme.replace("{version}", version(full=True)), newline)
-    write_text(dest / "THIRD_PARTY_NOTICES.txt", notices(build, spec["notices"]), newline)
+    for name, text in texts.items():
+        write_text(dest / name, text, spec["newline"])
     shutil.copy2(REPO / "assets/dist/recomplauncher.json", dest / "recomplauncher.json")
     for name, src in spec["extra"].items():
         if name.endswith(".png"):
             shutil.copy2(REPO / src, dest / name)
         else:
-            write_text(dest / name, (REPO / src).read_text(encoding="utf-8"), newline)
+            write_text(dest / name, (REPO / src).read_text(encoding="utf-8"), spec["newline"])
     return deny_gamedata.check(deny_gamedata.files_under([str(dest)]))
+
+
+def dmg_layout():
+    """What the background must have been drawn for: tools/dmg_background.py writes it into the picture."""
+    script = (REPO / "tools/dmg_background.py").read_bytes().replace(b"\r\n", b"\n")  # a Windows checkout too
+    font = (REPO / "assets/branding/fonts/Anybody-Italic.ttf").read_bytes()
+    return {"window": list(DMG_WINDOW), "icons": {k: list(v) for k, v in DMG_ICONS.items()},
+            "sizes": [DMG_ICON_SIZE, DMG_TEXT_SIZE], "drawn by": hashlib.sha256(script + font).hexdigest()}
+
+
+def dmg(staged, out):
+    staged, out = Path(staged), Path(out)
+    if not deny_gamedata.check(deny_gamedata.files_under([str(staged)])):
+        return False
+    import dmgbuild  # macOS only: tools/requirements.txt
+
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / (PREFIX + DMG)
+    try:
+        dmgbuild.build_dmg(str(path), "NuWorld", settings={
+            "format": "ULMO",
+            "files": [str(staged / APP)],
+            "symlinks": {"Applications": "/Applications"},
+            "icon": str(REPO / "assets/branding/nuworld.icns"),
+            "background": str(REPO / DMG_BACKGROUND),
+            "window_rect": ((200, 200), DMG_WINDOW),
+            "icon_size": DMG_ICON_SIZE,
+            "text_size": DMG_TEXT_SIZE,
+            "icon_locations": {**DMG_ICONS, **{name: (DMG_WINDOW[0] + 100, 60 + 120 * i)
+                                               for i, name in enumerate(DMG_HIDDEN)}},
+            "hide_extensions": [APP],
+        })
+    except (OSError, ValueError, subprocess.CalledProcessError, dmgbuild.core.DMGError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return False
+    print(f"{path} ({path.stat().st_size >> 10} KB)")
+    return True
 
 
 def archive(name, out, staged):
@@ -277,8 +327,8 @@ def archive(name, out, staged):
     made = []
     for src in map(Path, staged):
         platform = src.name.removeprefix(PREFIX)
-        if src.suffix == ".apk":
-            made.append(Path(shutil.copyfile(src, out / f"{name}-{platform}")))
+        if src.suffix in (".apk", ".dmg"):
+            made.append(Path(shutil.copyfile(src / src.name if src.is_dir() else src, out / f"{name}-{platform}")))
             continue
         programs = PLATFORMS[platform.removesuffix(SYMBOLS)]["programs"]
         if not deny_gamedata.check(deny_gamedata.files_under([str(src)])):
@@ -319,6 +369,8 @@ def main(argv):
         return 0
     if argv[:1] == ["stage"] and len(argv) == 4 and argv[2] in PLATFORMS:
         return 0 if stage(*argv[1:]) else 1
+    if argv[:1] == ["dmg"] and len(argv) == 3:
+        return 0 if dmg(*argv[1:]) else 1
     if argv[:1] == ["archive"] and len(argv) >= 4:
         return 0 if archive(argv[1], argv[2], argv[3:]) else 1
     print(__doc__, file=sys.stderr)

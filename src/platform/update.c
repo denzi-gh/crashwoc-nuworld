@@ -163,6 +163,11 @@ char *nw_update_stage(const char *home)
     return SDL_asprintf(&stage, "%.*s.%.*s" NW_UPDATE_STAGE, dir, home, n - dir, home + dir) >= 0 ? stage : NULL;
 }
 
+bool nw_update_must_move(const char *home)
+{
+    return nw_update_is_app(home) && (SDL_strstr(home, "/AppTranslocation/") || SDL_strncmp(home, "/Volumes/", 9) == 0);
+}
+
 static int nw_update_way(void)
 {
     char *home = nw_update_home(), *stage = home ? nw_update_stage(home) : NULL;
@@ -170,9 +175,7 @@ static int nw_update_way(void)
     bool ok = stage && SDL_asprintf(&updater, "%s" NW_UPDATE_UPDATER, home) >= 0 &&
               SDL_asprintf(&probe, "%s-probe", stage) >= 0 && SDL_GetPathInfo(updater, NULL) &&
               SDL_CreateDirectory(probe) && SDL_RemovePath(probe);
-    int way = ok                                                                          ? NW_UPDATE_BY_UPDATER
-              : home && nw_update_is_app(home) && SDL_strstr(home, "/AppTranslocation/") ? NW_UPDATE_AFTER_MOVE
-                                                                                          : NW_UPDATE_BY_HAND;
+    int way = ok ? NW_UPDATE_BY_UPDATER : home && nw_update_must_move(home) ? NW_UPDATE_AFTER_MOVE : NW_UPDATE_BY_HAND;
     SDL_free(home);
     SDL_free(stage);
     SDL_free(updater);

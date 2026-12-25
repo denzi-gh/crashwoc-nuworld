@@ -222,10 +222,33 @@ jobs:
             ./build/release/NuWorld --data-dir "$(mktemp -d)" $mode || status=$?
             test "$status" = 2
           done
+      - name: Disk image
+        run: |
+          for try in 1 2 3; do  # hdiutil on the runners is sometimes busy for a moment
+            python3 tools/package.py dmg dist/crashwoc-nuworld-macos-arm64 dist && break
+            test $try = 3 && exit 1
+            sleep 10
+          done
+          image=dist/crashwoc-nuworld-macos-arm64.dmg
+          hdiutil verify "$image"
+          volume="$(mktemp -d)"
+          hdiutil attach -readonly -nobrowse -mountpoint "$volume" "$image"
+          test "$(readlink "$volume/Applications")" = /Applications
+          test -f "$volume/.background.tiff"
+          test "$(GetFileInfo -aC "$volume")" = 1  # the volume icon
+          test "$(GetFileInfo -ae "$volume/NuWorld.app")" = 1  # no .app under the icon
+          codesign --verify --deep --strict "$volume/NuWorld.app"
+          diff -r dist/crashwoc-nuworld-macos-arm64/NuWorld.app "$volume/NuWorld.app"
+          hdiutil detach "$volume" || { sleep 5; hdiutil detach -force "$volume"; }
       - uses: actions/upload-artifact@v4
         with:
           name: crashwoc-nuworld-macos-arm64
           path: dist/crashwoc-nuworld-macos-arm64/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crashwoc-nuworld-macos-arm64.dmg
+          path: dist/crashwoc-nuworld-macos-arm64.dmg
+          compression-level: 0
 
   android:
     runs-on: ubuntu-22.04

@@ -10,9 +10,10 @@ Starting
   Windows: run NuWorld.exe. The exe is not signed, so Windows may warn about an
   unrecognised app: choose "More info", then "Run anyway".
   Linux: run ./NuWorld. Needs glibc 2.35 or newer (Ubuntu 22.04 or later) and OpenGL 3.3.
-  macOS: Apple Silicon and macOS 14 or newer. Move NuWorld.app to Applications first, or it
-  cannot update itself. The app is not notarized, so macOS blocks its first start: open
-  System Settings > Privacy & Security, scroll down to NuWorld and choose "Open Anyway".
+  macOS: Apple Silicon and macOS 14 or newer. Drag NuWorld from the .dmg (or NuWorld.app from
+  the .zip) to Applications and start it there, or it cannot update itself. The app is not
+  notarized, so macOS blocks its first start: open System Settings > Privacy & Security,
+  scroll down to NuWorld and choose "Open Anyway".
   On the first start NuWorld asks for the disc image, checks it and imports it.
 
 Keys
