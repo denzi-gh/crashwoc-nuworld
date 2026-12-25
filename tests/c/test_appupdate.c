@@ -128,12 +128,12 @@ static bool at(int percent)
 static NwAppUpdateStep ended(void)
 {
     CHECK(until(idle, 0));
-    return nw_appupdate_poll(true);
+    return nw_appupdate_poll(true, false);
 }
 
-static NwAppUpdateStep finish(void)
+static NwAppUpdateStep load(void)
 {
-    CHECK(nw_appupdate_poll(true) == NW_APPUPDATE_LOAD);
+    CHECK(nw_appupdate_poll(true, true) == NW_APPUPDATE_LOAD);
     return ended();
 }
 
@@ -144,7 +144,13 @@ static bool settled(int want)
 
 static bool quiet(int want)
 {
-    return settled(want) && nw_appupdate_poll(true) == NW_APPUPDATE_NOTHING && files(stage) == 0;
+    return settled(want) && nw_appupdate_poll(true, true) == NW_APPUPDATE_NOTHING && files(stage) == 0;
+}
+
+static bool shows(int want)
+{
+    return settled(want) && nw_appupdate_poll(true, false) == NW_APPUPDATE_OUT &&
+           SDL_strcmp(nw_appupdate_version(), "9.9.9") == 0;
 }
 
 static void test_asset(void)
@@ -171,33 +177,36 @@ static void test_url(void)
     }
 }
 
-static void test_question(void)
+static void test_notice(void)
 {
     make("v9.9.9", APK);
     start("9.9.8");
-    CHECK(nw_appupdate_poll(true) == NW_APPUPDATE_NOTHING);
+    CHECK(nw_appupdate_poll(true, true) == NW_APPUPDATE_NOTHING);
     nw_appupdate_enable(false, DAY);
     CHECK(quiet(0));
     nw_appupdate_enable(true, DAY);
-    CHECK(settled(3) && nw_appupdate_poll(false) == NW_APPUPDATE_NOTHING);
+    CHECK(shows(3) && nw_appupdate_poll(false, false) == NW_APPUPDATE_OUT);
+    CHECK(nw_appupdate_poll(false, true) == NW_APPUPDATE_OUT);
     nw_appupdate_enable(false, DAY);
-    CHECK(nw_appupdate_poll(true) == NW_APPUPDATE_NOTHING);
+    CHECK(nw_appupdate_poll(true, true) == NW_APPUPDATE_NOTHING);
     nw_appupdate_enable(true, DAY);
-    CHECK(nw_appupdate_poll(true) == NW_APPUPDATE_ASK);
-    CHECK(SDL_strcmp(nw_appupdate_version(), "9.9.9") == 0 && nw_appupdate_size() == sizeof(apk));
-    CHECK(nw_appupdate_poll(true) == NW_APPUPDATE_NOTHING);
-    nw_appupdate_answer(NW_APPUPDATE_LATER);
-    CHECK(quiet(3));
+    CHECK(shows(3));
     nw_appupdate_returned(DAY + DAY - 1);
-    CHECK(quiet(3));
+    CHECK(shows(3));
     nw_appupdate_returned(DAY + DAY);
-    CHECK(settled(6) && nw_appupdate_poll(true) == NW_APPUPDATE_ASK);
-    nw_appupdate_returned(DAY * 4);
-    CHECK(settled(6));
-    nw_appupdate_answer(NW_APPUPDATE_LATER);
-    CHECK(quiet(6));
+    CHECK(shows(6));
     nw_appupdate_returned(DAY);
-    CHECK(settled(9) && nw_appupdate_poll(true) == NW_APPUPDATE_ASK);
+    CHECK(shows(9));
+
+    SDL_SetAtomicInt(&gate, 1);
+    nw_appupdate_returned(DAY * 3);
+    CHECK(until(begun, 10) && nw_appupdate_poll(true, false) == NW_APPUPDATE_OUT);
+    CHECK(nw_appupdate_poll(true, true) == NW_APPUPDATE_LOAD && nw_appupdate_percent() == 0);
+    CHECK(nw_appupdate_poll(false, false) == NW_APPUPDATE_OUT && nw_appupdate_poll(true, false) == NW_APPUPDATE_OUT);
+    CHECK(nw_appupdate_poll(true, true) == NW_APPUPDATE_LOAD && nw_appupdate_poll(true, false) == NW_APPUPDATE_LOAD);
+    SDL_SetAtomicInt(&gate, 0);
+    CHECK(settled(12) && nw_appupdate_poll(true, false) == NW_APPUPDATE_LOAD);
+    CHECK(ended() == NW_APPUPDATE_INSTALL && shows(13));
 }
 
 static void test_network(void)
@@ -211,21 +220,22 @@ static void test_network(void)
     CHECK(quiet(2));
     SDL_SetAtomicInt(&offline, 0);
     nw_appupdate_returned(DAY + 2);
-    CHECK(settled(5));
+    CHECK(shows(5));
     SDL_SetAtomicInt(&offline, 1);
     nw_appupdate_returned(DAY * 3);
-    CHECK(settled(6) && nw_appupdate_poll(true) == NW_APPUPDATE_ASK);
-    CHECK(SDL_strcmp(nw_appupdate_version(), "9.9.9") == 0 && nw_appupdate_size() == sizeof(apk));
-    nw_appupdate_answer(NW_APPUPDATE_YES);
-    CHECK(finish() == NW_APPUPDATE_NO_NETWORK);
-    CHECK(quiet(7));
-    SDL_SetAtomicInt(&offline, 0);
+    CHECK(shows(6));
+    CHECK(load() == NW_APPUPDATE_FAILS && settled(7));
+    CHECK(nw_appupdate_poll(true, false) == NW_APPUPDATE_FAILS);
+    CHECK(nw_appupdate_poll(false, true) == NW_APPUPDATE_FAILS && settled(7));
     nw_appupdate_returned(DAY * 3 + 1);
-    CHECK(settled(10) && nw_appupdate_poll(true) == NW_APPUPDATE_ASK);
-    nw_appupdate_answer(NW_APPUPDATE_LATER);
-    CHECK(quiet(10));
+    CHECK(settled(8) && nw_appupdate_poll(true, false) == NW_APPUPDATE_FAILS);
+    SDL_SetAtomicInt(&offline, 0);
     nw_appupdate_returned(DAY * 3 + 2);
-    CHECK(quiet(10));
+    CHECK(shows(11));
+    SDL_SetAtomicInt(&offline, 1);
+    CHECK(load() == NW_APPUPDATE_FAILS && settled(12));
+    SDL_SetAtomicInt(&offline, 0);
+    CHECK(load() == NW_APPUPDATE_INSTALL && settled(13));
 
     start("9.9.8");
     SDL_SetAtomicInt(&missing, 1);
@@ -233,12 +243,11 @@ static void test_network(void)
     CHECK(quiet(2));
     SDL_SetAtomicInt(&missing, 0);
     nw_appupdate_returned(DAY + 1);
-    CHECK(settled(5));
+    CHECK(shows(5));
     make("v9.9.10", "CrashWOC-NuWorld-v9.9.10-" NW_APPUPDATE_ARCHIVE);
     SDL_SetAtomicInt(&missing, 1);
     nw_appupdate_returned(DAY * 3);
-    CHECK(settled(7) && nw_appupdate_poll(true) == NW_APPUPDATE_ASK);
-    CHECK(SDL_strcmp(nw_appupdate_version(), "9.9.9") == 0);
+    CHECK(shows(7));
     SDL_SetAtomicInt(&missing, 0);
 }
 
@@ -286,11 +295,11 @@ static void test_silence(void)
     CHECK(quiet(3));
 }
 
-static bool ask(void)
+static bool found(void)
 {
     start("9.9.8");
     nw_appupdate_enable(true, DAY);
-    return settled(3) && !nw_appupdate_open() && nw_appupdate_poll(true) == NW_APPUPDATE_ASK && nw_appupdate_open();
+    return shows(3);
 }
 
 static void test_download(void)
@@ -298,73 +307,57 @@ static void test_download(void)
     char *path = NULL;
     size_t size = 0;
     make("v9.9.9", APK);
-    CHECK(ask());
+    CHECK(found());
     SDL_SetAtomicInt(&gate, 1);
-    nw_appupdate_answer(NW_APPUPDATE_YES);
-    CHECK(nw_appupdate_poll(false) == NW_APPUPDATE_LOAD);
-    CHECK(until(at, 25) && nw_appupdate_poll(false) == NW_APPUPDATE_LOAD && nw_appupdate_open());
+    CHECK(nw_appupdate_poll(true, true) == NW_APPUPDATE_LOAD);
+    CHECK(until(at, 25) && nw_appupdate_poll(true, true) == NW_APPUPDATE_LOAD);
     nw_appupdate_returned(DAY * 4);
     SDL_SetAtomicInt(&gate, 0);
-    CHECK(ended() == NW_APPUPDATE_INSTALL && nw_appupdate_percent() == 100 && !nw_appupdate_open());
+    CHECK(ended() == NW_APPUPDATE_INSTALL && nw_appupdate_percent() == 100);
     CHECK(SDL_asprintf(&path, "%s" NW_APPUPDATE_FILE, stage) >= 0);
     void *data = SDL_LoadFile(path, &size);
     CHECK(data && size == sizeof(apk) && SDL_memcmp(data, apk, size) == 0 && files(stage) == 1);
     SDL_free(data);
-    CHECK(settled(4) && nw_appupdate_poll(true) == NW_APPUPDATE_NOTHING);
+    CHECK(shows(4));
+    CHECK(load() == NW_APPUPDATE_INSTALL && shows(4));
+    CHECK(SDL_SaveFile(path, apk, sizeof(apk) - 1));
+    CHECK(load() == NW_APPUPDATE_INSTALL && shows(5));
+    nw_appupdate_fail();
+    CHECK(nw_appupdate_poll(true, false) == NW_APPUPDATE_FAILS && load() == NW_APPUPDATE_INSTALL && shows(5));
 
-    CHECK(ask());
+    CHECK(found());
+    CHECK(nw_appupdate_poll(true, true) == NW_APPUPDATE_LOAD && until(idle, 0));
+    CHECK(nw_appupdate_poll(false, false) == NW_APPUPDATE_OUT && shows(4));
+    CHECK(load() == NW_APPUPDATE_INSTALL && shows(4));
+
+    CHECK(found());
     SDL_SetAtomicInt(&gate, 1);
-    nw_appupdate_answer(NW_APPUPDATE_YES);
-    CHECK(nw_appupdate_poll(true) == NW_APPUPDATE_LOAD);
-    nw_appupdate_answer(NW_APPUPDATE_LATER);
-    CHECK(!nw_appupdate_open() && nw_appupdate_poll(true) == NW_APPUPDATE_NOTHING);
-    CHECK(settled(4) && nw_appupdate_poll(true) == NW_APPUPDATE_NOTHING);
-    CHECK(quiet(4));
-    nw_appupdate_returned(DAY + 1);
-    CHECK(quiet(4));
+    CHECK(nw_appupdate_poll(true, true) == NW_APPUPDATE_LOAD);
+    nw_appupdate_enable(false, DAY);
+    CHECK(nw_appupdate_poll(true, false) == NW_APPUPDATE_NOTHING);
     SDL_SetAtomicInt(&gate, 0);
-    nw_appupdate_answer(NW_APPUPDATE_LATER);
-    nw_appupdate_returned(DAY * 3);
-    CHECK(settled(7) && nw_appupdate_poll(true) == NW_APPUPDATE_ASK);
-    CHECK(nw_appupdate_poll(true) == NW_APPUPDATE_NOTHING);
-    nw_appupdate_answer(NW_APPUPDATE_YES);
-    CHECK(finish() == NW_APPUPDATE_INSTALL && nw_appupdate_percent() == 100);
-    nw_appupdate_returned(DAY * 5);
-    CHECK(settled(11) && nw_appupdate_poll(true) == NW_APPUPDATE_ASK);
-    SDL_SetAtomicInt(&gate, 1);
-    nw_appupdate_answer(NW_APPUPDATE_YES);
-    CHECK(nw_appupdate_poll(true) == NW_APPUPDATE_LOAD && nw_appupdate_percent() < 100);
-    SDL_SetAtomicInt(&gate, 0);
-    CHECK(settled(12));
-    nw_appupdate_answer(NW_APPUPDATE_LATER);
-    CHECK(nw_appupdate_poll(true) == NW_APPUPDATE_NOTHING);
-    CHECK(nw_appupdate_poll(true) == NW_APPUPDATE_NOTHING);
+    CHECK(ended() == NW_APPUPDATE_NOTHING && nw_appupdate_poll(true, true) == NW_APPUPDATE_NOTHING);
+    nw_appupdate_enable(true, DAY);
+    CHECK(shows(4));
 
     apk[5]++;
     put(APK, apk, sizeof(apk));
-    CHECK(ask());
-    nw_appupdate_answer(NW_APPUPDATE_YES);
-    CHECK(finish() == NW_APPUPDATE_DAMAGED);
-    CHECK(quiet(4));
+    CHECK(found());
+    CHECK(load() == NW_APPUPDATE_FAILS && settled(4) && files(stage) == 0);
     nw_appupdate_returned(DAY + 1);
-    CHECK(settled(7) && nw_appupdate_poll(true) == NW_APPUPDATE_ASK);
+    CHECK(shows(7));
 
     make("v9.9.9", APK);
-    CHECK(ask());
+    CHECK(found());
     CHECK(nw_paths_remove_tree(stage));
     room = 2 * sizeof(apk) + (16 << 20) - 1;
-    nw_appupdate_answer(NW_APPUPDATE_YES);
-    CHECK(finish() == NW_APPUPDATE_NO_SPACE);
-    CHECK(quiet(3));
-    CHECK(ask());
-    CHECK(nw_paths_remove_tree(stage));
-    room = 2 * sizeof(apk) + (16 << 20);
-    nw_appupdate_answer(NW_APPUPDATE_YES);
-    CHECK(finish() == NW_APPUPDATE_INSTALL);
-    CHECK(ask());
+    CHECK(load() == NW_APPUPDATE_NO_SPACE && settled(3));
+    CHECK(nw_appupdate_poll(true, false) == NW_APPUPDATE_NO_SPACE);
+    room++;
+    CHECK(load() == NW_APPUPDATE_INSTALL && settled(4));
+    CHECK(found());
     SDL_SetAtomicInt(&gate, 1);
-    nw_appupdate_answer(NW_APPUPDATE_YES);
-    CHECK(nw_appupdate_poll(true) == NW_APPUPDATE_LOAD && until(begun, 4));
+    CHECK(nw_appupdate_poll(true, true) == NW_APPUPDATE_LOAD && until(begun, 4));
     room = 0;
     SDL_SetAtomicInt(&offline, 1);
     SDL_SetAtomicInt(&gate, 0);
@@ -398,7 +391,7 @@ int main(int argc, char **argv)
     }
     test_asset();
     test_url();
-    test_question();
+    test_notice();
     test_network();
     test_silence();
     test_download();

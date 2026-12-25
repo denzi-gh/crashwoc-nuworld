@@ -29,7 +29,7 @@ typedef struct NwPresenceSnap {
     char warp_room[NW_PRESENCE_NAME];  /* tWARPROOM[0] */
 } NwPresenceSnap;
 
-bool nw_presence_waits(const NwPresenceSnap *s);
+bool nw_presence_on_title(const NwPresenceSnap *s);
 void nw_presence_activity(const NwPresenceSnap *s, const char *version, int64_t start_ms, NwActivity *out);
 void nw_presence_title(const char *upper, char *out, size_t size);
 

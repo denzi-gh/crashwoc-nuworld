@@ -23,6 +23,8 @@
 #define NW_TOUCH_TAP_MS 500
 #define NW_TOUCH_KNOCK 4
 #define NW_TOUCH_KNOCK_MS 500
+#define NW_TOUCH_OFFER_TOP 0.3f
+#define NW_TOUCH_OFFER_BOTTOM 0.16f
 
 typedef struct NwTouchScreen {
     float width, height;
@@ -61,6 +63,7 @@ static const struct {
 
 static struct {
     bool on, shown, covered, paused, walking, arranging, placed;
+    float offer;
     int scene;
     NwTouchScreen screen;
     NwTouchOptions o;
@@ -400,6 +403,13 @@ static void nw_touch_arrange(NwTouchFinger *f)
     }
 }
 
+static bool nw_touch_on_offer(float x, float y)
+{
+    const NwTouchScreen *s = &nw_touch.screen;
+    const float up = (0.5f - y / s->height) / SDL_max(nw_touch.offer, 0.01f);
+    return nw_touch.offer > 0.0f && x > s->width * 0.5f && up > NW_TOUCH_OFFER_BOTTOM && up < NW_TOUCH_OFFER_TOP;
+}
+
 static bool nw_touch_press(NwTouchFinger *f)
 {
     const NwTouchBox symbol = nw_touch_arrange_box();
@@ -409,12 +419,18 @@ static bool nw_touch_press(NwTouchFinger *f)
         return true;
     }
     const NwTouchPart part = nw_touch_hit(f->x, f->y, false);
+    const NwTouchBox box = part == NW_TOUCH_NONE ? (NwTouchBox){ 0 } : nw_touch_box(part);
+    const bool beside = part <= NW_TOUCH_ACTIONS || nw_touch_near(&box, f->x, f->y, 0.0f) >= 1.0f;
+    if (beside && nw_touch_on_offer(f->x, f->y)) {
+        nw_touch_press_bits(NW_PAD_L2);
+        return true;
+    }
     if (part == NW_TOUCH_NONE || (part == NW_TOUCH_STICK && nw_touch_holds(NW_HOLD_PART, part))) {
         return false;
     }
     f->hold = NW_HOLD_PART;
     f->part = part;
-    f->box = nw_touch_box(part);
+    f->box = box;
     f->latches = nw_touch_latches(part);
     if (part == NW_TOUCH_STICK) {
         nw_touch.stick_x = f->x;
@@ -601,6 +617,11 @@ void nw_touch_scene(bool paused, bool walking, int scene)
     if (!paused) {
         nw_touch_leave();
     }
+}
+
+void nw_touch_offer(float high)
+{
+    nw_touch.offer = high;
 }
 
 static uint8_t nw_touch_axis(float lean)

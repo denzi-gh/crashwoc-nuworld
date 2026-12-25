@@ -28,6 +28,25 @@ void nw_update_enable(bool on, const char *version);
 bool nw_update_available(void);
 /* Any thread: the release's page opens in the browser on the next nw_update_poll. */
 void nw_update_open(void);
+
+typedef enum NwUpdateNotice {
+    NW_UPDATE_QUIET,
+    NW_UPDATE_OUT,
+    NW_UPDATE_LOADS,
+    NW_UPDATE_FAILS,
+    NW_UPDATE_FULL,
+} NwUpdateNotice;
+
+typedef struct NwUpdateState {
+    NwUpdateNotice notice;
+    int percent;
+    bool tap;
+} NwUpdateState;
+
+void nw_update_show(const NwUpdateState *state);
+NwUpdateState nw_update_shown(void);
+void nw_update_ask(void);
+bool nw_update_asked(void);
 /* Main thread: opens a requested page and minimizes a fullscreen window for it. */
 bool nw_update_poll(SDL_Window *window);
 

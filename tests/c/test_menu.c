@@ -34,6 +34,7 @@
 #include "numath/nutrig.h"
 #include "nups2/ps2ctl.h"
 #include "platform/paths.h"
+#include "platform/update.h"
 #include "port/autosave.h"
 #include "port/menu.h"
 #include "port/names.h"
@@ -136,6 +137,7 @@ static struct cursor_s open_menu(int menu)
 #define RIGHT 0x2000
 #define DOWN 0x4000
 #define LEFT 0x8000
+#define L2 0x1
 #define R1 0x8
 #define CROSS 0x40
 #define TRIANGLE 0x10
@@ -689,28 +691,43 @@ static void native_pauses_by_itself(void)
     nw_gameplay_swap();
     CHECK(Cursor.menu == -1);
 
-    for (int back = 0; back < 2; back++) {
-        play(14);
-        pause();
-        tick(START);
-        CHECK(pause_dir == 2);
-        if (back) {
-            nw_gameplay_rest();
-        }
-        nw_gameplay_keep_paused(!back);
-        nw_gameplay_swap();
-        for (int i = 0; i < 60 && Cursor.menu != 3; i++) {
-            tick(0);
-            nw_gameplay_swap();
-        }
-        CHECK(Cursor.menu == 3 && pause_dir == 1 && Paused == 0);
-    }
-    nw_gameplay_keep_paused(true);
+    play(14);
+    pause();
+    tick(START);
+    CHECK(pause_dir == 2);
+    nw_gameplay_rest();
     nw_gameplay_swap();
-    nw_gameplay_keep_paused(false);
+    for (int i = 0; i < 60 && Cursor.menu != 3; i++) {
+        tick(0);
+        nw_gameplay_swap();
+    }
+    CHECK(Cursor.menu == 3 && pause_dir == 1 && Paused == 0);
     play(14);
     nw_gameplay_swap();
     CHECK(Cursor.menu == -1);
+}
+
+static void update_from_title(void)
+{
+    static const struct {
+        NwUpdateNotice notice;
+        bool asked;
+    } cases[] = { { NW_UPDATE_QUIET, false }, { NW_UPDATE_OUT, true }, { NW_UPDATE_LOADS, false },
+                  { NW_UPDATE_FAILS, true },  { NW_UPDATE_FULL, true } };
+    for (size_t i = 0; i < SDL_arraysize(cases); i++) {
+        nw_update_show(&(NwUpdateState){ .notice = cases[i].notice });
+        play(14);
+        Cursor = open_menu(0);
+        ticks(8);
+        CHECK(Cursor.menu == 0 && !nw_update_asked());
+        tap(L2);
+        CHECK(Cursor.menu == 0 && nw_update_asked() == cases[i].asked);
+        Cursor = open_menu(3);
+        ticks(8);
+        tap(L2);
+        CHECK(!nw_update_asked());
+    }
+    nw_update_show(&(NwUpdateState){ .notice = NW_UPDATE_QUIET });
 }
 
 static void native_disturbed(void)
@@ -1914,6 +1931,7 @@ int main(int argc, char **argv)
     native_from_outside();
     native_pauses_by_itself();
     native_disturbed();
+    update_from_title();
     progress();
     locks();
     what_a_level_has();

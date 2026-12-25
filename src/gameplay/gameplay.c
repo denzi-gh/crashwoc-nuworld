@@ -74,7 +74,6 @@ void nw_deviation_off(const char *sw)
 }
 
 static int nw_gameplay_back;
-static SDL_AtomicInt nw_gameplay_kept;
 
 void nw_gameplay_rest(void)
 {
@@ -82,16 +81,8 @@ void nw_gameplay_rest(void)
     nw_gameplay_back = NW_GAMEPLAY_BACK_FRAMES;
 }
 
-void nw_gameplay_keep_paused(bool on)
-{
-    SDL_SetAtomicInt(&nw_gameplay_kept, on);
-}
-
 void nw_gameplay_swap(void)
 {
-    if (SDL_GetAtomicInt(&nw_gameplay_kept)) {
-        nw_native_pause();
-    }
     if (nw_gameplay_back && (nw_native_pause() || nw_gameplay_back == 1)) {
         nw_gameplay_back = 0;
     } else if (nw_gameplay_back) {

@@ -73,26 +73,13 @@ class Apk(unittest.TestCase):
         self.assertIn(f"Java_com_crashwoc_nuworld_NuWorldLower_{native}(JNIEnv *env, jclass cls, jobject surface,",
                       (REPO / "src/platform/androidlower.c").read_text(encoding="utf-8"))
 
-    def test_update_steps_agree(self):
-        header = (REPO / "src/updater/appupdate.h").read_text(encoding="utf-8")
-        java = (REPO / "android/src/com/crashwoc/nuworld/NuWorldUpdate.java").read_text(encoding="utf-8")
-        for kind, first in (("Step", "ASK"), ("Answer", "LATER")):
-            names = re.search(rf"enum NwAppUpdate{kind} \{{([^}}]*)\}}", header).group(1)
-            steps = {name: i for i, name in enumerate(re.findall(r"NW_APPUPDATE_(\w+)", names)) if i}
-            line = re.search(rf"static final int ({first} = [^;]*);", java).group(1)
-            self.assertEqual({name: int(i) for name, i in re.findall(r"(\w+) = (\d+)", line)}, steps)
-
-    def test_languages_are_complete(self):
-        def texts(path):
-            return {s.get("name"): sorted(re.findall(r"%\d\$\w", s.text)) for s in ET.parse(path).getroot()}
-        english = texts(REPO / "android/res/values/strings.xml")
-        others = sorted((REPO / "android/res").glob("values-*/strings.xml"))
-        self.assertEqual([path.parent.name for path in others],
-                         ["values-de", "values-es", "values-fr", "values-it", "values-nl"])
-        for path in others:
-            self.assertEqual(texts(path), english, path)
-        java = (REPO / "android/src/com/crashwoc/nuworld/NuWorldUpdate.java").read_text(encoding="utf-8")
-        self.assertEqual(set(re.findall(r"R\.string\.(update_\w+)", java)), set(english))
+    def test_update_questions_have_answers(self):
+        java = (REPO / "android/src/com/crashwoc/nuworld/NuWorldActivity.java").read_text(encoding="utf-8")
+        asked = re.findall(r'nw_android_ask\("(\w+)"\)',
+                           (REPO / "src/platform/androidupdate.c").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(asked), ["install", "trust", "trusted"])
+        for name in asked:
+            self.assertRegex(java, rf"\n    boolean {name}\(\) \{{")
 
     def test_certificate(self):
         line = "V3 Signer (minSdkVersion=29, maxSdkVersion=2147483647): certificate SHA-256 digest: "

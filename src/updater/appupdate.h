@@ -19,19 +19,12 @@ extern "C" {
 
 typedef enum NwAppUpdateStep {
     NW_APPUPDATE_NOTHING,
-    NW_APPUPDATE_ASK,
+    NW_APPUPDATE_OUT,
     NW_APPUPDATE_LOAD,
     NW_APPUPDATE_INSTALL,
-    NW_APPUPDATE_NO_NETWORK,
+    NW_APPUPDATE_FAILS,
     NW_APPUPDATE_NO_SPACE,
-    NW_APPUPDATE_DAMAGED,
 } NwAppUpdateStep;
-
-typedef enum NwAppUpdateAnswer {
-    NW_APPUPDATE_OPEN,
-    NW_APPUPDATE_LATER,
-    NW_APPUPDATE_YES,
-} NwAppUpdateAnswer;
 
 typedef struct NwAppUpdateConfig {
     const char *version;
@@ -47,12 +40,10 @@ bool nw_appupdate_start(const NwAppUpdateConfig *config);
 void nw_appupdate_enable(bool on, SDL_Time now);
 void nw_appupdate_returned(SDL_Time now);
 bool nw_appupdate_busy(void);
-bool nw_appupdate_open(void);
-NwAppUpdateStep nw_appupdate_poll(bool moment);
-void nw_appupdate_answer(NwAppUpdateAnswer answer);
+NwAppUpdateStep nw_appupdate_poll(bool title, bool wanted);
+void nw_appupdate_fail(void);
 
 const char *nw_appupdate_version(void);
-uint64_t nw_appupdate_size(void);
 int nw_appupdate_percent(void);
 
 void nw_appupdate_url(const char *version, const char *name, char *url, size_t size);

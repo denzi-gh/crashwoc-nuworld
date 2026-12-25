@@ -1312,7 +1312,7 @@ static void nw_boot_back(SDL_Window *window)
         return;
     }
     nw_presence_poll(&snap);
-    if (snap.valid && snap.cutmovie == 0 && snap.menu == 0) {
+    if (nw_presence_on_title(&snap)) {
         SDL_MinimizeWindow(window);
     } else {
         nw_input_tap(snap.paused || snap.menu != -1 ? NW_PAD_TRIANGLE : NW_PAD_START);
@@ -1331,6 +1331,8 @@ static void nw_boot_touch(SDL_Window *window, NwTouchOptions *o, const NwPresenc
     nw_touch_set_screen(width, height, density > 0.0f ? density : 1.0f);
     nw_touch_scene(snap->paused, snap->valid && !snap->paused && snap->menu == -1 && snap->vehicle == -1,
                    snap->valid ? snap->level * 0x100 + snap->vehicle : 0);
+    const float high = SDL_min((float)width * 480.0f / (float)(height * nw_wide_width()), 1.0f);
+    nw_touch_offer(nw_presence_on_title(snap) && nw_update_shown().notice != NW_UPDATE_QUIET ? high : 0.0f);
     nw_vehicle_hints_centre(nw_touch_shown());
 }
 
@@ -1569,7 +1571,7 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
         if (nw_update_poll(platform.window)) {
             running = false;
         }
-        nw_gameplay_keep_paused(nw_android_update_frame(nw_presence_waits(&snap), nw_boot_installs, &rest));
+        nw_android_update_frame(nw_presence_on_title(&snap), nw_boot_installs, &rest);
         int width, height;
         nw_display_size(platform.window, &width, &height);
         nw_backend_frame(width, height, settings.interpolation ? nw_game_edge_time() : -1.0);
@@ -1865,14 +1867,6 @@ static int nw_setup(const char *data_dir, int max_frames, NwPlatform *window)
         return 1;
     }
 
-#ifdef NW_WITH_GAME
-    if (!NW_BOOT_DESKTOP) {
-        NwSettings settings;
-        nw_settings_defaults(&settings);
-        nw_boot_settings(data_dir, &settings, false);
-        nw_android_update_enable(settings.updates);
-    }
-#endif
     NwWizard *wizard = nw_wizard_create(platform.window, root);
     NwWizardResult result = wizard ? NW_WIZARD_OPEN : NW_WIZARD_QUIT;
     int frames = 0;
@@ -1909,7 +1903,6 @@ static int nw_setup(const char *data_dir, int max_frames, NwPlatform *window)
         nw_ui_begin();
         if (result == NW_WIZARD_OPEN) {
             result = nw_wizard_draw(wizard);
-            nw_android_update_frame(nw_wizard_waits(wizard), NULL, NULL);
         }
         nw_ui_end();
         SDL_GL_SwapWindow(platform.window);

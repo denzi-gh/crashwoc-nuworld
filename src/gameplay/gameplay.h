@@ -327,6 +327,5 @@ _Noreturn void nw_deviation_off(const char *sw);
 /* The game thread at each swap, before the port's level poll (src/port/ps2video.c). */
 void nw_gameplay_swap(void);
 void nw_gameplay_rest(void);
-void nw_gameplay_keep_paused(bool on);
 
 #endif

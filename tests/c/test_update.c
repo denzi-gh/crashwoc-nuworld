@@ -27,9 +27,23 @@ static bool same(char *got, const char *want)
     return ok;
 }
 
+static bool shown(NwUpdateNotice notice, int percent, bool tap)
+{
+    nw_update_show(&(NwUpdateState){ .notice = notice, .percent = percent, .tap = tap });
+    const NwUpdateState s = nw_update_shown();
+    return s.notice == notice && s.percent == percent && s.tap == tap;
+}
+
 int main(void)
 {
     char tag[32];
+    CHECK(nw_update_shown().notice == NW_UPDATE_QUIET);
+    CHECK(shown(NW_UPDATE_LOADS, 100, true) && shown(NW_UPDATE_FULL, 7, false) && shown(NW_UPDATE_OUT, 0, true));
+    CHECK(!nw_update_asked());
+    nw_update_ask();
+    CHECK(!nw_update_poll(NULL) && nw_update_asked() && !nw_update_asked());
+    nw_update_install();
+    CHECK(!nw_update_asked());
     CHECK(nw_update_tag("{\"url\":\"x\",\"tag_name\":\"v0.8.0\",\"name\":\"v0.8.0\"}", tag, sizeof(tag)) &&
           SDL_strcmp(tag, "v0.8.0") == 0);
     CHECK(nw_update_tag("{\n  \"tag_name\": \"1.2\",\n  \"body\": \"\"\n}", tag, sizeof(tag)) &&
