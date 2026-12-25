@@ -28,6 +28,7 @@ extern struct nugscn_s *world_scene[];
 #define NW_HUBROOM_PARTS 160
 #define NW_HUBROOM_CELL 8.0f
 #define NW_HUBROOM_STEP (1.0f / 4096.0f)
+#define NW_HUBROOM_FIGURE 42
 
 enum { NW_HUBROOM_COPY, NW_HUBROOM_GREY, NW_HUBROOM_PANE, NW_HUBROOM_STRETCH, NW_HUBROOM_REHUE, NW_HUBROOM_MASK,
        NW_HUBROOM_OWN };
@@ -61,7 +62,7 @@ typedef struct {
     int nparts;
     int *mat;
     NwGpuMesh **mesh;
-    struct nugeom_s *geom;
+    struct nugeom_s *geom, *depth;
     struct nugobj_s gobj;
     struct nuvec_s min, max;
 } NwHubRoomModel;
@@ -78,7 +79,7 @@ static struct {
     int tid[NW_HUBROOM_TEX];
     int nmat;
     NwHubRoomMat mat[NW_HUBROOM_MAT];
-    struct numtl_s *mtl[NW_HUBROOM_MAT];
+    struct numtl_s *mtl[NW_HUBROOM_MAT], *depth;
     int nmodels;
     NwHubRoomModel model[NW_HUBROOM_MODELS];
     NwHubRoom room;
@@ -363,7 +364,8 @@ static bool nw_hubroom_parse_model(NwHubRoomModel *m, const uint8_t **pp, const 
     m->mat = SDL_calloc(nparts ? nparts : 1, sizeof(*m->mat));
     m->mesh = SDL_calloc(nparts ? nparts : 1, sizeof(*m->mesh));
     m->geom = SDL_calloc(nparts ? nparts : 1, sizeof(*m->geom));
-    if (!m->mat || !m->mesh || !m->geom) {
+    m->depth = SDL_calloc(nparts ? nparts : 1, sizeof(*m->depth));
+    if (!m->mat || !m->mesh || !m->geom || !m->depth) {
         return false;
     }
     m->min = (struct nuvec_s){ 1e9f, 1e9f, 1e9f };
@@ -763,6 +765,21 @@ const NwHubRoom *nw_hubroom_load(void)
     return &nw_hr.room;
 }
 
+static struct numtl_s *nw_hubroom_depth_material(void)
+{
+    struct numtl_s *mtl = NuMtlCreate(1);
+    mtl->diffuse.r = mtl->diffuse.g = mtl->diffuse.b = 1.0f;
+    mtl->alpha = 0.0f;
+    mtl->attrib.cull = 2;
+    mtl->attrib.alpha = 1;
+    mtl->attrib.atst = 1;
+    mtl->attrib.lighting = 2;
+    mtl->attrib.colour = 1;
+    mtl->sort_pri = NW_HUBROOM_PRI_DEPTH;
+    NuMtlUpdate(mtl);
+    return mtl;
+}
+
 static struct numtl_s *nw_hubroom_material(const NwHubRoomMat *m)
 {
     struct nugscn_s *sc = world_scene[0];
@@ -787,6 +804,9 @@ static struct numtl_s *nw_hubroom_material(const NwHubRoomMat *m)
     mtl->attrib.lighting = 2;
     mtl->attrib.colour = 1;
     mtl->attrib.fx = 0;
+    mtl->sort_pri = !blend                   ? NW_HUBROOM_PRI_SOLID :
+                    mtl->attrib.alpha == 2 ? NW_HUBROOM_PRI_ADD :
+                                               NW_HUBROOM_PRI_BLEND;
     if (m->hub >= 0 && src) {
         mtl->tid = src->tid;
         mtl->uanmmode = src->uanmmode;
@@ -806,6 +826,17 @@ static struct numtl_s *nw_hubroom_material(const NwHubRoomMat *m)
     return mtl;
 }
 
+static struct nugeom_s **nw_hubroom_geom(NwHubRoomModel *m, struct nugeom_s *geom, int k, struct numtl_s *mtl,
+                                         struct nugeom_s **next)
+{
+    SDL_zerop(geom);
+    geom->mtl = mtl;
+    geom->dmastream = m->mesh[k];
+    m->gobj.tricount += (int)m->mesh[k]->mesh.ntris;
+    *next = geom;
+    return &geom->next;
+}
+
 void nw_hubroom_scene(void)
 {
     for (int i = 0; i < nw_hr.ntex; i++) {
@@ -816,22 +847,16 @@ void nw_hubroom_scene(void)
     for (int i = 0; i < nw_hr.nmat; i++) {
         nw_hr.mtl[i] = nw_hubroom_material(&nw_hr.mat[i]);
     }
+    nw_hr.depth = nw_hubroom_depth_material();
     for (int i = 0; i < nw_hr.nmodels; i++) {
         NwHubRoomModel *m = &nw_hr.model[i];
-        struct nugeom_s *last = NULL;
+        struct nugeom_s **next = &m->gobj.geom;
         SDL_zerop(&m->gobj);
         for (int k = 0; k < m->nparts; k++) {
-            struct nugeom_s *geom = &m->geom[k];
-            SDL_zerop(geom);
-            geom->mtl = nw_hr.mtl[m->mat[k]];
-            geom->dmastream = m->mesh[k];
-            m->gobj.tricount += (int)m->mesh[k]->mesh.ntris;
-            if (last) {
-                last->next = geom;
-            } else {
-                m->gobj.geom = geom;
+            if (nw_hr.mat[m->mat[k]].like == NW_HUBROOM_FIGURE) {
+                next = nw_hubroom_geom(m, &m->depth[k], k, nw_hr.depth, next);
             }
-            last = geom;
+            next = nw_hubroom_geom(m, &m->geom[k], k, nw_hr.mtl[m->mat[k]], next);
         }
         m->gobj.type = 0;
         m->gobj.ngobjs = 1;

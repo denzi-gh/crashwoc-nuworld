@@ -60,6 +60,7 @@ void HubDrawItems(void)
 {
     nw_previews_draw(true);
     HubDrawItems__retail();
+    nw_hubgem_fences();
     nw_previews_draw(false);
 }
 

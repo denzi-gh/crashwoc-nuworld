@@ -11,6 +11,7 @@
 #include "game/gametypes.h"
 #include "game/main.retail.h"
 #include "gameplay/gameplay.h"
+#include "gameplay/hubgate.h"
 #include "gameplay/hubpath.h"
 #include "gameplay/nativemenu.h"
 #include "gfx/interp.h"
@@ -329,11 +330,14 @@ void nw_hubgem_level(void)
         return;
     }
     const NwHubGemData *d = nw_hubgem_data();
-    if (!d || !nw_hubgem_here(d) || nw_hg.found || nw_hg.failed || !(nw_hubgem_owned(d) || nw_hubgem_pending(d))) {
+    if (!d || !nw_hubgem_here(d)) {
         return;
     }
     NW_DEVIATION(hub_gem);
-    nw_hubgem_load(d);
+    nw_hubgate_level();
+    if (!nw_hg.found && !nw_hg.failed && (nw_hubgem_owned(d) || nw_hubgem_pending(d))) {
+        nw_hubgem_load(d);
+    }
 }
 
 static void nw_hubgem_pad(void)
@@ -617,8 +621,22 @@ void nw_hubgem_collide(struct obj_s *obj)
     ObjectCylinderCollision(obj, &nw_hg.cyl, 1.0f, 0);
 }
 
+void nw_hubgem_fences(void)
+{
+    const NwHubGemData *d = nw_hubgem_data();
+    if (d && nw_hubgem_here(d)) {
+        NW_DEVIATION(hub_gem);
+        nw_hubgate_rooms_hide();
+    }
+}
+
 void nw_hubgem_draw(void)
 {
+    const NwHubGemData *data = nw_hubgem_data();
+    if (data && nw_hubgem_here(data) && GameCam[0].pos.y > 0.0f) {
+        NW_DEVIATION(hub_gem);
+        nw_hubgate_rooms_draw();
+    }
     if (!nw_hg.found || !nw_profile.hub_gem) {
         return;
     }
@@ -662,6 +680,7 @@ void nw_hubgem_close(void)
 {
     nw_hubgem_abort();
     nw_hubpath_close();
+    nw_hubgate_stop();
     if (nw_hg.scene) {
         nw_gscn_remove(nw_hg.scene);
         nw_hg.scene = NULL;

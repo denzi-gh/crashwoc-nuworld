@@ -46,6 +46,7 @@ bool nw_hubgem_tick(void);
 bool nw_hubgem_camera(struct cammtx_s *cam);
 void nw_hubgem_collide(struct obj_s *obj);
 void nw_hubgem_walls(void);
+void nw_hubgem_fences(void);
 void nw_hubgem_draw(void);
 void nw_hubgem_message(void);
 void nw_hubgem_close(void);

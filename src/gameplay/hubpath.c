@@ -52,6 +52,9 @@ extern f32 NuTrigTable[];
 #define NW_HUBPATH_MARGIN 1.0f
 #define NW_HUBPATH_FLOOR 7.0f
 #define NW_HUBPATH_HOLE 1.1f
+#define NW_HUBPATH_RIM 0.04f
+#define NW_HUBPATH_DROP 2.5f
+#define NW_HUBPATH_CHIME 8.41f
 #define NW_HUBPATH_TAU 6.2831853f
 
 typedef struct NwHubMoored {
@@ -73,6 +76,10 @@ static struct {
     bool up;
     float time;
     bool held, inside;
+    struct {
+        struct nuvec_s pos;
+        int place;
+    } safe;
     float blend, trailing, floor;
     NwHubPose from, lead, trail, view;
 } nw_hp;
@@ -249,6 +256,7 @@ static void nw_hubpath_rides_start(void)
 {
     nw_hp.riding = -1;
     nw_hp.place = 0;
+    nw_hp.safe.place = -1;
     nw_hubpath_release();
     for (int i = 0; i < nw_hp.room->nplats; i++) {
         NwHubMoored *p = &nw_hp.plat[i];
@@ -268,10 +276,15 @@ static NwHubPoint nw_hubpath_along(const NwHubRide *r, float e)
     return (NwHubPoint){ nw_hubpath_mix(a->top, b->top, t), nw_hubpath_pose(a->cam, b->cam, t) };
 }
 
+static float nw_hubpath_lasts(void)
+{
+    return nw_hp.up ? NW_HUBPATH_CHIME : nw_hp.room->ride[nw_hp.riding].duration;
+}
+
 static NwHubPoint nw_hubpath_ahead(void)
 {
     const NwHubRide *r = &nw_hp.room->ride[nw_hp.riding];
-    float t = nw_hp.time / r->duration;
+    float t = nw_hp.time / nw_hubpath_lasts();
     return nw_hubpath_along(r, (1.0f - nw_hubpath_cos((nw_hp.up ? 1.0f - t : t) * 0.5f)) * 0.5f);
 }
 
@@ -279,7 +292,7 @@ static void nw_hubpath_go(bool leaving)
 {
     GameSfx(0x82, &player->obj.pos);
     NewBuzz(&player->rumble, 5);
-    if (leaving) {
+    if (leaving && nw_hp.up) {
         GameSfx(0x111, NULL);
     }
 }
@@ -294,12 +307,36 @@ static void nw_hubpath_follow(struct obj_s *cyl, struct nuvec_s to)
     cyl->dyrot = 0;
 }
 
+static f32 nw_hubpath_base(struct nuvec_s *pos, f32 size, s32 extramask)
+{
+    f32 y = NewShadowMaskPlatRot__retail(pos, size, extramask);
+    const struct nuvec_s *dock = &nw_hp.room->place[nw_hp.place].arrive;
+    float hx = pos->x - dock->x, hz = pos->z - dock->z;
+    bool hole = nw_hp.place > 0 || hx * hx + hz * hz < NW_HUBPATH_HOLE * NW_HUBPATH_HOLE;
+    if (nw_hp.riding < 0 && nw_hp.place < nw_hp.room->nplaces - 1 && hole && y < dock->y - 1.5f) {
+        y = NW_HUBPATH_NOTHING;
+    }
+    return y;
+}
+
+static float nw_hubpath_reach(const NwHubMoored *p, const struct obj_s *obj)
+{
+    return p->cyl.RADIUS + (obj ? obj->RADIUS : 0.22f) + NW_HUBPATH_RIM;
+}
+
 static void nw_hubpath_docked(NwHubMoored *p, struct obj_s *obj)
 {
     struct obj_s *cyl = &p->cyl;
     float dx = obj->pos.x - cyl->pos.x, dz = obj->pos.z - cyl->pos.z, d = sqrtf(dx * dx + dz * dz);
-    float up = cyl->pos.y + cyl->top * cyl->SCALE - obj->bot * obj->SCALE - obj->pos.y;
-    bool near = d <= cyl->RADIUS + obj->RADIUS, step = near && up > 0.0f && up < NW_HUBPATH_STEP;
+    float up = cyl->pos.y + cyl->top * cyl->SCALE - obj->bot * obj->SCALE - obj->pos.y, r = cyl->RADIUS + obj->RADIUS;
+    if (d > r && d <= nw_hubpath_reach(p, obj) && up < NW_HUBPATH_STEP &&
+        nw_hubpath_base(&obj->pos, 0.0f, -1) == NW_HUBPATH_NOTHING) {
+        float in = (r - 0.01f) / d;
+        obj->pos.x = cyl->pos.x + dx * in;
+        obj->pos.z = cyl->pos.z + dz * in;
+        d = r - 0.01f;
+    }
+    bool near = d <= r, step = near && up > 0.0f && up < NW_HUBPATH_STEP;
     if (step && obj->mom.y <= 0.0f) {
         obj->pos.y += up;
         obj->oldpos.y = obj->pos.y;
@@ -328,13 +365,14 @@ static void nw_hubpath_ride(struct obj_s *obj)
     const NwHubRide *r = &nw_hp.room->ride[nw_hp.riding];
     NwHubMoored *p = &nw_hp.plat[r->plat];
     struct obj_s *cyl = &p->cyl;
-    bool over = nw_hp.time >= r->duration;
-    nw_hp.time = SDL_min(nw_hp.time + NW_HUBPATH_TICK, r->duration);
+    float lasts = nw_hubpath_lasts();
+    bool over = nw_hp.time >= lasts;
+    nw_hp.time = SDL_min(nw_hp.time + NW_HUBPATH_TICK, lasts);
     obj->mom.y = 0.0f;
     nw_hubpath_follow(cyl, nw_hubpath_ahead().top);
     float y = cyl->pos.y + cyl->top * cyl->SCALE - obj->min.y * obj->SCALE;
     obj->pos.y = y;
-    ObjectCylinderCollision(obj, cyl, 1.0f - nw_hp.time / r->duration, 1);
+    ObjectCylinderCollision(obj, cyl, 1.0f - nw_hp.time / lasts, 1);
     obj->pos.y = y;
     if (!over) {
         obj->transporting = 1;
@@ -351,20 +389,14 @@ static void nw_hubpath_ride(struct obj_s *obj)
 
 static f32 nw_hubpath_under(struct nuvec_s *pos, f32 size, s32 extramask)
 {
-    f32 y = NewShadowMaskPlatRot__retail(pos, size, extramask);
-    const struct nuvec_s *dock = &nw_hp.room->place[nw_hp.place].arrive;
-    float hx = pos->x - dock->x, hz = pos->z - dock->z;
-    bool hole = nw_hp.place > 0 || hx * hx + hz * hz < NW_HUBPATH_HOLE * NW_HUBPATH_HOLE;
-    if (nw_hp.riding < 0 && nw_hp.place < nw_hp.room->nplaces - 1 && hole && y < dock->y - 1.5f) {
-        y = NW_HUBPATH_NOTHING;
-    }
+    f32 y = nw_hubpath_base(pos, size, extramask);
     for (int i = 0; i < nw_hp.room->nplats && y == NW_HUBPATH_NOTHING; i++) {
         const NwHubMoored *p = &nw_hp.plat[i];
         if (!p->released || (nw_hp.riding >= 0 && nw_hp.room->ride[nw_hp.riding].plat == i)) {
             continue;
         }
         float dx = pos->x - p->cyl.pos.x, dz = pos->z - p->cyl.pos.z;
-        float reach = p->cyl.RADIUS + (player ? player->obj.RADIUS : 0.22f) + 0.04f;
+        float reach = nw_hubpath_reach(p, player ? &player->obj : NULL);
         if (dx * dx + dz * dz <= reach * reach && pos->y >= p->cyl.pos.y - 0.25f) {
             y = p->cyl.pos.y;
         }
@@ -413,7 +445,12 @@ bool nw_hubpath_near(void)
 void HubSelect(struct creature_s *c)
 {
     if (!nw_hubpath_below()) {
+        struct nuvec_s was = c->obj.pos;
         HubSelect__retail(c);
+        if (nw_profile.hub_gem) {
+            NW_DEVIATION(hub_gem);
+            nw_hubgate_rooms_select(c, was);
+        }
         return;
     }
     NW_DEVIATION(hub_gem);
@@ -445,7 +482,6 @@ void nw_hubpath_close(void)
 {
     if (nw_hp.here) {
         nw_hubfx_show(false);
-        nw_hubgate_stop();
     }
     nw_hp.here = nw_hp.held = false;
     nw_hp.riding = -1;
@@ -480,6 +516,31 @@ void nw_hubpath_draw(void)
     }
 }
 
+static void nw_hubpath_catch(struct obj_s *obj)
+{
+    if (nw_hp.riding >= 0) {
+        return;
+    }
+    float feet = obj->pos.y + obj->bot * obj->SCALE;
+    if (obj->ground && fabsf(feet - nw_hubpath_under(&obj->pos, 0.0f, -1)) < NW_HUBPATH_STEP) {
+        nw_hubpath_locate(obj->pos.y);
+    }
+    float y = nw_hubpath_base(&obj->pos, 0.0f, -1);
+    if (obj->ground && fabsf(feet - y) < NW_HUBPATH_STEP) {
+        nw_hp.safe.pos = obj->pos;
+        nw_hp.safe.place = nw_hp.place;
+        return;
+    }
+    const NwHubPlace *at = &nw_hp.room->place[nw_hp.place];
+    if (y == NW_HUBPATH_NOTHING && feet < at->arrive.y - NW_HUBPATH_DROP) {
+        struct nuvec_s to = nw_hubpath_mix(at->arrive, at->leave, 0.5f);
+        to.y += 0.05f - obj->bot * obj->SCALE;
+        obj->pos = obj->oldpos = nw_hp.safe.place == nw_hp.place ? nw_hp.safe.pos : to;
+        obj->mom.x = obj->mom.y = obj->mom.z = 0.0f;
+        nw_interp_snap();
+    }
+}
+
 void nw_hubpath_collide(struct obj_s *obj)
 {
     if (!player || obj != &player->obj) {
@@ -498,9 +559,7 @@ void nw_hubpath_collide(struct obj_s *obj)
         return;
     }
     nw_hubpath_release();
-    if (nw_hp.riding < 0 && obj->ground) {
-        nw_hubpath_locate(obj->pos.y);
-    }
+    nw_hubpath_catch(obj);
     int riding = nw_hp.riding;
     for (int i = 0; i < nw_hp.room->nplats; i++) {
         if (nw_hp.plat[i].released && (riding < 0 || nw_hp.room->ride[riding].plat != i)) {

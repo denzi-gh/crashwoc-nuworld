@@ -17,6 +17,14 @@ struct numtx_s;
 #define NW_HUBROOM_ROWS 8
 #define NW_HUBROOM_LINE 40
 
+enum {
+    NW_HUBROOM_PRI_SOLID = 0x7FF4,
+    NW_HUBROOM_PRI_DEPTH,
+    NW_HUBROOM_PRI_BLEND,
+    NW_HUBROOM_PRI_ADD,
+    NW_HUBROOM_PRI_GATE,
+};
+
 typedef struct NwHubPose {
     struct nuvec_s pos, look;
 } NwHubPose;
@@ -61,6 +69,8 @@ typedef struct NwHubGate {
     float rgb[3];
     int nrows, nline;
     struct nuvec_s row[NW_HUBROOM_ROWS], line[NW_HUBROOM_LINE];
+    bool cross;
+    const float (*tip)[3];
 } NwHubGate;
 
 typedef struct NwHubRoom {
