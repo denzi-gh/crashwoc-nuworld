@@ -15,6 +15,9 @@
 const NwManifest *nw_extract_disc(NwDisc *disc, const NwIso *iso, const NwManifest *const *known, const char *root,
                                   NwProgressFn progress, void *user);
 
+const NwManifest *nw_extract_current(NwDisc *disc, const NwIso *iso, const NwManifest *const *known, const char *root,
+                                     NwProgressFn progress, void *user);
+
 /* Only checks the stamp; nothing is hashed. */
 bool nw_extract_has_disc(const char *root);
 

@@ -115,6 +115,7 @@ bool nw_row_open(const NwRow *r, const NwMenuView *v, bool counted)
     switch (r->id) {
     case NW_ROW_RESOLUTION: return v->s.window != NW_WINDOW_BORDERLESS;
     case NW_ROW_GRAPHICS_CARD: return v->f.can_pick_card;
+    case NW_ROW_UPDATES: return v->f.play && !v->f.launcher;
     case NW_ROW_LANGUAGE: return v->save.can_language;
     case NW_ROW_AUTOSAVE: return v->save.can_autosave;
     case NW_ROW_TOUCH_SIZE:

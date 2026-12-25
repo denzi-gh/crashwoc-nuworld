@@ -2,6 +2,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "platform/launcher.h"
 #include "platform/update.h"
 
 static int failures;
@@ -77,6 +78,9 @@ int main(void)
     CHECK(!nw_update_must_move("/Volumes/Games/nuworld/"));
     CHECK(same(nw_update_stage("/games/nuworld/"), "/games/nuworld/.update"));
     CHECK(same(nw_update_stage("/Applications/NuWorld.app/"), "/Applications/.NuWorld.app.update"));
+
+    CHECK(SDL_unsetenv_unsafe("RECOMPLAUNCHER") == 0 && !nw_launcher_on());
+    CHECK(SDL_setenv_unsafe("RECOMPLAUNCHER", "1", 1) == 0 && nw_launcher_on());
 
     if (failures) {
         fprintf(stderr, "%d failure(s)\n", failures);

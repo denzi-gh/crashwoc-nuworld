@@ -520,9 +520,10 @@ static void open_rows(void)
     NwMenuView v;
     start(&v, true);
     static const int desktop[] = { NW_ROW_WINDOW, NW_ROW_RESOLUTION, NW_ROW_VSYNC, NW_ROW_GRAPHICS_CARD, NW_ROW_DISCORD };
-    for (int k = 0; k < 64 * NW_WINDOW_MODES; k++) {
+    for (int k = 0; k < 128 * NW_WINDOW_MODES; k++) {
         const bool counted = k & 16;
-        v.s.window = (NwWindowMode)(k / 64);
+        v.s.window = (NwWindowMode)(k / 128);
+        v.f.launcher = k & 64;
         v.f.android = k & 32;
         v.f.can_pick_card = k & 1;
         v.f.play = k & 2;
@@ -534,6 +535,7 @@ static void open_rows(void)
                         : i == NW_ROW_LANGUAGE           ? v.save.can_language
                         : i == NW_ROW_AUTOSAVE           ? v.save.can_autosave
                         : i >= NW_ROW_TOUCH_SIZE && i <= NW_ROW_TOUCH_SHOULDERS ? v.f.android
+                        : i == NW_ROW_UPDATES            ? v.f.play && !v.f.launcher
                         : r[i].shown == NW_MENU_PLAY     ? v.f.play
                                                          : true;
             for (size_t d = 0; d < SDL_arraysize(desktop); d++) {

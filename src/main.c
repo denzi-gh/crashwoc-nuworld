@@ -17,6 +17,7 @@
 #include "platform/buildid.h"
 #include "platform/crash.h"
 #include "platform/discord.h"
+#include "platform/launcher.h"
 #include "platform/log.h"
 #include "platform/paths.h"
 #include "platform/platform.h"
@@ -83,16 +84,33 @@ static const char *nw_log_arg, *nw_log_file_arg;
 static bool nw_log_opened;
 static bool nw_gl_debug_arg;
 
+typedef struct NwPrinted {
+    const char *step;
+    int percent;
+} NwPrinted;
+
 static bool nw_print_progress(void *user, uint64_t done, uint64_t total)
 {
-    int *percent = user;
+    NwPrinted *p = user;
     int now = total ? (int)(done * 100 / total) : 100;
-    if (now != *percent) {
-        *percent = now;
-        printf("\r  %3d%%  %llu / %llu MB", now, (unsigned long long)(done >> 20), (unsigned long long)(total >> 20));
+    if (now != p->percent) {
+        p->percent = now;
+        if (nw_launcher_on()) {
+            printf("progress %d.%02d %s\n", now / 100, now % 100, p->step);
+        } else {
+            printf("\r  %3d%%  %llu / %llu MB", now, (unsigned long long)(done >> 20),
+                   (unsigned long long)(total >> 20));
+        }
         fflush(stdout);
     }
     return true;
+}
+
+static void nw_print_end(const NwPrinted *p)
+{
+    if (p->percent >= 0 && !nw_launcher_on()) {
+        printf("\n");
+    }
 }
 
 /* --data-dir, else <exe dir>/user/ in portable mode, else the pref path. */
@@ -113,7 +131,7 @@ static int nw_import(const char *image, const char *data_dir)
 {
     NwDisc disc;
     NwIso iso;
-    int percent = -1;
+    NwPrinted check = { "Checking the imported disc", -1 }, copy = { "Importing your disc", -1 };
     char *root = nw_data_root(data_dir);
     if (!root) {
         return 1;
@@ -121,12 +139,16 @@ static int nw_import(const char *image, const char *data_dir)
 
     printf("Importing %s\n", image);
     const NwManifest *m = NULL;
+    bool current = false;
     if (nw_disc_open(&disc, image)) {
         if (nw_iso_index(&iso, &disc)) {
             printf("  %s, %u sectors, %u files\n", nw_disc_format_name(disc.format), disc.sectors, iso.count);
-            m = nw_extract_disc(&disc, &iso, nw_disc_manifests, root, nw_print_progress, &percent);
-            if (percent >= 0) {
-                printf("\n");
+            m = nw_extract_current(&disc, &iso, nw_disc_manifests, root, nw_print_progress, &check);
+            nw_print_end(&check);
+            current = m != NULL;
+            if (!current) {
+                m = nw_extract_disc(&disc, &iso, nw_disc_manifests, root, nw_print_progress, &copy);
+                nw_print_end(&copy);
             }
             nw_iso_free(&iso);
         }
@@ -134,7 +156,7 @@ static int nw_import(const char *image, const char *data_dir)
     }
     bool ok = m != NULL;
     if (ok) {
-        printf("Imported %s into %s" NW_DISC_DIR "/\n", m->name, root);
+        printf("%s %s into %s" NW_DISC_DIR "/\n", current ? "Already imported" : "Imported", m->name, root);
     } else {
         fflush(stdout);
         fprintf(stderr, NW_APP_NAME ": import failed: %s\n", SDL_GetError());
@@ -145,7 +167,7 @@ static int nw_import(const char *image, const char *data_dir)
 
 static int nw_verify(const char *data_dir)
 {
-    int percent = -1;
+    NwPrinted check = { "Checking the imported disc", -1 };
     char *root = nw_data_root(data_dir);
     if (!root) {
         return 1;
@@ -153,10 +175,8 @@ static int nw_verify(const char *data_dir)
 
     printf("Verifying %s" NW_DISC_DIR "/\n", root);
     const NwManifest *m = nw_extract_manifest(root, nw_disc_manifests);
-    bool ok = m && nw_extract_verify(root, m, nw_print_progress, &percent);
-    if (percent >= 0) {
-        printf("\n");
-    }
+    bool ok = m && nw_extract_verify(root, m, nw_print_progress, &check);
+    nw_print_end(&check);
     if (ok) {
         printf("All files match %s\n", m->name);
     } else {
