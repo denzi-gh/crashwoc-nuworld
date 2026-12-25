@@ -1,14 +1,18 @@
 package com.crashwoc.nuworld;
 
+import android.content.ActivityNotFoundException;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.res.Configuration;
 import android.graphics.Insets;
 import android.media.AudioAttributes;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Process;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.provider.Settings;
 import android.view.DisplayCutout;
 import android.view.InputDevice;
 import android.view.KeyEvent;
@@ -31,7 +35,6 @@ public class NuWorldActivity extends SDLActivity {
     private static final int NONE = -1, UNKNOWN = -2;
     private static final float SWIPE_DP = 32;
 
-    private final NuWorldUpdate update = new NuWorldUpdate(this);
     private final NuWorldLower lower = new NuWorldLower(this);
     private int resume = NONE;
 
@@ -76,13 +79,28 @@ public class NuWorldActivity extends SDLActivity {
         return debuggable() ? getIntent().getStringArrayExtra("updates") : new String[0];
     }
 
-    void update(final int step, final String version, final long size, final int percent) {
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                update.show(step, version, size, percent);
-            }
-        });
+    boolean trusted() {
+        return getPackageManager().canRequestPackageInstalls();
+    }
+
+    boolean trust() {
+        return open(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+    }
+
+    boolean install() {
+        Uri file = Uri.parse("content://" + getPackageName() + ".update/" + NuWorldUpdateFile.NAME);
+        return open(new Intent(Intent.ACTION_VIEW).setDataAndType(file, NuWorldUpdateFile.TYPE)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK
+                        | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+    }
+
+    private boolean open(Intent intent) {
+        try {
+            startActivity(intent);
+            return true;
+        } catch (ActivityNotFoundException e) {
+            return false;
+        }
     }
 
     void vibrate(int strength, int time) {

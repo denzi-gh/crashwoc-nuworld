@@ -5,21 +5,15 @@
 
 #include "platform/buildid.h"
 #include "platform/log.h"
+#include "platform/touch.h"
+#include "platform/update.h"
 #include "updater/appupdate.h"
 
 static struct {
     bool ready, off;
     char *folder;
     uint8_t key[1][32];
-    int shown;
 } nw_android_update;
-
-JNIEXPORT void JNICALL Java_com_crashwoc_nuworld_NuWorldUpdate_answer(JNIEnv *env, jclass cls, jint answer)
-{
-    (void)env;
-    (void)cls;
-    nw_appupdate_answer((NwAppUpdateAnswer)answer);
-}
 
 static uint64_t nw_android_space(const char *dir)
 {
@@ -117,40 +111,50 @@ void nw_android_update_enable(bool on)
     }
 }
 
-static void nw_android_show(NwAppUpdateStep step, int percent)
+static bool nw_android_ask(const char *question)
 {
     JNIEnv *env = SDL_GetAndroidJNIEnv();
     if (!env || (*env)->PushLocalFrame(env, 16) != 0) {
-        return;
+        return false;
     }
     jobject activity = SDL_GetAndroidActivity();
     jclass cls = activity ? (*env)->GetObjectClass(env, activity) : NULL;
-    jmethodID update = cls ? (*env)->GetMethodID(env, cls, "update", "(ILjava/lang/String;JI)V") : NULL;
-    if (update) {
-        (*env)->CallVoidMethod(env, activity, update, (jint)step, (*env)->NewStringUTF(env, nw_appupdate_version()),
-                               (jlong)nw_appupdate_size(), (jint)percent);
-    }
+    jmethodID method = cls ? (*env)->GetMethodID(env, cls, question, "()Z") : NULL;
+    const bool yes = method && (*env)->CallBooleanMethod(env, activity, method) && !(*env)->ExceptionCheck(env);
     (*env)->ExceptionClear(env);
     (*env)->PopLocalFrame(env, NULL);
+    return yes;
 }
 
-bool nw_android_update_frame(bool moment, void (*keep)(void *user), void *user)
+bool nw_android_update_trusted(void)
 {
+    return nw_android_ask("trusted");
+}
+
+bool nw_android_update_trust(void)
+{
+    return nw_android_ask("trust");
+}
+
+void nw_android_update_frame(bool title, void (*keep)(void *user), void *user)
+{
+    static const NwUpdateNotice notices[] = { [NW_APPUPDATE_OUT] = NW_UPDATE_OUT,
+                                              [NW_APPUPDATE_LOAD] = NW_UPDATE_LOADS,
+                                              [NW_APPUPDATE_INSTALL] = NW_UPDATE_OUT,
+                                              [NW_APPUPDATE_FAILS] = NW_UPDATE_FAILS,
+                                              [NW_APPUPDATE_NO_SPACE] = NW_UPDATE_FULL };
     if (!nw_android_update.ready) {
-        return false;
+        return;
     }
-    const NwAppUpdateStep step = nw_appupdate_poll(moment);
-    const int percent = step == NW_APPUPDATE_LOAD ? nw_appupdate_percent() : -1;
-    if (step == NW_APPUPDATE_NOTHING || (step == NW_APPUPDATE_LOAD && percent == nw_android_update.shown)) {
-        return nw_appupdate_open();
-    }
-    nw_android_update.shown = percent;
+    const NwAppUpdateStep step = nw_appupdate_poll(title, nw_update_asked());
     if (step == NW_APPUPDATE_INSTALL) {
         nw_log_info(NW_LOG_NET, "update: Android installs %s", nw_appupdate_version());
-        if (keep) {
-            keep(user);
+        keep(user);
+        if (!nw_android_ask("install")) {
+            nw_log_warn(NW_LOG_NET, "update: Android has no installer");
+            nw_appupdate_fail();
         }
     }
-    nw_android_show(step, percent);
-    return nw_appupdate_open();
+    nw_update_show(&(NwUpdateState){ .notice = notices[step], .percent = nw_appupdate_percent(),
+                                     .tap = nw_touch_shown() });
 }

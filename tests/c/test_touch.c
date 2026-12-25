@@ -454,6 +454,50 @@ static void test_knock(void)
     lift(1, 4);
 }
 
+static void test_offer(void)
+{
+    start();
+    const float x = (float)phone.width * 0.8f, y = (float)phone.height * 0.27f;
+    CHECK(!(press(1, x, y) && played().buttons));
+    nw_touch_up(1);
+    nw_touch_offer(1.0f);
+    CHECK(press(1, x, y) && played().buttons == NW_PAD_L2);
+    CHECK(played().buttons == 0);
+    nw_touch_up(1);
+    CHECK(!press(1, x, (float)phone.height * 0.4f));
+    nw_touch_up(1);
+    press(1, (float)phone.width * 0.45f, y);
+    CHECK(played().buttons == 0);
+    nw_touch_up(1);
+    CHECK(press_part(1, NW_TOUCH_R2) && played().buttons == NW_PAD_R2);
+    nw_touch_up(1);
+    played();
+    nw_touch_show(false);
+    CHECK(!press(1, x, y));
+    nw_touch_up(1);
+    CHECK(played().buttons == 0);
+    CHECK(press(1, x, y) && played().buttons == NW_PAD_L2);
+    nw_touch_up(1);
+
+    static const int sizes[] = { NW_TOUCH_SMALLEST, 100, NW_TOUCH_LARGEST };
+    static const float highs[] = { 1.0f, 0.66f, 0.375f };
+    for (size_t i = 0; i < SDL_arraysize(screens) * SDL_arraysize(sizes) * SDL_arraysize(highs); i++) {
+        const float high = highs[i % 3];
+        start();
+        options.size = sizes[i / 3 % 3];
+        nw_touch_set_options(&options);
+        look_at(&screens[i / 9]);
+        nw_touch_offer(high);
+        for (int at = 0; at < 6; at++) {
+            const float across = 0.55f + 0.2f * (float)(at % 3), along = 0.5f - (at < 3 ? 0.245f : 0.2f) * high;
+            CHECK(nw_touch_down(1, across, along) && played().buttons == NW_PAD_L2);
+            nw_touch_up(1);
+            CHECK(played().buttons == 0);
+        }
+    }
+    nw_touch_offer(0.0f);
+}
+
 static void test_layout(void)
 {
     static const int sizes[] = { 60, 100, 150 };
@@ -659,6 +703,7 @@ int main(void)
     test_latch();
     test_shown();
     test_knock();
+    test_offer();
     test_layout();
     test_sizes();
     test_arrange();

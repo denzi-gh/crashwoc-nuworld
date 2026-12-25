@@ -75,6 +75,7 @@ void nw_touch_set_margins(int left, int top, int right, int bottom);
 void nw_touch_set_options(const NwTouchOptions *o);
 bool nw_touch_placed(NwTouchPlace place[NW_TOUCH_PARTS]);
 void nw_touch_scene(bool paused, bool walking, int scene);
+void nw_touch_offer(float high);
 
 bool nw_touch_down(uint64_t finger, float across, float along);
 void nw_touch_move(uint64_t finger, float across, float along);

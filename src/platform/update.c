@@ -17,6 +17,7 @@ enum { NW_UPDATE_IDLE, NW_UPDATE_CHECKING, NW_UPDATE_NONE, NW_UPDATE_NEWER };
 enum { NW_UPDATE_BY_HAND, NW_UPDATE_BY_UPDATER, NW_UPDATE_AFTER_MOVE };
 
 static SDL_AtomicInt nw_update_state, nw_update_on, nw_update_wanted, nw_update_how;
+static SDL_AtomicInt nw_update_notice, nw_update_answer;
 static int nw_update_argc;
 static char **nw_update_argv;
 static char nw_update_build[32], nw_update_found[32]; /* found is written before the state turns NEWER */
@@ -204,6 +205,27 @@ bool nw_update_available(void)
 void nw_update_open(void)
 {
     SDL_SetAtomicInt(&nw_update_wanted, NW_UPDATE_OPEN);
+}
+
+void nw_update_show(const NwUpdateState *state)
+{
+    SDL_SetAtomicInt(&nw_update_notice, (int)state->notice | state->tap << 4 | state->percent << 8);
+}
+
+NwUpdateState nw_update_shown(void)
+{
+    const int shown = nw_update_available() ? NW_UPDATE_OUT : SDL_GetAtomicInt(&nw_update_notice);
+    return (NwUpdateState){ .notice = (NwUpdateNotice)(shown & 0xF), .percent = shown >> 8, .tap = shown >> 4 & 1 };
+}
+
+void nw_update_ask(void)
+{
+    SDL_SetAtomicInt(&nw_update_answer, 1);
+}
+
+bool nw_update_asked(void)
+{
+    return SDL_SetAtomicInt(&nw_update_answer, 0) != 0;
 }
 
 void nw_update_args(int argc, char **argv)

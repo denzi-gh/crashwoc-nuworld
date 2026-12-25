@@ -10,6 +10,7 @@
 extern "C" {
 #include "frontend/import.h"
 #include "gfx/gl.h"
+#include "platform/androidupdate.h"
 #include "platform/log.h"
 #include "platform/paths.h"
 #include "vfs/extract.h"
@@ -31,6 +32,7 @@ extern const size_t nw_beta_menu_png_size;
 #define NW_WIZARD_DISCORD_URL "https://discord.gg/kmCPpW4KvJ"
 
 typedef enum NwWizardPage {
+    NW_PAGE_TRUST,
     NW_PAGE_PICK,
     NW_PAGE_RUN,
     NW_PAGE_DONE,
@@ -47,7 +49,7 @@ struct NwWizard {
     NwImport *job;
     const NwManifest *imported;
     char *image;
-    bool had_disc, choosing;
+    bool had_disc;
     NwImageList list;
     Uint64 scanned;  /* SDL_GetTicks of the last scan, 0 = never */
     char notice[512];
@@ -181,7 +183,6 @@ void nw_wizard_event(NwWizard *w, const SDL_Event *e)
         }
     } else if (w->dialog_event && e->type == w->dialog_event) {
         char *path = (char *)e->user.data1, *why = (char *)e->user.data2;
-        w->choosing = false;
         if (path && w->page == NW_PAGE_PICK) {
             nw_wizard_start(w, path);
         } else if (why) {
@@ -191,11 +192,6 @@ void nw_wizard_event(NwWizard *w, const SDL_Event *e)
         SDL_free(path);
         SDL_free(why);
     }
-}
-
-bool nw_wizard_waits(const NwWizard *w)
-{
-    return !w->choosing && (w->page == NW_PAGE_PICK || w->page == NW_PAGE_FAILED);
 }
 
 static void nw_wizard_heading(const char *text)
@@ -282,6 +278,20 @@ static void nw_wizard_folder(NwWizard *w)
     }
 }
 
+static void nw_wizard_trust(NwWizard *w)
+{
+    nw_wizard_title("Allow updates");
+    ImGui::TextWrapped("Trust NuWorld as a source in Android's settings, so it can install its updates.");
+    ImGui::Spacing();
+    static const char *const buttons[] = { "Open settings", "Not now" };
+    nw_wizard_align_right(buttons, 2);
+    const bool opened = !ImGui::Button("Open settings") || nw_android_update_trust();
+    ImGui::SameLine();
+    if (ImGui::Button("Not now") || !opened) {
+        w->page = NW_PAGE_PICK;
+    }
+}
+
 static NwWizardResult nw_wizard_pick(NwWizard *w)
 {
     NwWizardResult result = NW_WIZARD_OPEN;
@@ -302,7 +312,6 @@ static NwWizardResult nw_wizard_pick(NwWizard *w)
     nw_wizard_heading("Disc image");
     ImGui::BeginDisabled(!w->dialog_event);
     if (ImGui::Button("Choose file...")) {
-        w->choosing = true;
         SDL_ShowOpenFileDialog(nw_wizard_picked, (void *)(uintptr_t)w->dialog_event, w->window, nw_wizard_filters,
                                (int)SDL_arraysize(nw_wizard_filters), NULL, false);
     }
@@ -553,7 +562,13 @@ NwWizardResult nw_wizard_draw(NwWizard *w)
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_AlwaysAutoResize);
     ImGui::TextDisabled(NW_APP_NAME " - first-time setup");
+    if (w->page == NW_PAGE_TRUST && nw_android_update_trusted()) {
+        w->page = NW_PAGE_PICK;
+    }
     switch (w->page) {
+    case NW_PAGE_TRUST:
+        nw_wizard_trust(w);
+        break;
     case NW_PAGE_PICK:
         result = nw_wizard_pick(w);
         break;

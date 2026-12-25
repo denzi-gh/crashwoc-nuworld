@@ -16,7 +16,6 @@ enum {
     NW_APPUPDATE_IDLE,
     NW_APPUPDATE_CHECKING,
     NW_APPUPDATE_FOUND,
-    NW_APPUPDATE_ASKED,
     NW_APPUPDATE_LOADING,
     NW_APPUPDATE_LOADED,
     NW_APPUPDATE_FAILED,
@@ -30,9 +29,9 @@ typedef struct NwAppUpdateFound {
 static struct {
     NwAppUpdateConfig config;
     char *version, *dir;
-    bool on;
+    bool on, wanted;
     SDL_Thread *thread;
-    SDL_AtomicInt state, answer, cancel, percent;
+    SDL_AtomicInt state, percent;
     SDL_Time checking, checked;
     uint64_t deadline;
     int before;
@@ -202,7 +201,7 @@ static bool nw_appupdate_progress(void *user, uint64_t done, uint64_t total)
     (void)user;
     total = SDL_max(total, nw_appupdate.found.size);
     SDL_SetAtomicInt(&nw_appupdate.percent, (int)(done * 100 / total));
-    return !SDL_GetAtomicInt(&nw_appupdate.cancel);
+    return true;
 }
 
 static bool nw_appupdate_fits(uint64_t size)
@@ -211,9 +210,15 @@ static bool nw_appupdate_fits(uint64_t size)
     return !c->space || c->space(nw_appupdate.dir) >= size;
 }
 
-static NwAppUpdateStep nw_appupdate_fetch(void)
+static bool nw_appupdate_whole(const char *path)
 {
-    char name[96], got[NW_SHA256_HEX], *path = NULL, *file = NULL;
+    char got[NW_SHA256_HEX];
+    return nw_updater_file_hash(path, got) && SDL_strcmp(got, nw_appupdate.found.hash) == 0;
+}
+
+static NwAppUpdateStep nw_appupdate_fetch(const char *file)
+{
+    char name[96], *path = NULL;
     nw_appupdate_name(nw_appupdate.found.version, name, sizeof(name));
     if (!nw_appupdate_fits(nw_appupdate.found.size * 2 + NW_APPUPDATE_SPARE)) {
         SDL_SetError("there is no room for %s", name);
@@ -221,33 +226,42 @@ static NwAppUpdateStep nw_appupdate_fetch(void)
     }
     NwAppUpdateStep step = NW_APPUPDATE_INSTALL;
     if (!nw_appupdate_get(name, NW_APPUPDATE_MOST, nw_appupdate_progress, &path)) {
-        step = nw_appupdate_fits(NW_APPUPDATE_SPARE / 2) ? NW_APPUPDATE_NO_NETWORK : NW_APPUPDATE_NO_SPACE;
-    } else if (!nw_updater_file_hash(path, got) || SDL_strcmp(got, nw_appupdate.found.hash) != 0) {
+        step = nw_appupdate_fits(NW_APPUPDATE_SPARE / 2) ? NW_APPUPDATE_FAILS : NW_APPUPDATE_NO_SPACE;
+    } else if (!nw_appupdate_whole(path)) {
         SDL_SetError("%s does not match SHA256SUMS", name);
-        step = NW_APPUPDATE_DAMAGED;
-    } else if (SDL_asprintf(&file, "%s" NW_APPUPDATE_FILE, nw_appupdate.dir) < 0 || !SDL_RenamePath(path, file)) {
+        step = NW_APPUPDATE_FAILS;
+    } else if (!SDL_RenamePath(path, file)) {
         step = NW_APPUPDATE_NO_SPACE;
     }
     if (step != NW_APPUPDATE_INSTALL && path) {
         SDL_RemovePath(path);
     }
     SDL_free(path);
-    SDL_free(file);
     return step;
+}
+
+static void nw_appupdate_failed(NwAppUpdateStep step)
+{
+    nw_appupdate.failure = step;
+    nw_appupdate.checked = 0;
+    SDL_SetAtomicInt(&nw_appupdate.state, NW_APPUPDATE_FAILED);
 }
 
 static int SDLCALL nw_appupdate_load(void *unused)
 {
     (void)unused;
-    const NwAppUpdateStep step = nw_appupdate_fetch();
+    char *file = NULL;
+    NwAppUpdateStep step = NW_APPUPDATE_FAILS;
+    if (SDL_asprintf(&file, "%s" NW_APPUPDATE_FILE, nw_appupdate.dir) >= 0) {
+        step = nw_appupdate_whole(file) ? NW_APPUPDATE_INSTALL : nw_appupdate_fetch(file);
+    }
+    SDL_free(file);
     if (step == NW_APPUPDATE_INSTALL) {
         SDL_SetAtomicInt(&nw_appupdate.state, NW_APPUPDATE_LOADED);
-        return 0;
+    } else {
+        nw_log_info(NW_LOG_NET, "update: %s", SDL_GetError());
+        nw_appupdate_failed(step);
     }
-    const bool cancelled = SDL_GetAtomicInt(&nw_appupdate.cancel) != 0;
-    nw_log_info(NW_LOG_NET, "update: %s", cancelled ? "cancelled" : SDL_GetError());
-    nw_appupdate.failure = cancelled ? NW_APPUPDATE_NOTHING : step;
-    SDL_SetAtomicInt(&nw_appupdate.state, NW_APPUPDATE_FAILED);
     return 0;
 }
 
@@ -262,10 +276,17 @@ static void nw_appupdate_run(int state, SDL_ThreadFunction work)
     }
 }
 
+bool nw_appupdate_busy(void)
+{
+    const int state = SDL_GetAtomicInt(&nw_appupdate.state);
+    return state == NW_APPUPDATE_CHECKING || state == NW_APPUPDATE_LOADING;
+}
+
 static void nw_appupdate_look(SDL_Time now)
 {
     const int state = SDL_GetAtomicInt(&nw_appupdate.state);
-    if (!nw_appupdate.on || (state != NW_APPUPDATE_IDLE && state != NW_APPUPDATE_FOUND) ||
+    const bool rests = state == NW_APPUPDATE_IDLE || state == NW_APPUPDATE_FOUND || state == NW_APPUPDATE_FAILED;
+    if (!nw_appupdate.on || !rests ||
         (nw_appupdate.checked && now >= nw_appupdate.checked && now - nw_appupdate.checked < NW_APPUPDATE_AGAIN)) {
         return;
     }
@@ -307,69 +328,40 @@ void nw_appupdate_returned(SDL_Time now)
     nw_appupdate_look(now);
 }
 
-void nw_appupdate_answer(NwAppUpdateAnswer answer)
+NwAppUpdateStep nw_appupdate_poll(bool title, bool wanted)
 {
-    SDL_SetAtomicInt(&nw_appupdate.answer, answer);
-}
-
-bool nw_appupdate_busy(void)
-{
-    const int state = SDL_GetAtomicInt(&nw_appupdate.state);
-    return state == NW_APPUPDATE_CHECKING || state == NW_APPUPDATE_LOADING;
-}
-
-bool nw_appupdate_open(void)
-{
-    const int state = SDL_GetAtomicInt(&nw_appupdate.state);
-    return (state == NW_APPUPDATE_ASKED || state == NW_APPUPDATE_LOADING) &&
-           SDL_GetAtomicInt(&nw_appupdate.answer) != NW_APPUPDATE_LATER;
-}
-
-NwAppUpdateStep nw_appupdate_poll(bool moment)
-{
-    const int state = SDL_GetAtomicInt(&nw_appupdate.state);
-    if (state == NW_APPUPDATE_FOUND && nw_appupdate.on && moment) {
-        SDL_SetAtomicInt(&nw_appupdate.answer, NW_APPUPDATE_OPEN);
-        SDL_SetAtomicInt(&nw_appupdate.state, NW_APPUPDATE_ASKED);
-        return NW_APPUPDATE_ASK;
+    const int now = SDL_GetAtomicInt(&nw_appupdate.state);
+    const int state = now == NW_APPUPDATE_CHECKING ? nw_appupdate.before : now;
+    const bool waits = state == NW_APPUPDATE_FOUND || state == NW_APPUPDATE_FAILED;
+    if (now == NW_APPUPDATE_LOADED) {
+        SDL_SetAtomicInt(&nw_appupdate.state, NW_APPUPDATE_FOUND);
     }
-    if (state == NW_APPUPDATE_ASKED) {
-        const int answer = SDL_SetAtomicInt(&nw_appupdate.answer, NW_APPUPDATE_OPEN);
-        if (answer == NW_APPUPDATE_YES) {
-            SDL_SetAtomicInt(&nw_appupdate.cancel, 0);
-            SDL_SetAtomicInt(&nw_appupdate.percent, 0);
+    nw_appupdate.wanted = nw_appupdate.on && title && waits && (wanted || nw_appupdate.wanted);
+    if (!nw_appupdate.on || state == NW_APPUPDATE_IDLE) {
+        return NW_APPUPDATE_NOTHING;
+    }
+    if (state == NW_APPUPDATE_LOADED) {
+        return title ? NW_APPUPDATE_INSTALL : NW_APPUPDATE_OUT;
+    }
+    if (nw_appupdate.wanted) {
+        SDL_SetAtomicInt(&nw_appupdate.percent, 0);
+        if (now != NW_APPUPDATE_CHECKING) {
+            nw_appupdate.wanted = false;
             nw_appupdate_run(NW_APPUPDATE_LOADING, nw_appupdate_load);
-            return NW_APPUPDATE_LOAD;
-        }
-        if (answer == NW_APPUPDATE_LATER) {
-            SDL_SetAtomicInt(&nw_appupdate.state, NW_APPUPDATE_IDLE);
-        }
-    } else if (state == NW_APPUPDATE_LOADING) {
-        if (SDL_GetAtomicInt(&nw_appupdate.answer) == NW_APPUPDATE_LATER) {
-            SDL_SetAtomicInt(&nw_appupdate.cancel, 1);
-            return NW_APPUPDATE_NOTHING;
         }
         return NW_APPUPDATE_LOAD;
-    } else if (state == NW_APPUPDATE_LOADED) {
-        SDL_SetAtomicInt(&nw_appupdate.state, NW_APPUPDATE_IDLE);
-        return SDL_GetAtomicInt(&nw_appupdate.answer) == NW_APPUPDATE_LATER ? NW_APPUPDATE_NOTHING
-                                                                          : NW_APPUPDATE_INSTALL;
-    } else if (state == NW_APPUPDATE_FAILED) {
-        SDL_SetAtomicInt(&nw_appupdate.state, NW_APPUPDATE_IDLE);
-        nw_appupdate.checked = nw_appupdate.failure == NW_APPUPDATE_NOTHING ? nw_appupdate.checked : 0;
-        return nw_appupdate.failure;
     }
-    return NW_APPUPDATE_NOTHING;
+    return !waits ? NW_APPUPDATE_LOAD : state == NW_APPUPDATE_FOUND ? NW_APPUPDATE_OUT : nw_appupdate.failure;
+}
+
+void nw_appupdate_fail(void)
+{
+    nw_appupdate_failed(NW_APPUPDATE_FAILS);
 }
 
 const char *nw_appupdate_version(void)
 {
     return nw_appupdate.found.version + (nw_appupdate.found.version[0] == 'v');
-}
-
-uint64_t nw_appupdate_size(void)
-{
-    return nw_appupdate.found.size;
 }
 
 int nw_appupdate_percent(void)
