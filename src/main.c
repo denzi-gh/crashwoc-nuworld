@@ -1876,7 +1876,6 @@ static int nw_setup(const char *data_dir, int max_frames, NwPlatform *window)
             nw_ui_event(&event);
             nw_wizard_event(wizard, &event);
             if (event.type == SDL_EVENT_RENDER_DEVICE_RESET) {
-                nw_wizard_restore(wizard);
                 if (!nw_platform_gl_restore(&platform) || !nw_ui_restore()) {
                     nw_log_error(NW_LOG_GL, "no new context: %s", SDL_GetError());
                     result = NW_WIZARD_QUIT;
