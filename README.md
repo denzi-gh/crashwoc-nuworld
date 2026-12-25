@@ -58,12 +58,13 @@ Get the latest build from [Releases](https://github.com/denzi-gh/crashwoc-nuworl
 |---|---|---|
 | Windows (x64) | `CrashWOC-NuWorld-v…-windows-x64.zip` | `NuWorld.exe` |
 | Linux (x86_64) | `CrashWOC-NuWorld-v…-linux-x86_64.tar.gz` | `./NuWorld` |
-| macOS (Apple Silicon) | `CrashWOC-NuWorld-v…-macos-arm64.zip` | `NuWorld.app` |
+| macOS (Apple Silicon) | `CrashWOC-NuWorld-v…-macos-arm64.dmg` | `NuWorld.app` in *Applications* |
 
 - Windows: the exe is not signed, so Windows may warn about an unrecognised app: *More info*, then *Run anyway*.
 - Linux: needs glibc 2.35 or newer (Ubuntu 22.04 or later) and OpenGL 3.3.
-- macOS: needs macOS 14 or newer. Move `NuWorld.app` to *Applications* first, or it cannot update itself. The app is
-  not notarized, so macOS blocks its first start: *System Settings > Privacy & Security*, then *Open Anyway*.
+- macOS: needs macOS 14 or newer. Open the `.dmg` and drag NuWorld onto *Applications*; started from the disk image
+  it cannot update itself (the `.zip` is the same app, for the updater). The app is not notarized, so macOS blocks its
+  first start: *System Settings > Privacy & Security*, then *Open Anyway*.
 
 ## First startup
 

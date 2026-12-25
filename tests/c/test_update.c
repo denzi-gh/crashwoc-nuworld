@@ -71,6 +71,10 @@ int main(void)
     CHECK(same(nw_update_app_of("/w/.app/Contents/MacOS/NuWorld"), NULL));
     CHECK(same(nw_update_app_of("Contents/MacOS/NuWorld"), NULL));
     CHECK(same(nw_update_app_of("NuWorld"), NULL));
+    CHECK(nw_update_must_move("/private/var/folders/x/T/AppTranslocation/0A1B/d/NuWorld.app/"));
+    CHECK(nw_update_must_move("/Volumes/NuWorld/NuWorld.app/"));
+    CHECK(!nw_update_must_move("/Applications/NuWorld.app/"));
+    CHECK(!nw_update_must_move("/Volumes/Games/nuworld/"));
     CHECK(same(nw_update_stage("/games/nuworld/"), "/games/nuworld/.update"));
     CHECK(same(nw_update_stage("/Applications/NuWorld.app/"), "/Applications/.NuWorld.app.update"));
 
