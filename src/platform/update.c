@@ -6,6 +6,7 @@
 #endif
 
 #include "platform/http.h"
+#include "platform/launcher.h"
 #include "platform/log.h"
 #include "platform/paths.h"
 
@@ -17,6 +18,7 @@ enum { NW_UPDATE_IDLE, NW_UPDATE_CHECKING, NW_UPDATE_NONE, NW_UPDATE_NEWER };
 enum { NW_UPDATE_BY_HAND, NW_UPDATE_BY_UPDATER, NW_UPDATE_AFTER_MOVE };
 
 static SDL_AtomicInt nw_update_state, nw_update_on, nw_update_wanted, nw_update_how;
+static SDL_AtomicInt nw_update_notice, nw_update_answer;
 static int nw_update_argc;
 static char **nw_update_argv;
 static char nw_update_build[32], nw_update_found[32]; /* found is written before the state turns NEWER */
@@ -162,6 +164,11 @@ char *nw_update_stage(const char *home)
     return SDL_asprintf(&stage, "%.*s.%.*s" NW_UPDATE_STAGE, dir, home, n - dir, home + dir) >= 0 ? stage : NULL;
 }
 
+bool nw_update_must_move(const char *home)
+{
+    return nw_update_is_app(home) && (SDL_strstr(home, "/AppTranslocation/") || SDL_strncmp(home, "/Volumes/", 9) == 0);
+}
+
 static int nw_update_way(void)
 {
     char *home = nw_update_home(), *stage = home ? nw_update_stage(home) : NULL;
@@ -169,9 +176,7 @@ static int nw_update_way(void)
     bool ok = stage && SDL_asprintf(&updater, "%s" NW_UPDATE_UPDATER, home) >= 0 &&
               SDL_asprintf(&probe, "%s-probe", stage) >= 0 && SDL_GetPathInfo(updater, NULL) &&
               SDL_CreateDirectory(probe) && SDL_RemovePath(probe);
-    int way = ok                                                                          ? NW_UPDATE_BY_UPDATER
-              : home && nw_update_is_app(home) && SDL_strstr(home, "/AppTranslocation/") ? NW_UPDATE_AFTER_MOVE
-                                                                                          : NW_UPDATE_BY_HAND;
+    int way = ok ? NW_UPDATE_BY_UPDATER : home && nw_update_must_move(home) ? NW_UPDATE_AFTER_MOVE : NW_UPDATE_BY_HAND;
     SDL_free(home);
     SDL_free(stage);
     SDL_free(updater);
@@ -181,6 +186,7 @@ static int nw_update_way(void)
 
 void nw_update_enable(bool on, const char *version)
 {
+    on = on && !nw_launcher_on();
     SDL_SetAtomicInt(&nw_update_on, on);
     if (!on || !SDL_CompareAndSwapAtomicInt(&nw_update_state, NW_UPDATE_IDLE, NW_UPDATE_CHECKING)) {
         return;
@@ -204,6 +210,27 @@ bool nw_update_available(void)
 void nw_update_open(void)
 {
     SDL_SetAtomicInt(&nw_update_wanted, NW_UPDATE_OPEN);
+}
+
+void nw_update_show(const NwUpdateState *state)
+{
+    SDL_SetAtomicInt(&nw_update_notice, (int)state->notice | state->tap << 4 | state->percent << 8);
+}
+
+NwUpdateState nw_update_shown(void)
+{
+    const int shown = nw_update_available() ? NW_UPDATE_OUT : SDL_GetAtomicInt(&nw_update_notice);
+    return (NwUpdateState){ .notice = (NwUpdateNotice)(shown & 0xF), .percent = shown >> 8, .tap = shown >> 4 & 1 };
+}
+
+void nw_update_ask(void)
+{
+    SDL_SetAtomicInt(&nw_update_answer, 1);
+}
+
+bool nw_update_asked(void)
+{
+    return SDL_SetAtomicInt(&nw_update_answer, 0) != 0;
 }
 
 void nw_update_args(int argc, char **argv)

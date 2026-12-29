@@ -47,6 +47,7 @@ typedef struct NwClock {
     uint64_t edges; /* under lock */
     uint64_t edge_ns; /* under lock: when the last edges came */
     uint64_t wakes; /* under lock: nw_clock_wake calls */
+    uint64_t held_at, held_ns, late_ns;
     bool quit;      /* under lock */
 } NwClock;
 
@@ -61,5 +62,7 @@ uint64_t nw_clock_wait(NwClock *c, uint64_t seen, int32_t timeout_ms);
 /* nw_clock_wait that never steps: a stepped clock moves only for the thread that runs on it. */
 uint64_t nw_clock_watch(NwClock *c, uint64_t seen, int32_t timeout_ms);
 void nw_clock_wake(NwClock *c);
+void nw_clock_hold(NwClock *c, bool held);
+uint64_t nw_clock_ns(NwClock *c);
 
 #endif

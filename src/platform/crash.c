@@ -21,7 +21,11 @@
 #endif
 #else
 #include <dlfcn.h>
+#ifdef __ANDROID__
+#include <unwind.h>
+#else
 #include <execinfo.h>
+#endif
 #include <unistd.h>
 #ifdef __APPLE__
 #include <mach-o/ldsyms.h>
@@ -425,7 +429,14 @@ static uint64_t nw_crash_u64(const uint8_t *p)
 
 static void nw_crash_load_symbols(NwCrashTable *t)
 {
-    SDL_IOStream *io = SDL_IOFromFile("/proc/self/exe", "rb");
+    const char *exe = "/proc/self/exe";
+#ifdef __ANDROID__
+    Dl_info lib = { 0 };
+    if (dladdr((void *)(uintptr_t)&nw_crash_install, &lib)) {
+        exe = lib.dli_fname;
+    }
+#endif
+    SDL_IOStream *io = SDL_IOFromFile(exe, "rb");
     uint8_t eh[64];
     if (!io || !nw_crash_read(io, 0, eh, sizeof(eh)) || SDL_memcmp(eh, "\x7f" "ELF", 4) != 0 || eh[4] != 2 ||
         eh[5] != 1 || nw_crash_u16(eh + 0x3A) != 64) {
@@ -483,6 +494,31 @@ static void nw_crash_load_symbols(NwCrashTable *t)
     SDL_free(sym);
     SDL_free(str);
     SDL_CloseIO(io);
+}
+#endif
+
+#ifdef __ANDROID__
+typedef struct NwCrashWalk {
+    void **frames;
+    int n, size;
+} NwCrashWalk;
+
+static _Unwind_Reason_Code nw_crash_step(struct _Unwind_Context *c, void *user)
+{
+    NwCrashWalk *w = user;
+    uintptr_t pc = _Unwind_GetIP(c);
+    if (!pc || w->n == w->size) {
+        return _URC_END_OF_STACK;
+    }
+    w->frames[w->n++] = (void *)pc;
+    return _URC_NO_REASON;
+}
+
+static int backtrace(void **frames, int size)
+{
+    NwCrashWalk w = { frames, 0, size };
+    _Unwind_Backtrace(nw_crash_step, &w);
+    return w.n;
 }
 #endif
 

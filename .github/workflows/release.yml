@@ -36,6 +36,25 @@ jobs:
         with:
           pattern: crashwoc-nuworld-*
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-unsigned
+          path: unsigned
+      - name: Sign the APK
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_KEYSTORE" ]; then
+            echo "::warning::No ANDROID_KEYSTORE secret: this release has no APK."
+            exit
+          fi
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.1.0" > /dev/null
+          keystore="$(mktemp)"
+          printf '%s' "$ANDROID_KEYSTORE" | base64 -d > "$keystore"
+          python3 tools/apk.py sign unsigned/crashwoc-nuworld-android-arm64.apk "$keystore" \
+            dist/crashwoc-nuworld-android-arm64.apk
+          rm "$keystore"
       - name: Package
         run: |
           version="$(python3 tools/package.py version)"
