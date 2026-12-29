@@ -1395,6 +1395,11 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     if (SDL_strcmp(settings.gpu, "auto") != 0) {
         nw_gpu_prefer(settings.gpu);
     }
+#ifdef SDL_PLATFORM_LINUX
+    if (!window) {
+        nw_gpu_start(settings.gpu);
+    }
+#endif
     char aspect_name[32];
     nw_log_info(NW_LOG_APP,
                 "settings: hardware speed %s, aspect %s, interpolation %s, movement %s, "
@@ -1873,6 +1878,12 @@ static int nw_scene_check(const char *exe, const char *data_dir, const char *pat
 static int nw_setup(const char *data_dir, int max_frames, NwPlatform *window)
 {
     NwPlatform platform;
+#ifdef SDL_PLATFORM_LINUX
+    NwSettings settings;
+    nw_settings_defaults(&settings);
+    nw_boot_settings(data_dir, &settings, false);
+    nw_gpu_start(settings.gpu);
+#endif
     if (!nw_platform_init(&platform, NW_APP_NAME, 1280, 720)) {
         return 1;
     }

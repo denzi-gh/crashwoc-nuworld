@@ -10,5 +10,9 @@
 bool nw_gpu_flags(const char *flags, int preference, char *out, size_t size);
 int nw_gpu_list(char names[NW_GPU_CARDS][NW_GPU_NAME]);
 void nw_gpu_prefer(const char *name);
+/* Before SDL_Init: the drivers read the environment once. */
+void nw_gpu_start(const char *name);
+/* Starts NuWorld again on the system's card; returns if no other card was asked for. */
+void nw_gpu_restart(void);
 
 #endif
