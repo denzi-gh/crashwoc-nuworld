@@ -1,12 +1,12 @@
-#ifdef __linux__
 #include "platform/gpu_linux.h"
 
+#include <SDL3/SDL.h>
+
+#ifdef SDL_PLATFORM_LINUX
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
-#include <SDL3/SDL.h>
 
 #include "platform/log.h"
 

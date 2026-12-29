@@ -19,7 +19,7 @@ static void nw_platform_fail(const char *what)
     char msg[512];
     SDL_snprintf(msg, sizeof(msg), "%s:\n%s", what, SDL_GetError());
     nw_log_error(NW_LOG_APP, "%s", msg);
-#ifdef __linux__
+#ifdef SDL_PLATFORM_LINUX
     nw_gpu_restart();
 #endif
     SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, NW_APP_NAME, msg, NULL);

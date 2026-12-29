@@ -1395,7 +1395,7 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     if (SDL_strcmp(settings.gpu, "auto") != 0) {
         nw_gpu_prefer(settings.gpu);
     }
-#ifdef __linux__
+#ifdef SDL_PLATFORM_LINUX
     if (!window) {
         nw_gpu_start(settings.gpu);
     }
@@ -1878,7 +1878,7 @@ static int nw_scene_check(const char *exe, const char *data_dir, const char *pat
 static int nw_setup(const char *data_dir, int max_frames, NwPlatform *window)
 {
     NwPlatform platform;
-#ifdef __linux__
+#ifdef SDL_PLATFORM_LINUX
     NwSettings settings;
     nw_settings_defaults(&settings);
     nw_boot_settings(data_dir, &settings, false);

@@ -96,7 +96,7 @@ static bool nw_gpu_card(IDXGIFactory6 *f, DXGI_GPU_PREFERENCE preference, char *
 }
 #endif
 
-#ifndef __linux__
+#ifndef SDL_PLATFORM_LINUX
 int nw_gpu_list(char names[NW_GPU_CARDS][NW_GPU_NAME])
 {
     int n = 0;

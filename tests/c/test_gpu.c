@@ -4,7 +4,7 @@
 #include <SDL3/SDL.h>
 
 #include "platform/gpu.h"
-#ifdef __linux__
+#ifdef SDL_PLATFORM_LINUX
 #include "platform/gpu_linux.h"
 #endif
 
@@ -24,7 +24,7 @@ static bool flags_are(const char *flags, int preference, const char *want)
     return nw_gpu_flags(flags, preference, out, sizeof(out)) && SDL_strcmp(out, want) == 0;
 }
 
-#ifdef __linux__
+#ifdef SDL_PLATFORM_LINUX
 static void put(const char *root, const char *path, const char *text)
 {
     char full[512];
@@ -124,7 +124,7 @@ static void linux_restart(void)
 
 int main(int argc, char *argv[])
 {
-#ifdef __linux__
+#ifdef SDL_PLATFORM_LINUX
     const char *dir = argc > 1 ? argv[1] : "test-gpu";
     linux_nvidia(dir);
     linux_mesa(dir);
