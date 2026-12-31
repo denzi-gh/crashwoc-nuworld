@@ -3,6 +3,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <SDL3/SDL.h>
 #include "gfx/gl.h"
 #include "gfx/postfx.h"
@@ -146,6 +147,41 @@ static int display_composition(NwHdrEffects e, const int full[4])
     return 0;
 }
 
+/* The glow of the parts that shine: laid over the frame it was drawn for, wider than the part. */
+static int glow(void)
+{
+    GLuint output, fbo;
+    glGenTextures(1, &output);
+    input(0, output);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 128, 128, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glGenFramebuffers(1, &fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, output, 0);
+    glViewport(0, 0, 128, 128);
+    glClearColor(0, 0, 0, 0.5f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    CHECK(nw_postfx_glow_begin());
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(60, 60, 8, 8);
+    glClearColor(1, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glDisable(GL_SCISSOR_TEST);
+    nw_postfx_glow_end(false);
+    uint8_t at[4], near[4], far[4], again[4];
+    glReadPixels(64, 64, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, at);
+    glReadPixels(72, 64, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, near);
+    glReadPixels(100, 64, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, far);
+    CHECK(nw_postfx_glow_begin()); /* no light: nothing added, nothing left of the last */
+    nw_postfx_glow_end(false);
+    glReadPixels(64, 64, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, again);
+    CHECK(at[0] > near[0] && near[0] > far[0] && near[0] > 4 && near[1] == 0);
+    CHECK(abs((int)at[3] - 128) <= 1 && !memcmp(at, again, 4));
+    glDeleteFramebuffers(1, &fbo);
+    glDeleteTextures(1, &output);
+    puts("postfx-gl: glow spread, alpha and fresh start passed");
+    return 0;
+}
+
 static int exercise(void)
 {
     const int full[4] = {0, 0, 128, 128};
@@ -247,6 +283,7 @@ static int exercise(void)
     e.auto_exposure = true;
     p = nw_postfx_apply(image, full, &e, 1, 1.2, 6, false);
     CHECK(p.mask == 3 && isfinite(read_red(p.exposure, 0, 0)) && isfinite(read_red(p.bloom, 32, 32)));
+    CHECK(!glow());
     CHECK(display_composition(e, full) == 0);
     CHECK(glGetError() == GL_NO_ERROR);
     puts("postfx-gl: bloom threshold, HDR energy, spread, alpha and combined effects passed");

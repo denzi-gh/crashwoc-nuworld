@@ -10,6 +10,7 @@ in vec4 v_colour; /* the vertex's colour under the game's lights, 1 = 0x80 */
 out vec4 o_col;
 
 uniform mat4 u_lv;
+uniform int u_light;      /* 1: what the part gives the glow alone (src/gfx/postfx.c) */
 uniform vec4 u_fx[4];     /* the effect's sixteen values (gfx/rndr.h nw_rndr_mtl_fx): [0].x its kind */
 uniform sampler2D u_tex;
 uniform int u_textured;
@@ -88,7 +89,48 @@ vec4 fx_strike(int k, float t, float t1)
     float a0 = panel > 0.5 ? -0.46 + 0.16 * fx_h1(cyc * 3.0 + fk) : fx_h1(cyc * 5.0 + fk + 0.5);
     return vec4(on * flick * (1.0 - 0.5 * ph / max(dur, 1e-3)), a0, cyc, panel);
 }
-float fx_panel_strike(float t, float t1) { return max(fx_strike(0, t, t1).x, fx_strike(1, t, t1).x); }
+/* How much the bolts that reach the panel (slots 0 and 1) flare it: up at once, then down softly. */
+float fx_panel_strike(float t, float t1)
+{
+    float flare = t < t1 ? 0.0 : FADE(0.1, 0.8, t - t1);
+    for (int k = 0; k < 2 && t >= t1; k++) {
+        float fk = float(k), p = 1.6 + 0.45 * fk, u = (t + fk * 0.53) / p, cyc = floor(u), s = (u - cyc) * p;
+        flare = max(flare, step(fx_h1(cyc * 7.0 + fk), 0.7) * smoothstep(0.0, 0.06, s) * FADE(0.15, 0.8, s));
+    }
+    return flare;
+}
+/* The bolts of the vortex (u_fx[2].x): flashing out from the drain across the water, some to the panel's rim. */
+float fx_bolts(float t)
+{
+    float strike = 0.0;
+    for (int k = 0; k < 4 && u_fx[2].x > 0.0; k++) {
+        vec4 b = fx_strike(k, t, u_fx[3].y);
+        if (b.x <= 0.0) {
+            continue;
+        }
+        /* from near the drain out to the rim at the strike's angle, zigzagging across its way, a fork halfway */
+        float ae = b.y * TAU;
+        vec2 S0 = 0.06 * vec2(cos(ae + 1.2), sin(ae + 1.2)), E = (b.w > 0.5 ? 1.12 : 0.8) * vec2(cos(ae), sin(ae));
+        vec2 dir = E - S0;
+        float len = length(dir);
+        dir /= len;
+        vec2 q = v_disc.xy - S0;
+        float u = dot(q, dir) / len;
+        float side = dir.x * q.y - dir.y * q.x;
+        float uc = clamp(u, 0.0, 1.0);
+        float zig = (0.09 * (DETAIL_NOISE(vec2(uc * 7.0 + b.z * 3.7, float(k) * 5.1)) - 0.5) +
+                     0.035 * (DETAIL_NOISE(vec2(uc * 26.0 + b.z * 1.3, float(k) * 2.3)) - 0.5)) * sin(3.14159 * uc) + 0.08 * uc * (1.0 - uc);
+        float d = abs(side - zig) + max(max(-u, u - 1.0), 0.0) * len;
+        float fork = 0.0;
+        if (u > 0.45 && u < 0.8) {
+            float zf = zig + (u - 0.45) * 0.5 + 0.03 * (DETAIL_NOISE(vec2(u * 30.0, b.z)) - 0.5);
+            fork = FADE(0.0, 0.006, abs(side - zf)) * FADE(0.6, 0.8, u);
+        }
+        float lit = FADE(0.002, 0.009, d) + 0.5 * exp(-d * 55.0) + fork;
+        strike = max(strike, b.x * lit);
+    }
+    return strike;
+}
 /* Title vortex: blue spiral water, foam and debris; fill (0-1) forms it inward from the rim.  */
 vec4 fx_vortex(vec4 v)
 {
@@ -191,34 +233,7 @@ vec4 fx_vortex(vec4 v)
             col = mix(col, rock, inside * u_fx[2].y);
         }
     }
-    /* lightning (u_fx[2].x): bolts flashing out from the drain across the water, some to the panel's rim */
-    float strike = 0.0;
-    for (int k = 0; k < 4 && u_fx[2].x > 0.0; k++) {
-        vec4 b = fx_strike(k, t, u_fx[3].y);
-        if (b.x <= 0.0) {
-            continue;
-        }
-        /* from near the drain out to the rim at the strike's angle, zigzagging across its way, a fork halfway */
-        float ae = b.y * TAU;
-        vec2 S0 = 0.06 * vec2(cos(ae + 1.2), sin(ae + 1.2)), E = (b.w > 0.5 ? 1.12 : 0.8) * vec2(cos(ae), sin(ae));
-        vec2 dir = E - S0;
-        float len = length(dir);
-        dir /= len;
-        vec2 q = v_disc.xy - S0;
-        float u = dot(q, dir) / len;
-        float side = dir.x * q.y - dir.y * q.x;
-        float uc = clamp(u, 0.0, 1.0);
-        float zig = (0.09 * (DETAIL_NOISE(vec2(uc * 7.0 + b.z * 3.7, float(k) * 5.1)) - 0.5) +
-                     0.035 * (DETAIL_NOISE(vec2(uc * 26.0 + b.z * 1.3, float(k) * 2.3)) - 0.5)) * sin(3.14159 * uc) + 0.08 * uc * (1.0 - uc);
-        float d = abs(side - zig) + max(max(-u, u - 1.0), 0.0) * len;
-        float fork = 0.0;
-        if (u > 0.45 && u < 0.8) {
-            float zf = zig + (u - 0.45) * 0.5 + 0.03 * (DETAIL_NOISE(vec2(u * 30.0, b.z)) - 0.5);
-            fork = FADE(0.0, 0.006, abs(side - zf)) * FADE(0.6, 0.8, u);
-        }
-        float lit = FADE(0.002, 0.009, d) + 0.5 * exp(-d * 55.0) + fork;
-        strike = max(strike, b.x * lit);
-    }
+    float strike = fx_bolts(t);
     col = mix(col, vec3(0.85, 0.97, 1.0), clamp(strike, 0.0, 1.0) * u_fx[2].x);
     col += vec3(0.2, 0.55, 0.8) * strike * 0.25 * u_fx[2].x;
     float settle = smoothstep(0.55, 1.0, fill);
@@ -247,6 +262,45 @@ void fx_frame(out vec3 n, out vec3 v, out vec3 right, out vec3 up, out vec3 key)
     right = normalize(rx - dot(rx, v) * v);
     up = normalize(ry - dot(ry, v) * v);
     key = normalize(-0.5 * right + 0.8 * up + 0.6 * v);
+}
+/* The panel's electricity, its light alone: u_fx[2].x time, .y strength, .z the first strike, which wakes it. A blue
+   glow on the frame, sparks where the trailer has them (the model's own lightning is there), arcs that crawl,
+   thicker by a spark; the bolts that reach the rim flare it all. */
+vec3 fx_electricity()
+{
+    float et = u_fx[2].x;
+    if (u_fx[2].y <= 0.0 || et <= u_fx[2].z + 0.05) {
+        return vec3(0.0);
+    }
+    const vec2 spots[8] = vec2[8](vec2(-0.02, -1.0), vec2(-0.33, -0.96), vec2(-0.75, -0.80), vec2(-0.97, -0.61),
+                                  vec2(-1.14, -0.13), vec2(-0.26, -0.58), vec2(-0.72, -0.36), vec2(0.39, -0.70));
+    vec2 p = v_pos.yz;
+    float e = length(p / vec2(0.955, 0.675)); /* 1 at the vortex's rim */
+    float end = FADE(-0.95, -0.82, p.x); /* the frame's upright end, by the meter */
+    float mask = FADE(0.4, 0.55, p.x) * FADE(-0.02, 0.12, p.y - 0.1 * end) * smoothstep(0.95, 1.0, e);
+    if (mask <= 0.0) {
+        return vec3(0.0);
+    }
+    float boost = fx_panel_strike(et, u_fx[2].z);
+    float tq = floor(et * 15.0), tf = smoothstep(0.0, 1.0, et * 15.0 - tq);
+    vec3 light = vec3(0.0, 0.15, 0.24) * (0.8 + 0.35 * sin(et * 6.16) + boost);
+    light += vec3(0.20, 0.24, 0.24) * end * smoothstep(-0.45, 0.0, p.y); /* paler up there */
+    float near = 0.0;
+    for (int k = 0; k < 8; k++) {
+        float fk = float(k), u = et / (0.75 + 0.11 * fk) + fk * 0.37, cyc = floor(u), ph = u - cyc;
+        float on = step(fx_h1(cyc * 3.0 + fk), 0.9) * smoothstep(0.0, 0.15, ph) * FADE(0.45, 0.95, ph);
+        on *= 0.55 + 0.45 * mix(fx_h1(tq + fk * 17.0), fx_h1(tq + 1.0 + fk * 17.0), tf);
+        vec2 jump = vec2(fx_h1(cyc + fk * 5.0), fx_h1(cyc * 2.0 + fk)) - 0.5;
+        float d = length(p - spots[k] - 0.12 * jump);
+        light += on * (vec3(0.75, 0.97, 1.0) * exp(-d * d * 900.0) + vec3(0.05, 0.42, 0.85) * exp(-d * 13.0));
+        near = max(near, on * exp(-d * 7.0));
+    }
+    /* two noises sliding across each other: their ridge crawls and forks, never jumps */
+    vec2 q = p * 7.0;
+    float ridge = abs((DETAIL_NOISE(q + et * vec2(1.7, -1.1)) + 0.5 * DETAIL_NOISE(q * 2.3 + 4.1 - et * vec2(2.6, 3.1))) / 1.5 - 0.5);
+    float gate = smoothstep(0.42, 0.68, DETAIL_NOISE(p * 2.5 + et * vec2(1.3, 0.6)) + (boost + near) * 0.45);
+    light += vec3(0.55, 0.95, 1.0) * gate * (FADE(0.0, 0.03, ridge) + FADE(0.0, 0.14, ridge) * 0.3) * (0.7 + boost);
+    return light * mask * u_fx[2].y * smoothstep(u_fx[2].z + 0.05, u_fx[2].z + 0.3, et);
 }
 /* Ring metal: sage top faces (model x), teal walls and upper-left bevel highlights.
    u_fx[1].rgb tints it; .w controls the texture's contribution. */
@@ -310,20 +364,7 @@ vec4 fx_metal(vec4 c)
         vec3 t = texture(u_tex, v_uv).rgb * (255.0 / 128.0); /* 1 = a texel of 0x80 */
         col *= mix(1.0, dot(t, vec3(0.333)) * 1.6, u_fx[1].w);
     }
-    if (u_fx[2].y > 0.0) {
-        /* Panel arcs at 15 Hz, flaring with rim strikes: u_fx[2].x time, .y strength, .z first strike. */
-        float et = u_fx[2].x, tq = floor(et * 15.0), boost = fx_panel_strike(et, u_fx[2].z);
-        float awake = smoothstep(u_fx[2].z + 0.05, u_fx[2].z + 0.3, et); /* from the first bolt's strike */
-        vec2 ep = v_pos.yz;
-        float mask = FADE(0.2, 0.45, ep.x) * FADE(-0.08, 0.12, ep.y) * smoothstep(0.95, 1.0, e) * awake;
-        vec2 q = ep * 7.0 + vec2(tq * 0.37, -tq * 0.61);
-        float n1 = (DETAIL_NOISE(q) + 0.5 * DETAIL_NOISE(q * 2.3 + 4.1)) / 1.5;
-        float ridge = abs(n1 - 0.5);
-        float gate = smoothstep(0.42, 0.68, DETAIL_NOISE(ep * 2.5 + vec2(tq * 0.8, tq * 0.3)) + boost * 0.45);
-        float arc = FADE(0.0, 0.03, ridge) + FADE(0.0, 0.14, ridge) * 0.3;
-        col += vec3(0.55, 0.95, 1.0) * mask * gate * arc * (0.8 + boost) * u_fx[2].y;
-        col += vec3(0.1, 0.35, 0.45) * mask * boost * 0.5 * u_fx[2].y;
-    }
+    col += fx_electricity();
     float ndv = max(dot(n, v), 0.0);
     col += vec3(0.2, 0.75, 1.0) * pow(1.0 - ndv, 4.0) * u_fx[0].z;
     return vec4(clamp(col, 0.0, 1.0), c.a);
@@ -387,6 +428,27 @@ vec4 fx_gloss(vec4 c)
     return vec4(clamp(col, 0.0, 1.0), c.a);
 }
 
+/* What a part gives the glow (src/gfx/postfx.c): its own light and no paint, black where it only hides what is
+   behind it: the vortex's bolts, the ring's electricity, a lamp's glow (u_fx[3]), the letters as they come and pulse. */
+vec3 fx_light()
+{
+    if (u_fx[0].x == 1.0) {
+        return u_fx[2].x > 0.0 && length(v_disc.xy) < 1.2 ? vec3(0.25, 0.6, 0.9) * fx_bolts(u_fx[0].y) * u_fx[2].x * u_fx[0].z : vec3(0.0);
+    }
+    if (u_fx[0].x == 2.0) {
+        return fx_electricity() * vec3(1.1, 1.3, 1.9) + u_fx[3].rgb;
+    }
+    if (u_fx[2].w >= 0.0) {
+        return u_fx[3].rgb;
+    }
+    if (u_fx[2].w == -1.0) {
+        float gv = clamp(v_uv.y, 0.0, 1.0);
+        vec3 lit = fx_wrath_gradient(u_fx[0].y > 0.5 ? 1.0 - gv : gv) / 128.0 * u_fx[1].rgb;
+        return lit * u_fx[3].x * (0.25 + u_fx[3].w) + vec3(0.6, 0.95, 1.0) * u_fx[3].y;
+    }
+    return vec3(0.0);
+}
+
 bool passes(float a)
 {
     float ref = float(u_atest.y);
@@ -406,14 +468,16 @@ void main()
 {
     int fx = int(u_fx[0].x);
     vec4 c = v_colour;
+    if (u_light != 0) {
+        o_col = vec4(fx_light(), 1.0);
+        return;
+    }
     if (fx == 1) {
         c = fx_vortex(c);
     } else if (fx == 2) {
         c = fx_metal(c);
-    } else if (fx == 3) {
-        c = fx_gloss(c);
     } else {
-        c = vec4(clamp(u_fx[3].rgb, 0.0, 1.0), 1.0); /* a glow's shell: its share of the glow's colour */
+        c = fx_gloss(c);
     }
     /* The water makes its own alpha, which no test cuts; what has not come yet leaves no depth, so the earth's glow and
        clouds, drawn later, show through the ring. */

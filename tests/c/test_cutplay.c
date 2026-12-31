@@ -141,7 +141,7 @@ static int resident_intro(void)
         CHECK(nw_cutplay_camera_sample(CutInst[nw_op.station], -1, 1, &station_camera));
         CHECK(menu_camera._30 != station_camera._30);
     }
-    nw_identity(&nw_op.real);
+    NuMtxSetIdentity(&nw_op.real);
     nw_op.real._30 = 7.5f;
     nw_go.phase = NW_GO_READY;
     next_cut_movie = 1;

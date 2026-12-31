@@ -29,7 +29,7 @@ static const NwFieldChoice nw_gloss_modes[] = {{"gradient", -2}, {"wrath", -1}, 
 static const NwMaterialField nw_gloss_fields[] = {
     {"height", 1, 1}, {"flip", 1, 1}, {"highlight", 2, 1}, {"power", 3, 1}, {"lit", 4, 3}, {"rim", 7, 1},
     {"shade", 8, 3}, {"mode", 11, 1, nw_gloss_modes}, {"lamp", 11, 1}, {"sides", 12, 3}, {"reveal", 12, 1},
-    {"flash", 13, 1}, {"glow", 12, 3}, {"width", 15, 1}, {"motion", 15, 1}, {"pulse", 15, 1},
+    {"flash", 13, 1}, {"glow", 12, 3}, {"motion", 15, 1}, {"pulse", 15, 1},
     /* mode ring: the object bent round a vertical ring (vu.vert.glsl fx_ring), its front ring_front before the
        axis, ring_distance out, curving ring_bend (1 / radius, 0 flat), its run ring_run of its width */
     {"ring_distance", 12, 1}, {"ring_bend", 13, 1}, {"ring_front", 14, 1}, {"ring_run", 15, 1},
@@ -37,7 +37,7 @@ static const NwMaterialField nw_gloss_fields[] = {
 /* metal: the ring and the tubes, with the panel's electricity. */
 static const NwMaterialField nw_metal_fields[] = {
     {"softbox", 1, 1}, {"rim", 2, 1}, {"tube", 3, 1}, {"tint", 4, 3}, {"texture", 7, 1}, {"clock", 8, 1},
-    {"electricity", 9, 1}, {"strike", 10, 1}, {"glow", 12, 3}, {"width", 15, 1},
+    {"electricity", 9, 1}, {"strike", 10, 1}, {"glow", 12, 3},
 };
 /* vortex: the title's water. The drain and half axes in its plane, the clock and how far it has formed, its light,
    the strengths of its bolts, rocks, fire, clouds and splashes, the first strike's time. */

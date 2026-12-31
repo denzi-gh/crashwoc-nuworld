@@ -21,6 +21,12 @@ typedef struct NwHdrPostOutput {
    Requires depth/stencil/scissor/blending disabled and colour writes enabled; leaves its FBO bound. */
 NwHdrPostOutput nw_postfx_apply(unsigned scene, const int rect[4], const NwHdrEffects *effects,
                                 float exposure_bias, double clock, uint32_t generation, bool cut);
+/* The glow of the parts that shine (the title logo's lamps, letters and electricity): their light alone drawn small,
+   blurred, added over the frame. begin binds its picture, black (false: no glow, nothing changed); the parts' light is
+   drawn, black for those that only hide others; end blurs it and lays it over the viewport of the framebuffer bound
+   at begin (linear: that holds radiance). Depth, scissor, stencil and blending are left off. Render thread. */
+bool nw_postfx_glow_begin(void);
+void nw_postfx_glow_end(bool linear);
 void nw_postfx_reset(void);
 void nw_postfx_shutdown(void);
 

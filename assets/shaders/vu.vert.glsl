@@ -80,19 +80,6 @@ vec3 fx_eye()
     vec3 c0 = cross(r1.xyz, r3.xyz), c1 = cross(r3.xyz, r0.xyz), c2 = cross(r0.xyz, r1.xyz);
     return -(r0.w * c0 + r1.w * c1 + r3.w * c2) / dot(r0.xyz, c0);
 }
-vec4 fx_shell(vec3 p, vec3 n)
-{
-    n = normalize(n);
-    vec3 v = normalize(fx_eye() - p);
-    vec4 c = u_lv * vec4(p - v * u_fx[0].y, 1.0);
-    vec4 d = u_lv * vec4(n, 0.0);
-    vec2 dir = d.xy - c.xy * d.w / c.w;
-    float side = sqrt(sqrt(max(1.0 - dot(n, v) * dot(n, v), 0.0)));
-    if (dot(dir, dir) > 1e-12) {
-        c.xy += normalize(dir) * side * u_fx[3].w * c.w;
-    }
-    return c;
-}
 vec3 fx_wobble(vec3 p)
 {
     float t = u_fx[3].w - 1.0;
@@ -196,9 +183,6 @@ void main()
 #if EFFECTS
     v_nrm = n;
     v_pos = p;
-    if (u_fx[0].x == 4.0) {
-        gl_Position = fx_shell(p, n);
-    }
 #endif
 #if PROGRAM == SKNGEM
     v_wpos = (u_world * vec4(p, 1.0)).xyz;
@@ -262,9 +246,6 @@ void main()
     if (u_fx[0].x == 3.0 && u_fx[2].w == -2.0 && u_fx[3].w > 0.0) {
         v_pos = fx_wobble(a_pos.xyz);
         gl_Position = u_lv * vec4(v_pos, 1.0);
-    }
-    if (u_fx[0].x == 4.0) {
-        gl_Position = fx_shell(a_pos.xyz, n);
     }
 #endif
 #if PROGRAM == TRIC

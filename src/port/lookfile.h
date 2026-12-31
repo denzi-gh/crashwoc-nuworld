@@ -20,12 +20,13 @@ typedef struct {
 } NwLookSplit;
 /* The file's k-th split (from 0); false past the last. */
 bool nw_lookfile_split(const NwLookFile *file, int k, NwLookSplit *out);
-/* count: the recipe slot n (from 1) of group wears now, lit while its signal is above n - 0.5; -1: no count. */
-int nw_lookfile_counted(const NwLookFile *file, const char *group, int n);
 /* A recipe by name; -1: none. */
 int nw_lookfile_find(const NwLookFile *file, const char *name);
 /* A recipe with its drives applied from the signals now; NULL if a signal is not finite. The values are the file's
    scratch, until the next call. */
 const float *nw_lookfile_frame(NwLookFile *file, int look);
+/* count: what slot n (from 1) of group wears now, as nw_lookfile_frame: its off recipe, its lit one, or between them
+   while it lights or dims. NULL: no count, too. */
+const float *nw_lookfile_counted(NwLookFile *file, const char *group, int n);
 
 #endif

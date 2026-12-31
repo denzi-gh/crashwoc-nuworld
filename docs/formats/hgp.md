@@ -1321,10 +1321,12 @@ model and the part, and the backend offers the draw to the renderer first.
   not build, the old mesh draws the gem as before, where there is one.
 - **The opening's effect materials** (`nw_rndr_mtl_fx`: the title logo's
   water, metal and paint) are a renderer of their own, `modelpcfx`: the
-  part's vertices through `modelpcfx.vert.glsl` (the glow's shell, the bob,
-  the ring are made there) to `modelpcfx.frag.glsl`, which paints the effect
-  in float colours. A material's glow is drawn after it: six shells of the
-  part, each wider, added over the frame under what is nearer. The legacy
+  part's vertices through `modelpcfx.vert.glsl` (the bob and the ring are
+  made there) to `modelpcfx.frag.glsl`, which paints the effect
+  in float colours. In a frame where a material shines, the parts are
+  drawn once more, their light alone (`fx_light`), into a small picture that
+  `gfx/postfx.c` blurs and adds over the frame (`nw_postfx_glow_end`); both paths
+  share that picture. The legacy
   effects stay in `vu.vert.glsl` / `vu.frag.glsl` and `gfx/vu.c` for the
   `.GHG`'s old meshes: the two paths share no code and no shader, so a change
   to one look does not reach the other.

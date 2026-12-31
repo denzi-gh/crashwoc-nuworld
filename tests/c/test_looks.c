@@ -20,7 +20,7 @@ static void make_signals(void)
 {
     CHECK(nw_signal_bind("sky.seconds", &seconds) && nw_signal_bind("bolt.first", &strike));
     CHECK(nw_signal_bind("elec", &elec) && nw_signal_bind("wobble", &wobble));
-    static const char *const tracks[] = {"title.formed", "meter.flash", "meter.level", "subtitle.reveal", "subtitle.flash",
+    static const char *const tracks[] = {"title.formed", "meter.flash", "meter.level", "meter.light", "meter.shine", "subtitle.reveal", "subtitle.flash",
                                          "button.glow", "universal.distance", "universal.bend", "universal.run"};
     for (size_t i = 0; i < SDL_arraysize(tracks); i++) CHECK(nw_signal(tracks[i]) != NULL);
 }
@@ -46,11 +46,11 @@ static void test_shipped(const char *dir)
 {
     static const float crash[16] = {3, .24f, .3f, 22, .97f, .95f, .06f, .08f, .96f, .8f, .03f, -2, .7f, .55f, .2f, 0};
     static const float subtitle_back[16] = {3, 1, .25f, 24, .28f, .44f, .5f, .06f, .1f, .19f, .21f, -1, 0, 1, 0, 0};
-    static const float ring[16] = {2, 1, 0, 0, 1, 1, 1, .05f, 0, 0, 0, 0, 0, 0, 0, .025f};
-    static const float button[16] = {3, 0, .4f, 30, .95f, .1f, .05f, .06f, .35f, 0, 0, .15f, .6f, .05f, .02f, .035f};
+    static const float ring[16] = {2, 1, 0, 0, 1, 1, 1, .05f, 0, 0, 0, 0, 0, 0, 0, 0};
+    static const float button[16] = {3, 0, .4f, 30, .95f, .1f, .05f, .06f, .35f, 0, 0, .15f, .6f, .05f, .02f, 0};
     static const float water[16] = {1, 0, 0, 1, 0, -.317f, .955f, .675f, 1, 1, .8f, 1, 1, 0, 0, 0};
     static const float led_15[16] = {3, 0, .3f, 24, 1, .15000004f, .08f, .05f, .45f, .06750001f, .035999995f, .55f,
-                                     .5f, .07500002f, .04f, .012f};
+                                     .5f * .5f, .07500002f * .5f, .04f * .5f, 0}; /* meter.shine 0: half its glow */
     /* UNIVERSAL's bevel: its ring's front in the recipe, its distance, bend and run from universal.ats */
     static const float bevel[16] = {3, 0, .45f, 22, 1, .95f, .92f, .12f, .78f, .64f, .56f, -3, 0, 0, 10.95f, 0};
     NwLookFile *title = read_file(dir, "b/logos/title.looks"), *spacer = read_file(dir, "b/intro/spacer.looks");
@@ -70,26 +70,40 @@ static void test_shipped(const char *dir)
     *nw_signal("universal.distance") = *nw_signal("universal.bend") = *nw_signal("universal.run") = 0;
     CHECK(nw_lookfile_slot(spacer, "UIS", 3) == nw_lookfile_find(spacer, "universal-face"));
     CHECK(nw_lookfile_slot(spacer, NULL, 3) < 0 && nw_lookfile_slot(title, NULL, 10) < 0);
-    /* The meter: Dot_1..15 each their own copy of material 2; LED n lit while meter.level is above n - 0.5. */
+    /* The meter: Dot_1..15 each their own copy of material 2; LED n lights as meter.level goes from n - 1 to n + 1.5,
+       and meter.light dims it. */
     NwLookSplit split;
     CHECK(nw_lookfile_split(title, 0, &split) && split.slot == 2 && !strcmp(split.prefix, "Dot_") &&
           split.first == 1 && split.last == 15 && !strcmp(split.group, "meter") && !nw_lookfile_split(title, 1, &split));
-    float *level = nw_signal("meter.level");
-    int off = nw_lookfile_find(title, "led-off");
-    *level = 2.49f;
-    CHECK(nw_lookfile_counted(title, "meter", 1) == nw_lookfile_find(title, "led-01"));
-    CHECK(nw_lookfile_counted(title, "meter", 2) == nw_lookfile_find(title, "led-02"));
-    CHECK(nw_lookfile_counted(title, "meter", 3) == off);
-    *level = 2.51f;
-    CHECK(nw_lookfile_counted(title, "meter", 3) == nw_lookfile_find(title, "led-03"));
+    float *level = nw_signal("meter.level"), *light = nw_signal("meter.light"), led_off[16], third[16];
+    *light = 1;
+    memcpy(led_off, nw_lookfile_frame(title, nw_lookfile_find(title, "led-off")), sizeof(led_off));
+    memcpy(third, nw_lookfile_frame(title, nw_lookfile_find(title, "led-03")), sizeof(third));
+    *level = 2;
+    CHECK(same(nw_lookfile_counted(title, "meter", 3), led_off));
+    *level = 3.25f;
+    const float *half = nw_lookfile_counted(title, "meter", 3);
+    CHECK(half && half[0] == 3 && fabsf(half[13] - third[13] * .5f) < 1e-6f &&
+          fabsf(half[5] - (led_off[5] + third[5]) * .5f) < 1e-6f);
+    *level = 4.5f;
+    CHECK(same(nw_lookfile_counted(title, "meter", 3), third));
+    *light = .5f;
+    half = nw_lookfile_counted(title, "meter", 3);
+    CHECK(half && fabsf(half[13] - third[13] * .5f) < 1e-6f);
+    *light = 0;
+    CHECK(same(nw_lookfile_counted(title, "meter", 3), led_off));
+    *light = 1;
     *level = 99;
-    CHECK(nw_lookfile_counted(title, "meter", 15) == nw_lookfile_find(title, "led-15"));
-    CHECK(nw_lookfile_counted(title, "meter", 16) == off && nw_lookfile_counted(title, "other", 1) < 0);
+    CHECK(same(nw_lookfile_counted(title, "meter", 16), led_off) && !nw_lookfile_counted(title, "other", 1));
     *level = 0;
 
     /* The drives, as the C table had them. */
     *nw_signal("subtitle.flash") = 1;
     CHECK(same(nw_lookfile_frame(title, nw_lookfile_slot(title, NULL, 3)), subtitle_back));
+    *nw_signal("meter.shine") = 1; /* the bar full: its glow at its strongest, the rest as it was */
+    const float *shining = nw_lookfile_frame(title, nw_lookfile_find(title, "led-15"));
+    CHECK(shining && fabsf(shining[12] - led_15[12] * 4.8f) < 1e-6f && !memcmp(shining, led_15, 12 * sizeof(float)));
+    *nw_signal("meter.shine") = 0;
     float glow = .5f;
     *nw_signal("button.glow") = glow;
     float lit_button[16];
@@ -178,6 +192,12 @@ static void test_errors(void)
         {"looks 1\ncount meter meter.level off a lit b1..2\n", "x:2: no material a"},
         {"looks 1\nmaterial a gloss {\n}\nmaterial b1 gloss {\n}\ncount meter meter.level off a lit b1..2\n",
          "x:6: no material b2"},
+        {"looks 1\ncount meter meter.level off a lit b1..2 soft 0\n", "x:2: count: soft expects a positive number"},
+        {"looks 1\ncount meter meter.level off a lit b1..2 times nobody.writes\n",
+         "x:2: count: no one writes the signal nobody.writes"},
+        {"looks 1\ncount meter meter.level off a lit b1..2 soft 1 soft 2\n", "x:2: count: unknown or repeated soft"},
+        {"looks 1\nmaterial a metal {\n}\nmaterial b1 gloss {\n}\ncount meter meter.level off a lit b1..1\n",
+         "x:6: count: a and b1 are not of one shader"},
         {"looks 1\ncount meter nobody.writes off a lit b1..2\n", "x:2: count: no one writes the signal nobody.writes"},
         {"looks 1\nshine\n", "x:2: unknown line shine"},
     };

@@ -37,9 +37,9 @@ bool nw_rndr_mtl_frame_bindings(const NwMtlBinding *bindings, size_t count);
 /* A frame snapped: effects not set again within two of them go (gfx/numtl.c). */
 void nw_rndr_mtl_frame(void);
 /* A material drawn by an effect of the port's instead of its texture (port/opening.c): fx[0] the kind (NW_MTL_FX_*),
-   the rest its parameters, as the VU programs' u_fx[4]; [12-14] a glow's colour (0: none) and [15] its width, drawn
-   as a second pass (NW_MTL_FX_HALO); NULL takes it off. */
-enum { NW_MTL_FX_NONE, NW_MTL_FX_VORTEX, NW_MTL_FX_METAL, NW_MTL_FX_GLOSS, NW_MTL_FX_HALO, NW_MTL_FX_FADE };
+   the rest its parameters, as the VU programs' u_fx[4]; [12-14] a glow's colour (0: none), its light round it
+   (gfx/postfx.h nw_postfx_glow_begin); NULL takes it off. */
+enum { NW_MTL_FX_NONE, NW_MTL_FX_VORTEX, NW_MTL_FX_METAL, NW_MTL_FX_GLOSS, NW_MTL_FX_FADE = 5 };
 #define NW_MTL_FX_LEN 16
 void nw_rndr_mtl_fx(struct numtl_s *mtl, const float fx[NW_MTL_FX_LEN]);
 /* Copies mtl's effect into fx (zeros: none). */

@@ -39,12 +39,14 @@ typedef struct {
 /* split: the joints PREFIXfirst..last get their own copy of material slot, the group's slots 1... */
 typedef struct { int slot, first, last; char prefix[NAME], group[NAME]; } Split;
 
-/* count: slot n of the group wears lit[n - 1] while signal is above n - 0.5, else off. The lit recipes are named
-   lit_prefix and first..last in width digits; off and lit are found once the file is read. */
+/* count: slot n of the group wears lit[n - 1] while signal is above n - 0.5, else off; with soft it goes from off to
+   lit while signal goes from n - 1 to n - 1 + soft. times, if any, is how much of lit there is (1: all). The lit
+   recipes are named lit_prefix and first..last in width digits; off and lit are found once the file is read. */
 typedef struct {
     char group[NAME], off_name[NAME], lit_prefix[NAME];
     int first, last, width, line, off, *lit;
-    const float *signal;
+    float soft;
+    const float *signal, *times;
 } Count;
 
 struct NwLookFile {
@@ -266,15 +268,26 @@ static bool add_split(Reader *r, char *rest)
     return true;
 }
 
-/* count GROUP SIGNAL off RECIPE lit RECIPEa..b */
+/* count GROUP SIGNAL off RECIPE lit RECIPEa..b [soft N] [times SIGNAL] */
 static bool add_count(Reader *r, char *rest)
 {
     char *group = token(&rest), *signal = token(&rest), *off = token(&rest), *off_name = token(&rest);
     char *lit = token(&rest), *range = token(&rest);
     Count c = {.line = r->line};
     if (!name_of(group, c.group) || !off || SDL_strcmp(off, "off") || !name_of(off_name, c.off_name) || !lit ||
-        SDL_strcmp(lit, "lit") || !name_range(range, c.lit_prefix, &c.first, &c.last, &c.width) || token(&rest))
-        return fail(r, "expected count GROUP SIGNAL off RECIPE lit RECIPEa..b");
+        SDL_strcmp(lit, "lit") || !name_range(range, c.lit_prefix, &c.first, &c.last, &c.width))
+        return fail(r, "expected count GROUP SIGNAL off RECIPE lit RECIPEa..b [soft N] [times SIGNAL]");
+    for (char *word = token(&rest); word; word = token(&rest)) {
+        char *value = token(&rest);
+        if (!SDL_strcmp(word, "soft") && !c.soft) {
+            if (!number(value, &c.soft) || !(c.soft > 0)) return fail(r, "count: soft expects a positive number");
+        } else if (!SDL_strcmp(word, "times") && !c.times) {
+            if (!(c.times = nw_signal_find(value)))
+                return fail(r, "count: no one writes the signal %s", value ? value : "");
+        } else {
+            return fail(r, "count: unknown or repeated %s", word);
+        }
+    }
     if (!(c.signal = nw_signal_find(signal))) return fail(r, "count: no one writes the signal %s", signal ? signal : "");
     NwLookFile *f = r->file;
     if (!grow((void **)&f->counts, f->count_count, sizeof(Count))) return false;
@@ -292,6 +305,8 @@ static bool resolve_count(Reader *r, Count *c)
         char name[NAME * 2];
         SDL_snprintf(name, sizeof(name), "%s%0*d", c->lit_prefix, c->width, n);
         if ((c->lit[n - c->first] = nw_lookfile_find(r->file, name)) < 0) return fail(r, "no material %s", name);
+        if (r->file->looks[c->lit[n - c->first]].values[0] != r->file->looks[c->off].values[0])
+            return fail(r, "count: %s and %s are not of one shader", c->off_name, name);
     }
     return true;
 }
@@ -411,17 +426,6 @@ bool nw_lookfile_split(const NwLookFile *file, int k, NwLookSplit *out)
     return true;
 }
 
-int nw_lookfile_counted(const NwLookFile *file, const char *group, int n)
-{
-    for (int i = 0; file && i < file->count_count; i++) {
-        const Count *c = &file->counts[i];
-        if (SDL_strcmp(c->group, group) || n < 1) continue;
-        bool lit = (float)(n - 1) + 0.5f < *c->signal && n <= c->last - c->first + 1;
-        return lit ? c->lit[n - 1] : c->off;
-    }
-    return -1;
-}
-
 const float *nw_lookfile_frame(NwLookFile *file, int look)
 {
     if (!file || look < 0 || look >= file->look_count) return NULL;
@@ -439,5 +443,25 @@ const float *nw_lookfile_frame(NwLookFile *file, int look)
             file->frame[k] = v;
         }
     }
+    return file->frame;
+}
+
+const float *nw_lookfile_counted(NwLookFile *file, const char *group, int n)
+{
+    const Count *c = NULL;
+    for (int i = 0; file && n >= 1 && !c && i < file->count_count; i++)
+        if (!SDL_strcmp(file->counts[i].group, group)) c = &file->counts[i];
+    if (!c) return NULL;
+    float over = *c->signal - (float)(n - 1);
+    float much = n > c->last - c->first + 1 ? 0 : c->soft > 0 ? over / c->soft : over > 0.5f ? 1 : 0;
+    much = SDL_clamp(much, 0, 1) * (c->times ? SDL_clamp(*c->times, 0, 1) : 1);
+    if (!(much > 0)) return nw_lookfile_frame(file, c->off);
+    if (much >= 1) return nw_lookfile_frame(file, c->lit[n - 1]);
+    float off[NW_MATERIAL_VALUES];
+    const float *values = nw_lookfile_frame(file, c->off);
+    if (!values) return NULL;
+    SDL_memcpy(off, values, sizeof(off));
+    if (!nw_lookfile_frame(file, c->lit[n - 1])) return NULL;
+    for (int k = 1; k < NW_MATERIAL_VALUES; k++) file->frame[k] = off[k] + (file->frame[k] - off[k]) * much;
     return file->frame;
 }

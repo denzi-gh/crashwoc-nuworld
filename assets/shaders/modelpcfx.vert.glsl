@@ -34,7 +34,7 @@ uniform vec4 u_dir[3];
 uniform vec4 u_col[3];
 /* The effect (gfx/rndr.h nw_rndr_mtl_fx): [0].x its kind. 1 the vortex: [1] the disc's centre and half size in the
    part's y z. 3 gloss: [2].w -2 with [3].w a time, the part bobs; [2].w -3 with [3] a ring, the part bends round
-   it. 4 a glow shell: [0].y how far back, [3].w how far out. */
+   it. */
 uniform vec4 u_fx[4];
 
 out vec3 v_pos;
@@ -52,32 +52,6 @@ vec3 normal()
     float t = max(-n.z, 0.0);
     n.xy += vec2(n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t);
     return normalize(n);
-}
-
-/* The camera in u_lv's space: where its x, y and w rows all vanish. */
-vec3 eye()
-{
-    vec4 r0 = vec4(u_lv[0][0], u_lv[1][0], u_lv[2][0], u_lv[3][0]);
-    vec4 r1 = vec4(u_lv[0][1], u_lv[1][1], u_lv[2][1], u_lv[3][1]);
-    vec4 r3 = vec4(u_lv[0][3], u_lv[1][3], u_lv[2][3], u_lv[3][3]);
-    vec3 c0 = cross(r1.xyz, r3.xyz), c1 = cross(r3.xyz, r0.xyz), c2 = cross(r0.xyz, r1.xyz);
-    return -(r0.w * c0 + r1.w * c1 + r3.w * c2) / dot(r0.xyz, c0);
-}
-
-/* A glow's shell: the part pushed back along the eye's ray, and out on the screen where it turns away from the
-   eye, so the shell shows round its outline. */
-vec4 shell(vec3 p, vec3 n)
-{
-    n = normalize(n);
-    vec3 v = normalize(eye() - p);
-    vec4 c = u_lv * vec4(p - v * u_fx[0].y, 1.0);
-    vec4 d = u_lv * vec4(n, 0.0);
-    vec2 dir = d.xy - c.xy * d.w / c.w;
-    float side = sqrt(sqrt(max(1.0 - dot(n, v) * dot(n, v), 0.0)));
-    if (dot(dir, dir) > 1e-12) {
-        c.xy += normalize(dir) * side * u_fx[3].w * c.w;
-    }
-    return c;
 }
 
 /* A slow bob and tilt, each part in its own time (where it is on the screen says when). */
@@ -146,7 +120,7 @@ void main()
         p = bob(p);
     }
 #endif
-    gl_Position = fx == 4 ? shell(p, n) : u_lv * vec4(p, 1.0);
+    gl_Position = u_lv * vec4(p, 1.0);
 #if !SKINNED
     if (fx == 3 && u_fx[2].w == -3.0 && u_fx[3].z > 0.0) {
         gl_Position = u_lv * vec4(ring(p, n), 1.0); /* the effect still reads the plate flat, its normal turned */

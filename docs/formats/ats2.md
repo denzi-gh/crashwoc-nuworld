@@ -436,11 +436,17 @@ slot 7 button
 | `drive FIELD SIGNAL [scale N] [offset N] [multiply] [when SIGNAL]` | inside a material: the field takes `signal * scale + offset`; `multiply` multiplies the recipe's value instead; `when` applies it only while the other signal is positive |
 | `slot N NAME` | the model's material `N` wears the recipe |
 | `default NAME` | the recipe for slots not listed |
+| `split N PREFIXa..b GROUP` | the joints `PREFIXa`..`PREFIXb` each get their own copy of material `N`: the group's slots 1, 2... |
+| `count GROUP SIGNAL off NAME lit NAMEa..b [soft N] [times SIGNAL]` | slot `n` of the group wears `lit` `n` while the signal is above `n - 0.5`, else `off`. With `soft` it passes from one to the other as the signal goes from `n - 1` to `n - 1 + N`; `times` is how much of `lit` there is, 0 to 1 |
 | `object NAME { slot ... default ... }` | in a scene: only for that object's geometry |
 
 The field names of each shader are in `src/gfx/material_schema.h`. Note that
 `.looks` numbers follow looser rules than `.ats` (`.95` is accepted there). A
 `drive` naming a signal nobody writes is an error.
+
+`glow` is a material's own light, blurred round it by the renderer: its strength
+is its colour, which may pass 1, and it reaches as far at any resolution. The
+`metal`'s `electricity` glows by itself.
 
 ## Validating a file
 

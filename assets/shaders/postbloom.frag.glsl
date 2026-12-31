@@ -1,8 +1,9 @@
 uniform sampler2D u_source;
 uniform sampler2D u_exposure;
 uniform ivec4 u_rect;
-uniform int u_mode; /* 0 exposed bright prefilter, 1 downsample, 2 tent upsample */
-uniform vec4 u_params; /* fixed exposure factor, threshold, soft knee, auto exposure enabled */
+uniform int u_mode; /* 0 exposed bright prefilter, 1 downsample, 2 tent upsample, 3 the glow over the frame */
+uniform vec4 u_params; /* fixed exposure factor, threshold, soft knee, auto exposure enabled; mode 3: x its strength */
+uniform float u_wide;  /* mode 2: how much of a level the smaller ones make */
 in vec2 v_uv;
 out vec4 o_col;
 vec3 bright(vec3 c, float exposure)
@@ -16,8 +17,12 @@ vec3 bright(vec3 c, float exposure)
 void main()
 {
     vec3 c = vec3(0.0);
+    if (u_mode == 3) { /* one read: it covers the whole frame, and what it reads is smooth */
+        o_col = vec4(texture(u_source,v_uv).rgb*u_params.x,0.0);
+        return;
+    }
     if (u_mode == 2) {
-        /* Four bilinear reads form a 3x3 tent; blend equally with this level's original image. */
+        /* Four bilinear reads form a 3x3 tent, blended with this level's original image. */
         vec2 d = 0.5/vec2(textureSize(u_source,0));
         c = texture(u_source,v_uv-d).rgb + texture(u_source,v_uv+d).rgb +
             texture(u_source,v_uv+vec2(d.x,-d.y)).rgb + texture(u_source,v_uv+vec2(-d.x,d.y)).rgb;
@@ -32,5 +37,5 @@ void main()
             c += u_mode == 0 ? bright(t,exposure) : t;
         }
     }
-    o_col = vec4(c*0.25,0.5);
+    o_col = vec4(c*0.25,u_wide);
 }

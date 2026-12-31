@@ -502,6 +502,11 @@ void nw_vu_pass(NwVuProgram program, const NwVuMaterial *m, const NwMtlPass *pas
 /* Black over the frame where the program draws, as solid as the blend would make it: a blended material (feathers,
    hair: cards whose texture's alpha draws the shape) covers inside its shape, a short ramp at its edge, nothing past
    it; any other all over. Its alpha test still cuts it out. Blends over the frame, leaving its alpha. */
+void nw_vu_light(NwVuProgram program)
+{
+    glUniform1i(nw_vu[program]->black, 3);
+}
+
 void nw_vu_black(NwVuProgram program, bool blended)
 {
     glUniform1i(nw_vu[program]->black, blended ? 2 : 1);

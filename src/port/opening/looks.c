@@ -65,7 +65,7 @@ static void split_frame(struct NUHGOBJ_s *h)
                 SDL_Log("opening: no joints %s%d..%d for %s", s.prefix, s.first, s.last, s.group);
         }
         for (int i = 0; i < n; i++) {
-            const float *fx = copies[k].mtl[i] ? nw_lookfile_frame(logo, nw_lookfile_counted(logo, s.group, i + 1)) : NULL;
+            const float *fx = copies[k].mtl[i] ? nw_lookfile_counted(logo, s.group, i + 1) : NULL;
             if (fx) nw_rndr_mtl_fx(copies[k].mtl[i], fx);
         }
     }

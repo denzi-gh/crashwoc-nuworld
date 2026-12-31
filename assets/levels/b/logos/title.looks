@@ -66,7 +66,6 @@ material ring metal {
 	softbox     1
 	tint        1 1 1
 	texture     .05
-	width       .025
 	drive       clock        sky.seconds    when elec
 	drive       electricity  elec           when elec
 	drive       strike       bolt.first     when elec
@@ -95,7 +94,6 @@ material button gloss {
 	power       30
 	lamp        .15
 	glow        .6 .05 .02
-	width       .035
 	drive       lamp    button.glow
 	drive       glow    button.glow     multiply
 }
@@ -124,9 +122,10 @@ material water vortex {
 }
 
 ;; The LEDs of the meter: each of the joints Dot_1..Dot_15 gets its own copy of material 2, the group "meter";
-;; LED n wears its lit colour while meter.level is above n - 0.5. Dark, then fifteen colours from green to red.
+;; LED n goes from dark to its lit colour as meter.level goes from n - 1 to n + 1.5, so the bar's end is soft;
+;; meter.light dims them all. Dark, then fifteen colours from green to red. meter.shine makes their glow breathe.
 split       2       Dot_1..15       meter
-count       meter   meter.level     off led-off     lit led-01..15
+count       meter   meter.level     off led-off     lit led-01..15      soft 2.5    times meter.light
 
 material led-off gloss {
 	lit         .05 .05 .05
@@ -134,6 +133,7 @@ material led-off gloss {
 	rim         .05
 	highlight   .3
 	power       24
+	lamp        .001
 }
 
 material led-01 gloss {
@@ -144,7 +144,7 @@ material led-01 gloss {
 	power       24
 	lamp        .55
 	glow        .125 .475 .04
-	width       .012
+	drive       glow    meter.shine     scale 1.9 offset .5 multiply
 }
 
 material led-02 gloss {
@@ -155,7 +155,7 @@ material led-02 gloss {
 	power       24
 	lamp        .55
 	glow        .17857142 .475 .04
-	width       .012
+	drive       glow    meter.shine     scale 1.9 offset .5 multiply
 }
 
 material led-03 gloss {
@@ -166,7 +166,7 @@ material led-03 gloss {
 	power       24
 	lamp        .55
 	glow        .23214285 .475 .04
-	width       .012
+	drive       glow    meter.shine     scale 1.9 offset .5 multiply
 }
 
 material led-04 gloss {
@@ -177,7 +177,7 @@ material led-04 gloss {
 	power       24
 	lamp        .55
 	glow        .28571427 .475 .04
-	width       .012
+	drive       glow    meter.shine     scale 1.9 offset .5 multiply
 }
 
 material led-05 gloss {
@@ -188,7 +188,7 @@ material led-05 gloss {
 	power       24
 	lamp        .55
 	glow        .3392857 .475 .04
-	width       .012
+	drive       glow    meter.shine     scale 1.9 offset .5 multiply
 }
 
 material led-06 gloss {
@@ -199,7 +199,7 @@ material led-06 gloss {
 	power       24
 	lamp        .55
 	glow        .3928571 .475 .04
-	width       .012
+	drive       glow    meter.shine     scale 1.9 offset .5 multiply
 }
 
 material led-07 gloss {
@@ -210,7 +210,7 @@ material led-07 gloss {
 	power       24
 	lamp        .55
 	glow        .44642854 .475 .04
-	width       .012
+	drive       glow    meter.shine     scale 1.9 offset .5 multiply
 }
 
 material led-08 gloss {
@@ -221,7 +221,7 @@ material led-08 gloss {
 	power       24
 	lamp        .55
 	glow        .5 .475 .04
-	width       .012
+	drive       glow    meter.shine     scale 1.9 offset .5 multiply
 }
 
 material led-09 gloss {
@@ -232,7 +232,7 @@ material led-09 gloss {
 	power       24
 	lamp        .55
 	glow        .5 .475 .04
-	width       .012
+	drive       glow    meter.shine     scale 1.9 offset .5 multiply
 }
 
 material led-10 gloss {
@@ -243,7 +243,7 @@ material led-10 gloss {
 	power       24
 	lamp        .55
 	glow        .5 .43214288 .04
-	width       .012
+	drive       glow    meter.shine     scale 1.9 offset .5 multiply
 }
 
 material led-11 gloss {
@@ -254,7 +254,7 @@ material led-11 gloss {
 	power       24
 	lamp        .55
 	glow        .5 .36071435 .04
-	width       .012
+	drive       glow    meter.shine     scale 1.9 offset .5 multiply
 }
 
 material led-12 gloss {
@@ -265,7 +265,7 @@ material led-12 gloss {
 	power       24
 	lamp        .55
 	glow        .5 .28928575 .04
-	width       .012
+	drive       glow    meter.shine     scale 1.9 offset .5 multiply
 }
 
 material led-13 gloss {
@@ -276,7 +276,7 @@ material led-13 gloss {
 	power       24
 	lamp        .55
 	glow        .5 .21785721 .04
-	width       .012
+	drive       glow    meter.shine     scale 1.9 offset .5 multiply
 }
 
 material led-14 gloss {
@@ -287,7 +287,7 @@ material led-14 gloss {
 	power       24
 	lamp        .55
 	glow        .5 .14642861 .04
-	width       .012
+	drive       glow    meter.shine     scale 1.9 offset .5 multiply
 }
 
 material led-15 gloss {
@@ -298,7 +298,7 @@ material led-15 gloss {
 	power       24
 	lamp        .55
 	glow        .5 .07500002 .04
-	width       .012
+	drive       glow    meter.shine     scale 1.9 offset .5 multiply
 }
 
 ;; TITLE.GHG's materials and the recipe each wears.

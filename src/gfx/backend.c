@@ -14,6 +14,7 @@
 #include "gfx/gl.h"
 #include "gfx/interp.h"
 #include "gfx/modelpc.h"
+#include "gfx/modelpcfx.h"
 #include "gfx/postfx.h"
 #include "gfx/rndr.h"
 #include "gfx/pcshadow.h"
@@ -94,6 +95,10 @@ static struct {
     uint32_t held[512];      /* the world's [video] gems draws, in NwPacket.cmds, till the scene behind them is drawn */
     uint32_t nheld;
     bool flushing;
+    bool glow;          /* a material of this frame shines (nw_be_shines) */
+    bool lighting;      /* the glow's picture is being drawn (nw_be_light) */
+    uint32_t lit[256];  /* the draws under effects, in NwPacket.cmds, till the glow is laid over them */
+    uint32_t nlit;
     int scale;
     int samples;
     GLint max_tex;      /* GL_MAX_TEXTURE_SIZE */
@@ -828,50 +833,37 @@ static NwVuMaterial nw_be_material(const NwPacket *p, const NwCmd *c, bool uvrow
     return m;
 }
 
-/* A part's glow (rndr.h NW_MTL_FX_HALO): after the part, its shell added over the frame, under what is nearer, the
-   frame's alpha kept. Begin sets it up for the part's draw (false: it has none); end puts the state back. */
-#define NW_BE_HALO_SHELLS 6
-
-#define NW_BE_HALO_PUSH 0.04f /* how far back (the part's units) the shells go behind it, along the eye's rays */
-
-/* Shell k of NW_BE_HALO_SHELLS, from the nearest: wider each, the colour shared out, so the glow fades outwards. */
-static bool nw_be_halo_begin(NwVuProgram program, const NwVuObject *o, const NwVuMaterial *m, int k)
+/* Whether an effect shines, so its frame has a glow: a lamp's colour, or the metal's while its electricity is on. */
+static bool nw_be_shines(const float fx[16])
 {
-    /* none for the gradient letters (gloss with a negative mode), whose [12-15] are their gradient's */
-    if (m->fx[0] == 0.0f || (m->fx[0] == 3.0f && m->fx[11] < 0.0f) || m->fx[15] <= 0.0f ||
-        (m->fx[12] <= 0.0f && m->fx[13] <= 0.0f && m->fx[14] <= 0.0f)) {
-        return false;
-    }
-    NwVuMaterial h = *m;
-    h.fx[0] = 4.0f; /* NW_MTL_FX_HALO */
-    h.fx[15] = m->fx[15] * (float)(k + 1) / NW_BE_HALO_SHELLS;
-    h.fx[1] = NW_BE_HALO_PUSH;
-
-
-    for (int i = 12; i < 15; i++) {
-        h.fx[i] = m->fx[i] * 2.0f / NW_BE_HALO_SHELLS;
-    }
-    h.state.abe = 0;
-    h.dst = NULL;
-    NwMtlPass pass[NW_MTL_PASSES];
-    nw_vu_use(program, o, &h, pass);
-    nw_vu_pass(program, &h, &pass[0]);
-    glEnable(GL_BLEND);
-    glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
-    glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
-    glDepthMask(GL_FALSE);
-    return true;
+    bool metal = fx[0] == (float)NW_MTL_FX_METAL, lamp = fx[0] == (float)NW_MTL_FX_GLOSS && fx[11] >= 0.0f;
+    return (metal && fx[9] > 0.0f) || ((metal || lamp) && (fx[12] > 0.0f || fx[13] > 0.0f || fx[14] > 0.0f));
 }
 
-static void nw_be_halo_end(void)
+/* While the glow's picture is drawn (nw_be_glow_flush), a part's light in place of the part: the program set up for
+   one draw. False: the part itself is wanted. */
+static bool nw_be_light(NwVuProgram program, const NwVuObject *o, const NwVuMaterial *m)
 {
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
+    if (!nw_be.lighting) {
+        return false;
+    }
+    NwVuMaterial light = *m;
+    light.state.abe = 0;
+    light.dst = NULL;
+    NwMtlPass pass[NW_MTL_PASSES];
+    nw_vu_use(program, o, &light, pass);
+    nw_vu_light(program);
+    nw_vu_pass(program, &light, &pass[0]);
+    return true;
 }
 
 static void nw_be_passes(NwVuProgram program, const NwVuObject *o, const NwVuMaterial *m, GLsizei count,
                          const void *first, bool black)
 {
+    if (nw_be_light(program, o, m)) {
+        glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, first);
+        return;
+    }
     NwMtlPass pass[NW_MTL_PASSES];
     uint32_t n = nw_vu_use(program, o, m, pass);
     if (black) {
@@ -880,10 +872,6 @@ static void nw_be_passes(NwVuProgram program, const NwVuObject *o, const NwVuMat
     for (uint32_t k = 0; k < n; k++) {
         nw_vu_pass(program, m, &pass[k]);
         glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, first);
-    }
-    for (int k = 0; k < NW_BE_HALO_SHELLS && nw_be_halo_begin(program, o, m, k); k++) {
-        glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, first);
-        nw_be_halo_end();
     }
 }
 
@@ -1273,6 +1261,10 @@ static void nw_be_tris(const NwPacket *p, const NwCmd *c)
     }
     NwMtlPass pass[NW_MTL_PASSES];
     glBindVertexArray(nw_be.verts_vao);
+    if (nw_be_light(program, &o, &m)) {
+        glDrawArrays(GL_TRIANGLES, (GLint)c->first, (GLsizei)c->count);
+        return;
+    }
     uint32_t n = nw_vu_use(program, &o, &m, pass);
     if (c->stencil == NW_STENCIL_SHADOWED) {
         glEnable(GL_STENCIL_TEST);
@@ -1294,12 +1286,6 @@ static void nw_be_tris(const NwPacket *p, const NwCmd *c)
         glDrawArrays(GL_TRIANGLES, (GLint)c->first, (GLsizei)c->count);
     }
     glDisable(GL_STENCIL_TEST);
-    for (int k = 0; c->mode != NW_VERTS_GS && c->mode != NW_VERTS_SPRITE && k < NW_BE_HALO_SHELLS &&
-                    nw_be_halo_begin(program, &o, &m, k);
-         k++) {
-        glDrawArrays(GL_TRIANGLES, (GLint)c->first, (GLsizei)c->count);
-        nw_be_halo_end();
-    }
 }
 
 /* Retail's NuLgtHSurf[1]: back buffer Z squeezed to the volumes' width, stencil 0x7F as retail's 0x7F sprites. */
@@ -1751,7 +1737,7 @@ static void nw_be_draw(const NwPacket *p, const NwCmd *c)
     }
     /* A PC model's piece: its part through the PC models' renderer, or this old mesh of it for what that leaves. */
     bool part = !ot && mesh->pc && nw_modelpc_draw(p, c, mesh->pc, mesh->pc_part, program, &o, &m);
-    if (part && nw_be.target && nw_be.target->addr == NW_SURF_BACK) {
+    if (part && !nw_be.lighting && nw_be.target && nw_be.target->addr == NW_SURF_BACK) {
         nw_pcshadow_receive(p, c, program, o.lv, &m, -1, NULL); /* a piece the game lit itself is of the level */
     }
     if (mesh->pc && !part) {
@@ -1767,7 +1753,7 @@ static void nw_be_draw(const NwPacket *p, const NwCmd *c)
     }
     if (!part && !nw_pclit_draw(p, c, program, o.lv, &m, count, first)) {
         nw_be_passes(program, &o, &m, count, first, c->heroes_black);
-        if (nw_be.target && nw_be.target->addr == NW_SURF_BACK) {
+        if (!nw_be.lighting && nw_be.target && nw_be.target->addr == NW_SURF_BACK) {
             nw_pcshadow_receive(p, c, program, o.lv, &m, count, first); /* moving objects' shadows on the level */
         }
     }
@@ -1889,7 +1875,8 @@ static void nw_be_skin(const NwPacket *p, const NwCmd *c)
     if (nw_pclit_draw(p, c, program, o.lv, &m, (GLsizei)(s->skin.ntris * 3), NULL)) {
         return;
     }
-    uint32_t n = nw_vu_use(program, &o, &m, pass);
+    bool light = nw_be_light(program, &o, &m);
+    uint32_t n = light ? 1 : nw_vu_use(program, &o, &m, pass);
     if (c->heroes_black) {
         nw_vu_black(program, m.state.abe); /* against the light */
     }
@@ -1900,13 +1887,10 @@ static void nw_be_skin(const NwPacket *p, const NwCmd *c)
         glActiveTexture(GL_TEXTURE0);
     }
     for (uint32_t k = 0; k < n; k++) {
-        nw_vu_pass(program, &m, &pass[k]);
+        if (!light) {
+            nw_vu_pass(program, &m, &pass[k]);
+        }
         glDrawElements(GL_TRIANGLES, (GLsizei)(s->skin.ntris * 3), GL_UNSIGNED_INT, NULL);
-    }
-    for (int k = 0; k < NW_BE_HALO_SHELLS && nw_be_halo_begin(program, &o, &m, k); k++) {
-        nw_vu_skin(program, c->first, c->weights, s->delta_tex ? c->nweights : 0);
-        glDrawElements(GL_TRIANGLES, (GLsizei)(s->skin.ntris * 3), GL_UNSIGNED_INT, NULL);
-        nw_be_halo_end();
     }
 }
 
@@ -2016,6 +2000,9 @@ static uint32_t nw_be_clouds_under(const NwPacket *p, uint32_t i)
     return UINT32_MAX;
 }
 
+static void nw_be_glow_flush(const NwPacket *p, const NwCmd *c);
+static void nw_be_glow_keep(const NwPacket *p, uint32_t i);
+
 static void nw_be_run(const NwPacket *p, NwBeSurf *back)
 {
     nw_be.runs++;
@@ -2077,10 +2064,16 @@ static void nw_be_run(const NwPacket *p, NwBeSurf *back)
     NwGrassStats grass = {0};
     nw_be.nheld = 0;
     nw_be.nowhere = false;
+    nw_be.nlit = 0;
+    nw_be.glow = false;
+    for (uint32_t i = 0; i < p->nmtls && !nw_be.glow; i++) {
+        nw_be.glow = nw_be_shines(p->mtls[i].fx);
+    }
     for (uint32_t i = 0; i < p->ncmds; i++) {
         const NwCmd *c = &p->cmds[i];
         nw_crash_phase(c->op <= NW_CMD_WAVES ? nw_be_cmd_names[c->op] : "command", i, p->ncmds);
         nw_be_gems_flush(p, c);
+        nw_be_glow_flush(p, c);
         if (c->display && nw_be_linear(back)) {
             nw_be_gems_flush(p, NULL);
             nw_be_tone(p, back);
@@ -2095,6 +2088,7 @@ static void nw_be_run(const NwPacket *p, NwBeSurf *back)
         if (clouds == UINT32_MAX && nw_clouds_frame.on && (clouds = nw_be_clouds_under(p, i)) != UINT32_MAX) {
             nw_clouds_draw(p, &p->cmds[clouds]);
         }
+        nw_be_glow_keep(p, i);
         switch (c->op) {
         case NW_CMD_DRAW:
         case NW_CMD_DRAW_OT:
@@ -2255,6 +2249,7 @@ static void nw_be_run(const NwPacket *p, NwBeSurf *back)
                     grass.unbatched, grass.draws);
     }
     nw_be_gems_flush(p, NULL);
+    nw_be_glow_flush(p, NULL);
     nw_be.fog_live = false;
     nw_gl_fog(NULL);
     if (nw_be_linear(back)) nw_be_tone(p, back);
@@ -2471,6 +2466,60 @@ static void nw_be_put_back(const NwGlKept *s)
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glViewport(s->vp[0], s->vp[1], s->vp[2], s->vp[3]);
     glScissor(s->box[0], s->box[1], s->box[2], s->box[3]);
+}
+
+/* The glow laid over the frame once its parts are drawn: before what is not of their view (the interface, a fade) and
+   before the target changes. The parts are drawn again, all together, their light alone. c: the command about to run,
+   NULL at the end. */
+static void nw_be_glow_flush(const NwPacket *p, const NwCmd *c)
+{
+    if (!nw_be.nlit) {
+        return;
+    }
+    uint32_t view = p->cmds[nw_be.lit[0]].view;
+    bool apart = !c || c->display || c->op == NW_CMD_TARGET || c->op == NW_CMD_CLEAR || c->op == NW_CMD_RECT ||
+                 c->op == NW_CMD_VOLUMES || c->op == NW_CMD_DISPLAY;
+    if (!apart && (c->op == NW_CMD_WAVES || c->view == view ||
+                   !memcmp(&p->views[c->view], &p->views[view], sizeof(NwView)))) {
+        return;
+    }
+    NwGlKept kept;
+    nw_be_keep(&kept);
+    if (nw_postfx_glow_begin()) {
+        nw_be.lighting = true;
+        nw_modelpcfx_light(true);
+        for (uint32_t i = 0; i < nw_be.nlit; i++) {
+            const NwCmd *part = &p->cmds[nw_be.lit[i]];
+            if (part->op == NW_CMD_SKIN) {
+                nw_be_skin(p, part);
+            } else if (part->op == NW_CMD_VERTS) {
+                nw_be_tris(p, part);
+            } else {
+                nw_be_draw(p, part);
+            }
+        }
+        nw_modelpcfx_light(false);
+        nw_be.lighting = false;
+        nw_postfx_glow_end(nw_be_linear(nw_be.target));
+    }
+    nw_be_put_back(&kept);
+    nw_be.copy_of = NULL;
+    nw_be.nlit = 0;
+}
+
+/* A draw under an effect, in a frame with a glow: kept for it. */
+static void nw_be_glow_keep(const NwPacket *p, uint32_t i)
+{
+    const NwCmd *c = &p->cmds[i];
+    bool draw = c->op == NW_CMD_DRAW || c->op == NW_CMD_DRAW_OT || c->op == NW_CMD_SKIN ||
+                (c->op == NW_CMD_VERTS && c->mode != NW_VERTS_GS && c->mode != NW_VERTS_SPRITE);
+    if (!nw_be.glow || !draw || c->mtl == NW_MTL_NONE || c->heroes_black || nw_be.nlit == SDL_arraysize(nw_be.lit)) {
+        return;
+    }
+    float kind = p->mtls[c->mtl].fx[0];
+    if (kind != 0.0f && kind != (float)NW_MTL_FX_FADE) {
+        nw_be.lit[nw_be.nlit++] = i;
+    }
 }
 
 static struct {

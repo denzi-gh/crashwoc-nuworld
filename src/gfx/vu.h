@@ -157,6 +157,8 @@ void nw_vu_pass(NwVuProgram program, const NwVuMaterial *m, const NwMtlPass *pas
 /* After nw_vu_use: the draw is a silhouette, black where it covers (a blended material as far as its As does).
    Reset by nw_vu_use. */
 void nw_vu_black(NwVuProgram program, bool blended);
+/* After nw_vu_use, an effect material's: what the part gives the glow alone (gfx/postfx.h), its light on black. */
+void nw_vu_light(NwVuProgram program);
 void nw_vu_texture(NwVuTexture *tex, const NwTex *t);
 void nw_vu_texture_free(NwVuTexture *tex);
 /* Lazily expands a particle texture's palette; keeps GS alpha (0x80 = 1), including values above 0x80. */

@@ -16,11 +16,13 @@ struct NwPcLitModel;
 /* Whether m is an effect this renderer paints (the vortex, the metal, the gloss). */
 bool nw_modelpcfx_material(const struct NwVuMaterial *m);
 /* Draws c (a DRAW or SKIN of the legacy program `program`) from the part bound (nw_modelpc_bind: part says how to
-   draw it) under m's effect, then the effect's glow, if it has one: its shells added over the frame. o: the
+   draw it) under m's effect, or, after nw_modelpcfx_light(true), its light alone. o: the
    backend's object for the draw (its matrix and the game's lights in the object's space). false: not a draw this
    path takes, and nothing is drawn. */
 bool nw_modelpcfx_draw(const struct NwPacket *p, const struct NwCmd *c, int program, const struct NwVuObject *o,
                        const struct NwVuMaterial *m, const struct NwPcLitModel *part);
+/* The draws that follow give what their parts add to the glow (gfx/postfx.h), and no paint. */
+void nw_modelpcfx_light(bool on);
 void nw_modelpcfx_shutdown(void);
 
 #endif

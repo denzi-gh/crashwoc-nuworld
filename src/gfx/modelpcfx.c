@@ -18,18 +18,16 @@
 enum { KIND_SKIN, KIND_TRIC, KIND_TRICDV, KIND_UNLIT, KIND_ALPHA = 5, KIND_NONE };
 enum { UNIT_POOL = 3, UNIT_WEIGHTS = 4, UNIT_DELTAS = 5, UNIT_TEX = 11 };
 
-/* A glow is so many shells, from the nearest: wider each, the colour shared out, so it fades outwards; each pushed
-   so far back (the part's units) behind the part, along the eye's rays. */
-#define GLOW_SHELLS 6
-#define GLOW_PUSH 0.04f
-
 typedef struct FxProgram {
     GLuint prog;
-    GLint lv, kind, diffuse, uvoff, ambient, dir, col, fx, textured, atest, joints, blend, format;
+    GLint lv, kind, diffuse, uvoff, ambient, dir, col, fx, textured, atest, joints, blend, format, light;
     bool tried;
 } FxProgram;
 
 static FxProgram programs[2]; /* rigid, skinned */
+static bool light;            /* only the parts' light is drawn */
+
+void nw_modelpcfx_light(bool on) { light = on; }
 
 static const FxProgram *fx_program(bool skinned)
 {
@@ -55,6 +53,7 @@ static const FxProgram *fx_program(bool skinned)
     p->joints = glGetUniformLocation(prog, "u_joints");
     p->blend = glGetUniformLocation(prog, "u_blend");
     p->format = glGetUniformLocation(prog, "u_format");
+    p->light = glGetUniformLocation(prog, "u_light");
     nw_gl_colour_use(prog);
     glUniform1i(glGetUniformLocation(prog, "u_tex"), UNIT_TEX);
     glUniform1i(glGetUniformLocation(prog, "u_pool"), UNIT_POOL);
@@ -91,16 +90,6 @@ static int fx_kind(const NwCmd *c, int program)
     case NW_VU_TRICA: return KIND_ALPHA;
     default: return KIND_NONE;
     }
-}
-
-/* Whether the effect has a glow: a colour and a width in its last four values. The gradient letters have none
-   (gloss with a negative mode): theirs are their gradient's. */
-static bool fx_glows(const NwVuMaterial *m)
-{
-    if ((m->fx[0] == (float)NW_MTL_FX_GLOSS && m->fx[11] < 0.0f) || m->fx[15] <= 0.0f) {
-        return false;
-    }
-    return m->fx[12] > 0.0f || m->fx[13] > 0.0f || m->fx[14] > 0.0f;
 }
 
 bool nw_modelpcfx_draw(const NwPacket *p, const NwCmd *c, int program, const NwVuObject *o, const NwVuMaterial *m,
@@ -155,6 +144,7 @@ bool nw_modelpcfx_draw(const NwPacket *p, const NwCmd *c, int program, const NwV
     glUniform4fv(prog->fx, 4, m->fx);
     glUniform4i(prog->format, part->format[0], part->format[1], part->format[2], part->format[3]);
     glUniform1i(prog->textured, texture != 0);
+    glUniform1i(prog->light, light);
     if (texture) {
         glActiveTexture(GL_TEXTURE0 + UNIT_TEX);
         glBindTexture(GL_TEXTURE_2D, texture);
@@ -174,6 +164,7 @@ bool nw_modelpcfx_draw(const NwPacket *p, const NwCmd *c, int program, const NwV
             glActiveTexture(GL_TEXTURE0);
         }
     }
+    look.blended = look.blended && !light;
     if (look.blended) {
         static const GLenum ops[] = { GL_FUNC_ADD, GL_FUNC_SUBTRACT, GL_FUNC_REVERSE_SUBTRACT };
         static const GLenum factors[] = { GL_ZERO,      GL_ONE,       GL_SRC_ALPHA,          GL_ONE_MINUS_SRC_ALPHA,
@@ -195,6 +186,7 @@ bool nw_modelpcfx_draw(const NwPacket *p, const NwCmd *c, int program, const NwV
     if (nw_gl_fog_floor_wanted()) {
         n = nw_mtl_floor_passes(pass, n);
     }
+    n = light ? 1 : n;
     for (uint32_t k = 0; k < n; k++) {
         nw_gl_fog_floor(pass[k].floor);
         glUniform4i(prog->atest, look.compare, look.threshold, pass[k].failed, 0);
@@ -202,32 +194,5 @@ bool nw_modelpcfx_draw(const NwPacket *p, const NwCmd *c, int program, const NwV
         glDepthMask(pass[k].z);
         glDrawElements(GL_TRIANGLES, part->count, part->index_type, NULL);
     }
-    if (!fx_glows(m)) {
-        return true;
-    }
-    /* The glow: after the part, added over the frame, under what is nearer; the frame's alpha and depth kept. */
-    NwMtlBlend none = { 0 };
-    nw_gl_fog_draw((NwGlFogKind)nw_mtl_fog_kind(false, &none), GL_FUNC_ADD, GL_ZERO);
-    nw_gl_fog_floor(false);
-    glUniform4i(prog->atest, 1, 0, 0, 0); /* every pixel of a shell */
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, alpha);
-    glEnable(GL_BLEND);
-    glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
-    glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
-    glDepthMask(GL_FALSE);
-    for (int k = 0; k < GLOW_SHELLS; k++) {
-        float shell[NW_MTL_FX_LEN];
-        memcpy(shell, m->fx, sizeof(shell));
-        shell[0] = (float)NW_MTL_FX_HALO;
-        shell[1] = GLOW_PUSH;
-        shell[15] = m->fx[15] * (float)(k + 1) / GLOW_SHELLS;
-        for (int i = 12; i < 15; i++) {
-            shell[i] = m->fx[i] * 2.0f / GLOW_SHELLS;
-        }
-        glUniform4fv(prog->fx, 4, shell);
-        glDrawElements(GL_TRIANGLES, part->count, part->index_type, NULL);
-    }
-    glDepthMask(GL_TRUE);
-    glDisable(GL_BLEND);
     return true;
 }
