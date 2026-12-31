@@ -1,5 +1,6 @@
 /* Frontend loader hooks, the opening's direction and camera update. opening.txt (config.c) selects authored playback
    or the enhanced choreography that runs from the logos through the station title into New Game. */
+#include "hle/vu0.h"
 #include "port/opening/internal.h"
 #include "port/opening/logos.h"
 #include "port/cutpc/cutpc.h"
@@ -126,17 +127,13 @@ int edppLoadEffects(char *filename, signed char list)
 
 NwOpeningPart nw_opening_part(const char *name)
 {
-    if (!name) {
-        return NW_OP_OTHER;
-    }
-    if (SDL_strcmp(name, "earth") == 0) {
-        return NW_OP_EARTH;
-    }
-    if (SDL_strcmp(name, "UIS") == 0) {
-        return NW_OP_UIS;
-    }
-    if (SDL_strcmp(name, "title") == 0) {
-        return NW_OP_LOGO;
+    static const struct { const char *name; NwOpeningPart part; } parts[] = {
+        { "earth", NW_OP_EARTH }, { "UIS", NW_OP_UIS }, { "title", NW_OP_LOGO },
+    };
+    for (size_t i = 0; name && i < SDL_arraysize(parts); i++) {
+        if (SDL_strcmp(name, parts[i].name) == 0) {
+            return parts[i].part;
+        }
     }
     return NW_OP_OTHER;
 }
@@ -186,16 +183,10 @@ s32 LoadCutMovie(s32 movie)
     nw_logos_title_loading(false);
     nw_intro.on = false;
     nw_op.station = -1;
-    nw_op.station_scene = NULL;
-    nw_op.logos_scene = NULL;
-    nw_op.swapped = false;
-    nw_op.film_seen = false;
-    nw_op.uis_seen = false;
-    nw_op.film_a = 0;
-    nw_op.film_mix = 0;
-    nw_op.switched = false;
-    nw_op.have_station_cam = false;
-    nw_op.flyers_loaded = false;
+    nw_op.station_scene = nw_op.logos_scene = NULL;
+    nw_op.swapped = nw_op.switched = nw_op.film_seen = nw_op.uis_seen = false;
+    nw_op.have_station_cam = nw_op.flyers_loaded = false;
+    nw_op.film_a = nw_op.film_mix = 0;
     nw_title_hobj = NULL; /* a new cut's characters: the logo's model, its looks and direction start over */
     nw_opening_looks_off();
     nw_opening_direction_restart();
@@ -214,7 +205,6 @@ s32 LoadCutMovie(s32 movie)
         nw_intro.on = true;
         nw_op.film_mix = 1; /* the station earth's halo */
         nw_intro.frames = -1;
-        nw_op.logos_scene = NULL;
         nw_opening_load_flyers();
         nw_op.flyers_loaded = true;
     }
@@ -258,7 +248,7 @@ static void follow_camera(struct instNUGCUTSCENE_s *scene, float time)
     }
     if (!nw_op.swapped && cutworldix == 0 && nw_op.station >= 0 && nw_op.have_station_cam &&
         nw_signal_happened(nw_op.signals.earth_start)) { /* earth.ats */
-        nw_opening_swap();
+        nw_op.swapped = true;
     }
     if (!nw_op.switched && cutworldix == 0 && nw_op.station >= 0 && nw_signal_happened(nw_op.signals.station_switch)) {
         nw_opening_switch();
@@ -276,7 +266,6 @@ static void follow_camera(struct instNUGCUTSCENE_s *scene, float time)
     nw_opening_hold_particles();
 }
 
-/* Row-vector matrices, as the game's. */
 /* The opening's rules by name for every cut, the one table port/cutpc calls. */
 const NwCutpcRules nw_cutpc_rules = {
     .rigid = nw_opening_rigid_rule,
@@ -284,6 +273,7 @@ const NwCutpcRules nw_cutpc_rules = {
     .camera = follow_camera,
 };
 
+/* 0 before t0, 1 after t1, eased between. */
 float nw_smooth(float t, float t0, float t1)
 {
     float u = t1 > t0 ? (t - t0) / (t1 - t0) : (t >= t1);
@@ -291,51 +281,17 @@ float nw_smooth(float t, float t0, float t1)
     return u * u * (3 - 2 * u);
 }
 
-/* a then b */
+/* Row-vector matrices, as the game's: a then b. */
 void nw_mul(struct numtx_s *d, const struct numtx_s *a, const struct numtx_s *b)
 {
-    const float *x = &a->_00, *y = &b->_00;
-    float r[16];
-    for (int i = 0; i < 4; i++) {
-        for (int j = 0; j < 4; j++) {
-            r[i * 4 + j] = x[i * 4] * y[j] + x[i * 4 + 1] * y[4 + j] + x[i * 4 + 2] * y[8 + j] + x[i * 4 + 3] * y[12 + j];
-        }
-    }
-    SDL_memcpy(d, r, sizeof r);
-}
-
-void nw_identity(struct numtx_s *m)
-{
-    SDL_zerop(m);
-    m->_00 = m->_11 = m->_22 = m->_33 = 1;
-}
-
-void nw_translation(struct numtx_s *m, float x, float y, float z)
-{
-    nw_identity(m);
-    m->_30 = x;
-    m->_31 = y;
-    m->_32 = z;
-}
-
-void nw_rotation_y(struct numtx_s *m, float degrees)
-{
-    float a = degrees * (float)M_PI / 180, c = cosf(a), s = sinf(a);
-    nw_identity(m);
-    m->_00 = c;
-    m->_02 = -s;
-    m->_20 = s;
-    m->_22 = c;
+    nw_vu0_mtx_mul(d, a, b);
 }
 
 /* A camera's inverse: its rotation rows orthonormal. */
 void nw_inverse_rigid(struct numtx_s *d, const struct numtx_s *m)
 {
     struct numtx_s r;
-    nw_identity(&r);
-    r._00 = m->_00, r._01 = m->_10, r._02 = m->_20;
-    r._10 = m->_01, r._11 = m->_11, r._12 = m->_21;
-    r._20 = m->_02, r._21 = m->_12, r._22 = m->_22;
+    NuMtxInvR(&r, (struct numtx_s *)m);
     r._30 = -(m->_30 * r._00 + m->_31 * r._10 + m->_32 * r._20);
     r._31 = -(m->_30 * r._01 + m->_31 * r._11 + m->_32 * r._21);
     r._32 = -(m->_30 * r._02 + m->_31 * r._12 + m->_32 * r._22);
@@ -358,15 +314,4 @@ void nw_affine_inverse(struct numtx_s *out, const struct numtx_s *m)
         o[12 + j] = -(a[12] * r[j] + a[13] * r[4 + j] + a[14] * r[8 + j]);
     }
     o[15] = 1.0f;
-}
-
-float nw_len3(const float *v)
-{
-    return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-}
-
-void nw_rot_only(struct numtx_s *d, const struct numtx_s *m)
-{
-    *d = *m;
-    d->_30 = d->_31 = d->_32 = 0;
 }

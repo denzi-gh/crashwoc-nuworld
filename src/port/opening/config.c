@@ -5,6 +5,7 @@
 #include "port/gcutpc/nugcutpc_player.h"
 #include "port/opening/internal.h"
 #include <float.h>
+#include "port/nucorepc/nucorepc_txt.h"
 #include "port/nutexanm.h"
 #include "port/signals.h"
 #include "shim/shim.h"
@@ -128,68 +129,56 @@ static bool valid_value(const Param *p, const float *values)
     if (p->v == nw_opening.cloud_r) return v > 0 && values[1] > v;
     if (p->v == nw_opening.text_arc) return values[1] > 0 && values[3] != 0;
     if (p->v == nw_opening.text_y) return values[1] != 0;
-    if (p->v == &nw_opening.logos_r || p->v == &nw_opening.earth_r || p->v == &nw_opening.film_r)
-        return v > 0;
+    if (p->v == &nw_opening.earth_r || p->v == &nw_opening.film_r || p->v == &nw_opening.flyer_pass) return v > 0;
     if (p->v == nw_opening.ox_frames) return values[1] > v;
-    if (p->v == &nw_opening.flyer_pass) return v > 0;
     if (p->v == &nw_opening.ox_shots || p->v == &nw_opening.go_text ||
         p->v == &nw_opening.go_wait || p->v == &nw_opening.go_frames)
         return v >= 0 && v < (double)INT32_MAX / 4;
     return true;
 }
 
-static char *token(char **rest)
+/* The line's next word, NULL at its end. The lines are NuCorePC's (port/nucorepc/nucorepc_txt.h). */
+static const char *next(NUCOREPCTXT_s *txt)
 {
-    char *start = *rest + strspn(*rest, " \t\r");
-    if (!*start) { *rest = start; return NULL; }
-    char *end = start + strcspn(start, " \t\r");
-    *rest = *end ? end + 1 : end;
-    *end = 0;
-    return start;
+    return NuCorePCTxtMore(txt) ? txt->words[txt->next++] : NULL;
 }
 
 /* Numbers separated by spaces or ':', converted as the former reader did (strtod, then float). */
-static bool numbers(char **rest, float *out, int count)
+static bool numbers(NUCOREPCTXT_s *txt, float *out, int count)
 {
+    const char *at = "";
     for (int i = 0; i < count; i++) {
-        char *end, *start = *rest + strspn(*rest, " \t\r:");
-        double v = strtod(start, &end);
-        if (end == start || !(v >= -FLT_MAX && v <= FLT_MAX) || (*end && !strchr(" \t\r:", *end))) return false;
+        char *end;
+        if (!*at && !(at = next(txt))) return false;
+        double v = strtod(at, &end);
+        if (end == at || !(v >= -FLT_MAX && v <= FLT_MAX) || (*end && *end != ':')) return false;
         out[i] = (float)v;
-        *rest = end;
+        at = *end ? end + 1 : end;
     }
-    return !*(*rest + strspn(*rest, " \t\r"));
+    return !*at;
 }
 
-static bool set_param(const char *key, char *values)
+static bool read_param(NUCOREPCTXT_s *txt, void *target)
 {
-    for (size_t i = 0; i < SDL_arraysize(params); i++) {
-        if (SDL_strcmp(params[i].name, key)) continue;
-        float v[4];
-        if (!numbers(&values, v, params[i].count) || !valid_value(&params[i], v))
-            return SDL_SetError("%s: expected %d finite value(s) in range", key, params[i].count);
-        SDL_memcpy(params[i].v, v, sizeof(float) * (size_t)params[i].count);
-        return true;
-    }
-    /* Gone: the title and the intro play at the game's own far plane (1000, the title level's), past this minimum;
-       a shot that needs another says farclip in its TXT. Older files that still say it read on. */
-    if (!SDL_strcmp(key, "farclip")) return true;
-    /* Gone too: UNIVERSAL's ring is its material's (spacer.looks), its curves universal.ats's. */
-    if (!SDL_strcmp(key, "uis_r0") || !SDL_strcmp(key, "uis_back") || !SDL_strcmp(key, "uis_squeeze") ||
-        !SDL_strcmp(key, "uis_scale")) return true;
-    /* Gone too: the TT block's rock column fades by its material (spacer.looks, shader fade). */
-    if (!SDL_strcmp(key, "island_fade")) return true;
-    return SDL_SetError("unknown setting '%s'", key);
+    (void)target;
+    const Param *p = params;
+    while (SDL_strcmp(p->name, txt->words[0])) p++; /* a word of the vocabulary: always one of them */
+    float v[4];
+    if (!numbers(txt, v, p->count) || !valid_value(p, v))
+        return NuCorePCTxtFail(txt, "%s: expected %d finite value(s) in range", p->name, p->count);
+    SDL_memcpy(p->v, v, sizeof(float) * (size_t)p->count);
+    return true;
 }
 
 /* ---- Commands: the lines that are not parameters ---- */
 
-static bool presentation(char **rest)
+static bool presentation(NUCOREPCTXT_s *txt, void *target)
 {
-    char *mode = token(rest);
-    if (!mode || token(rest) || (SDL_strcmp(mode, "authored") && SDL_strcmp(mode, "enhanced")))
-        return SDL_SetError("expected presentation authored|enhanced");
-    nw_assets_only = !SDL_strcmp(mode, "authored");
+    static const char *const modes[] = {"enhanced", "authored"};
+    int32_t mode;
+    (void)target;
+    if (!NuCorePCTxtChoice(txt, modes, 2, &mode)) return false;
+    nw_assets_only = mode;
     return true;
 }
 
@@ -199,24 +188,25 @@ static Asset *assets;
 static size_t asset_count;
 static bool reading_builtin;
 
-static bool replace_asset(char **rest)
+static bool replace_asset(NUCOREPCTXT_s *txt, void *unused)
 {
-    char *source = token(rest), *target = token(rest);
+    (void)unused;
+    const char *source = next(txt), *target = next(txt);
     char key[NW_VFS_PATH_MAX], dest[NW_VFS_PATH_MAX];
     NwVfsDevice device;
-    if (!source || !target || token(rest) || !nw_vfs_map(source, &device, key) || device != NW_VFS_CDROM ||
+    if (!source || !target || !nw_vfs_map(source, &device, key) || device != NW_VFS_CDROM ||
         !nw_vfs_map(target, &device, dest) || device != NW_VFS_CDROM || SDL_strchr(target, ':') ||
         SDL_strlen(target) >= sizeof(assets[0].target))
-        return SDL_SetError("expected replace DISC_FILE RELATIVE_FILE (destination up to 127 bytes)");
+        return NuCorePCTxtFail(txt, "expected replace DISC_FILE RELATIVE_FILE (destination up to 127 bytes)");
     const char *ext = SDL_strrchr(key, '.'), *to_ext = SDL_strrchr(dest, '.');
     if (!ext || !to_ext || SDL_strcmp(ext, to_ext) ||
         (SDL_strcmp(ext, ".CUT") && SDL_strcmp(ext, ".PTL") && SDL_strcmp(ext, ".GSC") && SDL_strcmp(ext, ".GHG")))
-        return SDL_SetError("replace requires matching CUT, PTL, GSC or GHG files");
+        return NuCorePCTxtFail(txt, "replace requires matching CUT, PTL, GSC or GHG files");
     size_t i = 0;
     while (i < asset_count && SDL_strcmp(assets[i].source, key)) i++;
     if (i == asset_count) {
         Asset *more = SDL_realloc(assets, (i + 1) * sizeof(*more));
-        if (!more) return false;
+        if (!more) return NuCorePCTxtFail(txt, "out of memory");
         assets = more;
         SDL_strlcpy(assets[i].source, key, sizeof(assets[i].source));
         asset_count++;
@@ -254,134 +244,124 @@ char *nw_opening_data(char *path)
     return path;
 }
 
-/* "scene station CUT loop": the title's station cut before the PC movies. The station is STATIONT now, beside the
-   titles in their TXTs; an old overlay's line is accepted and has no effect. */
-static bool scene(char **rest)
+/* A movie of MOVIES.TXT whole, each shot's NXG CUT and TXT, for the caller to free; NULL (logged) when it is not there. */
+NUGCUTPCMOVIEDEF_s *nw_opening_movie(int number)
 {
-    (void)rest;
+    const char *index = "levels/b/movies.txt";
+    NwTexAnimFile file;
+    NUGCUTPCERROR_s error = {0};
+    if (!file_read(NULL, index, &file)) return SDL_Log("opening: no %s", index), NULL;
+    NUGCUTPCMOVIES_s *movies = NuGCutPCMoviesRead(file.bytes, file.size, index, &error);
+    file_release(NULL, &file);
+    NUGCUTPCMOVIEDEF_s *movie = movies ? NuGCutPCMovieOpen(movies, number, &nw_opening_movie_files, &error) : NULL;
+    NuGCutPCMoviesFree(movies);
+    if (!movie) SDL_Log("opening: movie %d: %s", number, error.text);
+    return movie;
+}
+
+/* The PC movies the enhanced presentation plays: the titles (0) and the intro (1). Without them the opening is the
+   game's own. */
+static bool movies_there(void)
+{
+    for (int number = 0; number <= 1; number++) {
+        NUGCUTPCMOVIEDEF_s *movie = nw_opening_movie(number);
+        if (!movie) return false;
+        NuGCutPCMovieFree(movie);
+    }
     return true;
 }
 
-/* The PC movies the enhanced presentation plays: the titles (0) and the intro (1), whole (MOVIES.TXT, each shot's
-   NXG CUT and TXT). Without them the opening is the game's own. */
-static bool movies_there(void)
+static bool on_event(NUCOREPCTXT_s *txt, void *target)
 {
-    NwTexAnimFile file;
-    const char *index = "levels/b/movies.txt";
-    if (!nw_opening_io.read(nw_opening_io.context, index, &file)) return SDL_SetError("no %s", index);
-    NUGCUTPCERROR_s error = {0};
-    NUGCUTPCMOVIES_s *movies = NuGCutPCMoviesRead(file.bytes, file.size, index, &error);
-    nw_opening_io.release(nw_opening_io.context, &file);
-    bool there = movies != NULL;
-    for (int32_t number = 0; there && number <= 1; number++) {
-        NUGCUTPCMOVIEDEF_s *movie = NuGCutPCMovieOpen(movies, number, &nw_opening_movie_files, &error);
-        there = movie != NULL;
-        NuGCutPCMovieFree(movie);
-    }
-    NuGCutPCMoviesFree(movies);
-    return there || SDL_SetError("%s", error.text);
-}
-
-static bool on_event(char **rest)
-{
-    char *event = token(rest), *action = token(rest);
-    if (!event || SDL_strcmp(event, "new_game") || !action || token(rest) ||
-        (SDL_strcmp(action, "intro.dissolve") && SDL_strcmp(action, "intro.fade")))
-        return SDL_SetError("expected on new_game intro.dissolve|intro.fade");
-    nw_new_game_dissolve = !SDL_strcmp(action, "intro.dissolve");
+    static const char *const events[] = {"new_game"}, *const actions[] = {"intro.fade", "intro.dissolve"};
+    int32_t event, action;
+    (void)target;
+    if (!NuCorePCTxtChoice(txt, events, 1, &event) || !NuCorePCTxtChoice(txt, actions, 2, &action)) return false;
+    nw_new_game_dissolve = action;
     return true;
 }
 
 /* A new entry of a list, its index; -1 when full. A file's first line of a list replaces what an earlier file gave. */
 static int reading_file, list_file[3];
 
-static int list_add(int list, int *count, int max)
+static int list_add(NUCOREPCTXT_s *txt, int list, int *count, int max)
 {
     if (list_file[list] != reading_file) *count = 0;
     list_file[list] = reading_file;
-    if (*count == max) SDL_SetError("at most %d of these", max);
+    if (*count == max) NuCorePCTxtFail(txt, "at most %d of these", max);
     return *count == max ? -1 : (*count)++;
 }
 
-/* flyer_model PATH [anim] */
-static bool flyer_model(char **rest)
+/* A path of the line into to (size bytes); false when there is none or it is too long. */
+static bool take_path(NUCOREPCTXT_s *txt, char *to, size_t size)
 {
-    char *path = token(rest), *anim = token(rest);
-    int i = -1;
-    if (!path || SDL_strlen(path) >= sizeof(nw_lists.model[0].path) || (anim && SDL_strcmp(anim, "anim")) || token(rest))
-        return SDL_SetError("expected flyer_model PATH [anim]");
-    if ((i = list_add(0, &nw_lists.models, 8)) < 0) return false;
-    SDL_strlcpy(nw_lists.model[i].path, path, sizeof(nw_lists.model[0].path));
-    nw_lists.model[i].anim = anim != NULL;
+    const char *path = next(txt);
+    return path && SDL_strlcpy(to, path, size) < size;
+}
+
+/* flyer_model PATH [anim] */
+static bool flyer_model(NUCOREPCTXT_s *txt, void *target)
+{
+    (void)target;
+    int i = list_add(txt, 0, &nw_lists.models, 8);
+    if (i < 0) return false;
+    if (!take_path(txt, nw_lists.model[i].path, sizeof(nw_lists.model[0].path)))
+        return NuCorePCTxtFail(txt, "expected flyer_model PATH [anim]");
+    nw_lists.model[i].anim = NuCorePCTxtOption(txt, "anim");
     return true;
 }
 
-static bool flyer_anim(char **rest)
+static bool flyer_anim(NUCOREPCTXT_s *txt, void *target)
 {
-    char *path = token(rest);
-    if (!path || SDL_strlen(path) >= sizeof(nw_lists.anim) || token(rest)) return SDL_SetError("expected flyer_anim PATH");
-    SDL_strlcpy(nw_lists.anim, path, sizeof(nw_lists.anim));
-    return true;
+    (void)target;
+    return take_path(txt, nw_lists.anim, sizeof(nw_lists.anim)) || NuCorePCTxtFail(txt, "expected flyer_anim PATH");
 }
 
 /* flyer_way FROMx FROMy FROMdepth TOx TOy TOdepth */
-static bool flyer_way(char **rest)
+static bool flyer_way(NUCOREPCTXT_s *txt, void *target)
 {
-    float v[6];
-    int i = -1;
-    if (!numbers(rest, v, 6)) return SDL_SetError("expected flyer_way x y depth x y depth");
-    if ((i = list_add(1, &nw_lists.ways, 8)) < 0) return false;
-    SDL_memcpy(&nw_lists.way[i], v, sizeof(v));
-    return true;
+    (void)target;
+    int i = list_add(txt, 1, &nw_lists.ways, 8);
+    return i >= 0 && (numbers(txt, &nw_lists.way[i].x0, 6) ||
+                      NuCorePCTxtFail(txt, "expected flyer_way x y depth x y depth"));
 }
 
 /* passer comet|star|saucer FROMx FROMy TOx TOy DEPTH SIZE SECONDS EVERY FIRST */
-static bool passer(char **rest)
+static bool passer(NUCOREPCTXT_s *txt, void *target)
 {
     static const char *const kinds[] = {"comet", "star", "saucer"};
-    char *kind = token(rest);
-    int k = 0;
-    float v[9];
-    while (k < 3 && (!kind || SDL_strcmp(kind, kinds[k]))) k++;
-    if (k == 3 || !numbers(rest, v, 9))
-        return SDL_SetError("expected passer comet|star|saucer x y x y depth size seconds every first");
-    int i = list_add(2, &nw_lists.passers, 4);
+    int32_t kind;
+    (void)target;
+    if (!NuCorePCTxtChoice(txt, kinds, 3, &kind)) return false;
+    int i = list_add(txt, 2, &nw_lists.passers, 4);
     if (i < 0) return false;
-    nw_lists.passer[i].kind = k + 1;
-    SDL_memcpy(&nw_lists.passer[i].x0, v, sizeof(v));
-    return true;
+    nw_lists.passer[i].kind = kind + 1;
+    return numbers(txt, &nw_lists.passer[i].x0, 9) ||
+           NuCorePCTxtFail(txt, "expected passer comet|star|saucer x y x y depth size seconds every first");
 }
 
-static const struct { const char *name; bool (*run)(char **rest); } commands[] = {
-    {"presentation", presentation}, {"replace", replace_asset},
-    {"scene", scene}, {"on", on_event},
-    {"flyer_model", flyer_model}, {"flyer_anim", flyer_anim}, {"flyer_way", flyer_way}, {"passer", passer},
+/* The settings files' words; a later line of the same word replaces or adds to the one before. */
+static const NUCOREPCWORD_s words[] = {
+#define SCALAR(f) {.name = #f, .read = read_param, .repeat = true},
+#define VECTOR(f, n) SCALAR(f)
+#include "port/opening/params.def"
+#undef VECTOR
+#undef SCALAR
+#define COMMAND(name, function) {name, function, NULL, NULL, true}
+    COMMAND("presentation", presentation), COMMAND("replace", replace_asset), COMMAND("on", on_event),
+    COMMAND("flyer_model", flyer_model), COMMAND("flyer_anim", flyer_anim), COMMAND("flyer_way", flyer_way),
+    COMMAND("passer", passer),
+#undef COMMAND
 };
+static const NUCOREPCVOCABULARY_s vocabulary = {words, SDL_arraysize(words)};
 
 /* Reads one settings file; ';' starts a comment. An error names the line and stops the file. */
 static bool read_settings(const char *path, const char *text, size_t size)
 {
-    char line[512];
-    int number = 0;
+    NUCOREPCERROR_s error = {0};
+    NUCOREPCTXT_s txt = {.text = text, .size = size, .where = path, .error = &error};
     reading_file++;
-    for (const char *p = text, *end = text + size; p < end; number++) {
-        const char *eol = memchr(p, '\n', (size_t)(end - p));
-        size_t length = (size_t)((eol ? eol : end) - p);
-        SDL_strlcpy(line, p, SDL_min(length + 1, sizeof(line)));
-        p += length + 1;
-        line[strcspn(line, ";")] = 0;
-        char *rest = line, *key = token(&rest);
-        if (!key) continue;
-        bool ok = false, command = false;
-        for (size_t i = 0; i < SDL_arraysize(commands) && !command; i++)
-            if (!SDL_strcmp(key, commands[i].name)) { command = true; ok = commands[i].run(&rest); }
-        if (!command) ok = set_param(key, rest);
-        if (!ok) {
-            SDL_Log("%s:%d: %s", path, number + 1, SDL_GetError());
-            return false;
-        }
-    }
-    return true;
+    return NuCorePCTxtRead(&txt, &vocabulary, NULL) || (SDL_Log("%s", error.text), false);
 }
 
 static bool read_file(const char *path, bool builtin)
@@ -482,17 +462,16 @@ void nw_opening_read(void)
     SDL_strlcpy(buf, env ? env : "", sizeof(buf));
     for (char *s = SDL_strtok_r(buf, ",", &rest); s; s = SDL_strtok_r(NULL, ",", &rest)) {
         char *eq = SDL_strchr(s, '=');
-        if (eq && (*eq = 0, !set_param(s, eq + 1))) SDL_Log("NUWORLD_OPENING: %s", SDL_GetError());
+        if (!eq) continue;
+        *eq = ' ';
+        read_settings("NUWORLD_OPENING", s, SDL_strlen(s));
     }
     if (!bind_params() || !nw_opening_direction_load()) { SDL_Log("opening: %s", SDL_GetError()); return; }
     /* The scene's own ATS V2 effects, loaded and played by TexAnim; their signals first, for the looks. */
     nw_texanim_scene_curves("opening/ats.txt", nw_opening_io, make_signal, NULL);
     if (!nw_opening_looks_load()) { SDL_Log("opening: %s", SDL_GetError()); return; }
     nw_texanim_scene_list("opening/ats.txt", nw_opening_io);
-    if (!nw_assets_only && !movies_there()) {
-        SDL_Log("opening: %s: the game's own opening", SDL_GetError());
-        return;
-    }
+    if (!nw_assets_only && !movies_there()) { SDL_Log("opening: the game's own opening"); return; }
     nw_op.on = true;
     SDL_Log("opening: presentation %s", nw_assets_only ? "authored" : "enhanced");
     if (live_dir) SDL_Log("opening: live files from %s", live_dir);

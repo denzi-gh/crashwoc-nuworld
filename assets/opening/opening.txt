@@ -16,7 +16,6 @@ replace levels\b\intro\intro.ptl levels\b\intro\intror.ptl
 xf_frames       40
 earth_c         -9.3115 -7.4397 -2.5826
 earth_r         6.8
-logos_r         6.8
 film_r          6.8592
 halo            1
 globe_bevel     .02
@@ -26,11 +25,6 @@ text_arc        527.3922 538.0635 -.02954 .05881
 text_y          -4.7838 6.2096
 
 ;; The sky, the sun and the ships crossing it.
-sky_live        1
-sky_scale       15
-cloud_in        .012
-cloud_out       .020
-clouds          1
 cloud_r         6.8948 7.3213
 sun             -.208 -.469 -.858
 passers         1
@@ -69,8 +63,7 @@ passer          star 600 0 330 170 165.8537 0.4739 1.8 11 1
 passer          star 260 10 40 200 165.8537 0.4739 1.6 17 5
 passer          star 520 120 300 260 165.8537 0.4265 1.5 23 13
 
-;; The logo. The skip opens at logos.ats's skip.open and lands on this frame of the logos cut.
-skip_to         800
+;; The logo. The skip opens at logos.ats's skip.open and lands where LOGOSR.TXT's skip line says.
 logo_look       1
 elec            1
 wobble          1

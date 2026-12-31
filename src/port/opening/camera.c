@@ -15,8 +15,8 @@ void nw_opening_real(const struct numtx_s *cutcam)
     if (!nw_opening_sequence_camera(&nw_op.real)) nw_op.real = *cutcam;
 }
 
-/* Apply the presentation's material assignments: direct for every material, else each slot's recipe (spacer.looks). */
-static void nw_opening_object_fx(struct NUGCUTRIGID_s *rigid, const float *direct)
+/* The object's materials wear their slots' recipes in the scene's looks (spacer.looks). */
+static void nw_opening_object_fx(struct NUGCUTRIGID_s *rigid)
 {
     struct nuinstance_s *in = rigid->special.special ? rigid->special.special->instance : NULL;
     struct nugscn_s *sc = nw_op.logos_scene;
@@ -24,14 +24,19 @@ static void nw_opening_object_fx(struct NUGCUTRIGID_s *rigid, const float *direc
     for (struct nugobj_s *g = sc->gobjs[in->objid]; g; g = g->next_gobj) {
         for (struct nugeom_s *geom = g->geom; geom; geom = geom->next) {
             if (!geom->mtl) continue;
-            if (direct) { nw_rndr_mtl_fx(geom->mtl, direct); continue; }
-            int slot = -1;
-            for (int i = 0; i < sc->nummtl; i++) if (geom->mtl == sc->mtls[i]) { slot = i; break; }
-            const float *recipe = nw_opening_scene_look(rigid->name, slot);
-            if (!recipe) continue;
-            nw_rndr_mtl_fx(geom->mtl, recipe);
+            int slot = 0;
+            while (slot < sc->nummtl && geom->mtl != sc->mtls[slot]) slot++;
+            const float *recipe = nw_opening_scene_look(rigid->name, slot < sc->nummtl ? slot : -1);
+            if (recipe) nw_rndr_mtl_fx(geom->mtl, recipe);
         }
     }
+}
+
+/* Whether the cut shows an object. */
+static bool nw_rigid_shown(const struct NUGCUTRIGID_s *rigid)
+{
+    const struct nuspecial_s *special = rigid->special.special;
+    return special && special->instance && (special->instance->flagword & 0x1);
 }
 
 /* An object flattened where it is: not seen. */
@@ -68,7 +73,7 @@ void nw_opening_rigid_rule(struct NUGCUTRIGID_s *rigid, float time, struct numtx
     if (cutworldix != 0) {
         return;
     }
-    nw_opening_object_fx(rigid, NULL); /* its materials' recipes in the scene's looks (spacer.looks), if it has any */
+    nw_opening_object_fx(rigid);
     NwOpeningPart part = nw_opening_part(rigid->name);
     if (nw_op.swapped && part == NW_OP_EARTH && *nw_op.signals.earth_mix >= 1) {
         /* earth.mix done: the station's earth stands there now (LOGOSR.CUT's "stationEarth", in its own place). */
@@ -84,16 +89,11 @@ void nw_opening_rigid_rule(struct NUGCUTRIGID_s *rigid, float time, struct numtx
            LOGOSR.CUT's "stationEarth", so the earth changes its look, not its place) its turn and whether it shows: the cut's own turn of it (tools:
            globe_carry_cut.py), the station earth's map frame carried onto the globe's now: from the film's pose in
            Universal's framing into station.cut's, spinning on its poles to a stop at the swap. */
-        nw_op.film_seen = rigid->special.special && rigid->special.special->instance &&
-                          (rigid->special.special->instance->flagword & 0x1);
-        struct numtx_s carry;
-        nw_rot_only(&carry, mtx);
-        nw_flatten(mtx);
+        nw_op.film_seen = nw_rigid_shown(rigid);
         for (int i = 0; i < 3; i++) {
-            for (int j = 0; j < 3; j++) {
-                nw_op.film_rot[i][j] = (&carry._00)[4 * i + j];
-            }
+            SDL_memcpy(nw_op.film_rot[i], &mtx->_00 + 4 * i, 3 * sizeof(float));
         }
+        nw_flatten(mtx);
         nw_op.film_mix = *nw_op.signals.earth_mix; /* earth.ats */
         nw_op.film_a = nw_op.film_seen ? 1 - nw_op.film_mix : 0;
         return;
@@ -105,8 +105,7 @@ void nw_opening_rigid_rule(struct NUGCUTRIGID_s *rigid, float time, struct numtx
            surface. The ring is the text's material's (gloss mode ring in spacer.looks), its curves universal.ats's. */
         nw_op.uis_flat = *nw_op.signals.uis_flat;
         nw_op.uis_world = *mtx; /* the film earth's shader casts its shadow */
-        nw_op.uis_seen = rigid->special.special && rigid->special.special->instance &&
-                         (rigid->special.special->instance->flagword & 0x1);
+        nw_op.uis_seen = nw_rigid_shown(rigid);
         return;
     }
     default:
@@ -122,14 +121,11 @@ void nw_opening_character_rule(struct NUGCUTCHAR_s *desc, float time, struct num
     (void)time;
     (void)native;
     (void)mtx;
-    if (!nw_opening_active() || !is_visible || !*is_visible) {
+    if (!nw_opening_active() || !is_visible || !*is_visible || nw_opening_part(desc->name) != NW_OP_LOGO) {
         return;
     }
-    NwOpeningPart part = nw_opening_part(desc->name);
-    if (part == NW_OP_LOGO) {
-        nw_title_hobj = (struct NUHGOBJ_s *)desc->character;
-    }
-    if (part == NW_OP_LOGO && !nw_opening_logo_shown()) {
+    nw_title_hobj = (struct NUHGOBJ_s *)desc->character;
+    if (!nw_opening_logo_shown()) {
         *is_visible = 0;
     }
 }

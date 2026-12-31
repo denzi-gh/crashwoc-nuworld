@@ -45,7 +45,7 @@ void nw_logos_release_clip(void)
     next_fallback = NULL;
 }
 
-static void shot_nxg_path(const char *cut, char *path, size_t size)
+void nw_logos_nxg_path(const char *cut, char *path, size_t size)
 {
     SDL_snprintf(path, size, "%.*s_nxg.cut", (int)SDL_strlen(cut) - 4, cut);
 }
@@ -62,18 +62,9 @@ void nw_logos_close(void)
 
 static bool read_title(void)
 {
-    NwTexAnimFile file;
-    NUGCUTPCERROR_s error = {0};
-    const NwTexAnimIO *io = &nw_opening_io;
-    const char *index = "levels/b/movies.txt";
-    if (!io->read(io->context, index, &file)) return false;
-    NUGCUTPCMOVIES_s *movies = NuGCutPCMoviesRead(file.bytes, file.size, index, &error);
-    io->release(io->context, &file);
     NuGCutPCMovieFree(title_movie);
-    title_movie = movies ? NuGCutPCMovieOpen(movies, 0, &nw_opening_movie_files, &error) : NULL;
-    NuGCutPCMoviesFree(movies);
+    title_movie = nw_opening_movie(0);
     const NUGCUTPCSHOT_s *logos = NuGCutPCMovieShot(title_movie, 0), *after = NuGCutPCMovieShot(title_movie, 1);
-    if (!title_movie) SDL_Log("opening: movie 0: %s", error.text);
     if (!logos || !after || NuGCutPCMovieShotCount(title_movie) != 2 || logos->beside_count != 1 ||
         SDL_snprintf(clip_path, sizeof clip_path, "%s_nxg.cut", logos->base) >= (int)sizeof clip_path ||
         SDL_strlen(clip_path) < 16) return false;
@@ -102,7 +93,7 @@ struct NUGCUTSCENE_s *nw_logos_definition(char **name)
 {
     if (*name == next_cut && next_fallback) {
         char path[sizeof next_cut];
-        shot_nxg_path(next_cut, path, sizeof(path));
+        nw_logos_nxg_path(next_cut, path, sizeof(path));
         const NUGCUTPCSHOT_s *after = NuGCutPCMovieShot(title_movie, 1);
         struct NUGCUTSCENE_s *def = after ? nw_cutpc_load(path, cast, "title", "title", after->config, after->scene)
                                           : NULL;
@@ -122,11 +113,10 @@ struct NUGCUTSCENE_s *nw_logos_definition(char **name)
     return NULL;
 }
 
-
 struct NUGCUTSCENE_s *nw_logos_beside_definition(const char *cut)
 {
     char path[sizeof beside_cut];
-    shot_nxg_path(cut, path, sizeof(path));
+    nw_logos_nxg_path(cut, path, sizeof(path));
     const NUGCUTPCSHOT_s *logos = NuGCutPCMovieShot(title_movie, 0);
     const NUGCUTPCSHOT_s *station = logos && logos->beside_count ? logos->beside[0] : NULL;
     return station ? nw_cutpc_load(path, cast, "title", "title", station->config, station->scene) : NULL;

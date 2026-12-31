@@ -61,10 +61,13 @@ void nw_opening_load_station(void)
        hidden in the file: their cuts show the ones they place). */
     nw_op.logos_scene = scn;
     nw_opening_find_jupiter(scn);
-    /* the instances the opening moves: the sky domes' panels, the cloud shells (the inner layer first), the glow */
-    nw_op.nsky = nw_space_named(scn, "skyDome", nw_op.sky, (int)SDL_arraysize(nw_op.sky));
-    nw_op.ncloud_in = nw_space_named(scn, "cloudIn", nw_op.cloud, 21);
-    nw_op.ncloud = nw_op.ncloud_in + nw_space_named(scn, "cloudOut", nw_op.cloud + nw_op.ncloud_in, 21 - nw_op.ncloud_in);
+    /* the instances the renderer's sky and clouds stand for, and the glow */
+    static const char *const replaced[] = { "skyDome", "cloudIn", "cloudOut" };
+    nw_op.nreplaced = 0;
+    for (size_t i = 0; i < SDL_arraysize(replaced); i++) {
+        nw_op.nreplaced += nw_space_named(scn, replaced[i], nw_op.replaced + nw_op.nreplaced,
+                                          (int)SDL_arraysize(nw_op.replaced) - nw_op.nreplaced);
+    }
     short glow;
     nw_op.glow = nw_space_named(scn, "stationGlow", &glow, 1) ? glow : -1;
 }
@@ -102,8 +105,7 @@ void nw_opening_find_jupiter(struct nugscn_s *sc)
    gave way to it, in the title, in the intro's station shot. */
 bool nw_opening_clouds_on(void)
 {
-    return (nw_opening.clouds != 0 || nw_opening.passers != 0) &&
-           ((cutmovie == 0 && (nw_op.swapped || nw_op.switched)) || (nw_intro.on && cutmovie == 1 && cutworldix == 0));
+    return (cutmovie == 0 && (nw_op.swapped || nw_op.switched)) || (nw_intro.on && cutmovie == 1 && cutworldix == 0);
 }
 
 /* The title's sky is up, or the intro's shot that carries it on: from here its passers-by and flyers come, their clock
@@ -156,85 +158,30 @@ float nw_opening_wide(void)
    frame when the scene is drawn (NuGScnRndr3): a frame that does not draw it has no sky. */
 static NwSky nw_sky_shown;
 
-static void nw_opening_sky_packet(const struct numtx_s *cam)
-{
-    NwSky k = { 0 };
-    k.on = nw_opening.sky_live > 0;
-    float bl = 0;
-    for (int i = 0; i < 3; i++) {
-        k.band[i] = nw_op.jupiter[i] - (&cam->_30)[i]; /* the streaked dome lay round the title's Jupiter */
-        bl += k.band[i] * k.band[i];
-    }
-    for (int i = 0; i < 3; i++) {
-        k.band[i] = bl > 0 ? k.band[i] / SDL_sqrtf(bl) : (i == 0 ? 1.0f : 0.0f);
-    }
-    if (k.on) {
-        const float *m = &cam->_00;
-        for (int i = 0; i < 3; i++) {
-            k.right[i] = m[i];
-            k.up[i] = m[4 + i];
-            k.fwd[i] = m[8 + i];
-        }
-        k.time = (float)nw_op.sky_frames / 30.0f;
-    }
-    nw_sky_shown = k;
-}
-
-/* The cloud shells turned round the earth's centre about world y by the sky's clock. */
-static void nw_opening_clouds(void)
-{
-    struct nugscn_s *sc = nw_op.station_scene;
-    if (!sc || nw_op.ncloud == 0) {
-        return;
-    }
-    if (nw_op.cloud_scene != sc) {
-        for (int i = 0; i < nw_op.ncloud; i++) {
-            nw_op.cloud_mtx[i] = sc->instances[nw_op.cloud[i]].mtx;
-        }
-        nw_op.cloud_scene = sc;
-    }
-    const float *c = nw_opening.earth_c;
-    for (int i = 0; i < nw_op.ncloud; i++) {
-        float deg = (float)nw_op.sky_frames * (i < nw_op.ncloud_in ? nw_opening.cloud_in : nw_opening.cloud_out);
-        struct numtx_s to, r, back, m = nw_op.cloud_mtx[i];
-        nw_translation(&to, -c[0], -c[1], -c[2]);
-        nw_rotation_y(&r, deg);
-        nw_translation(&back, c[0], c[1], c[2]);
-        nw_mul(&m, &m, &to);
-        nw_mul(&m, &m, &r);
-        nw_mul(&m, &m, &back);
-        sc->instances[nw_op.cloud[i]].mtx = m;
-        if (nw_opening.clouds != 0) {
-            sc->instances[nw_op.cloud[i]].flagword &= ~0x1; /* the renderer draws the clouds */
-        }
-    }
-}
-
-/* space.gsc's sky domes scaled round the camera shown from station.cut's camera's place: from anywhere they look
-   as they do from there. */
+/* The sky for the camera shown, and what the renderer draws in place of the scene's hidden: its domes, its shells. */
 void nw_opening_sky(void)
 {
     struct nugscn_s *sc = nw_op.station_scene;
     if (!sc || !nw_op.have_station_cam) {
         return;
     }
-    struct numtx_s m, scale, t;
-    nw_translation(&m, -nw_op.station_cam._30, -nw_op.station_cam._31, -nw_op.station_cam._32);
-    nw_identity(&scale);
-    scale._00 = scale._11 = scale._22 = nw_opening.sky_scale;
-    nw_mul(&m, &m, &scale);
-    nw_translation(&t, nw_op.real._30, nw_op.real._31, nw_op.real._32);
-    nw_mul(&m, &m, &t);
-    for (int i = 0; i < nw_op.nsky; i++) {
-        sc->instances[nw_op.sky[i]].mtx = m;
-        if (nw_opening.sky_live > 0) { /* hidden for the renderer's sky */
-            sc->instances[nw_op.sky[i]].flagword &= ~0x1;
-        } else {
-            sc->instances[nw_op.sky[i]].flagword |= 0x1;
-        }
+    for (int i = 0; i < nw_op.nreplaced; i++) {
+        sc->instances[nw_op.replaced[i]].flagword &= ~0x1;
     }
-    nw_opening_sky_packet(&nw_op.real);
-    nw_opening_clouds();
+    const float *m = &nw_op.real._00;
+    NwSky k = { .on = true, .time = (float)nw_op.sky_frames / 30.0f };
+    float bl = 0;
+    for (int i = 0; i < 3; i++) {
+        k.right[i] = m[i];
+        k.up[i] = m[4 + i];
+        k.fwd[i] = m[8 + i];
+        k.band[i] = nw_op.jupiter[i] - m[12 + i]; /* the streaked dome lay round the title's Jupiter */
+        bl += k.band[i] * k.band[i];
+    }
+    for (int i = 0; i < 3; i++) {
+        k.band[i] = bl > 0 ? k.band[i] / SDL_sqrtf(bl) : (i == 0 ? 1.0f : 0.0f);
+    }
+    nw_sky_shown = k;
 }
 
 /* The opening's images (RGBA), read once from the disc; none without them (the globe falls back to the station
@@ -371,9 +318,7 @@ void NuGScnRndr3(struct nugscn_s *scene)
         k->r_out = nw_opening.cloud_r[1];
         SDL_memcpy(k->sun, nw_opening.sun, sizeof(k->sun));
         k->time = (float)nw_op.sky_frames / 30.0f;
-        k->opacity = nw_opening.clouds == 0 || !nw_opening_clouds_on() ? 0.0f
-                     : nw_intro.on ? 1.0f
-                                   : *nw_op.signals.clouds; /* clouds.ats */
+        k->opacity = !nw_opening_clouds_on() ? 0.0f : nw_intro.on ? 1.0f : *nw_op.signals.clouds; /* clouds.ats */
         nw_opening_passers(k);
         nw_rndr_push(rndrstream_ptl, nw_rndr_record(NW_CMD_CLOUDS, NULL, NULL, 0));
     }

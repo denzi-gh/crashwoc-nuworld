@@ -22,22 +22,13 @@ void nw_opening_switch(void)
     }
 }
 
-/* earth.start: the station's earth (shown and carried by LOGOSR.CUT) starts blending in over the Universal one; the
-   clouds form once it stands still (clouds.ats, from earth.done). */
-void nw_opening_swap(void)
-{
-    nw_op.swapped = true;
-}
-
 /* Once a game frame: the cross-dissolve's opacity for the packets from here on. */
 void nw_opening_dissolve(void)
 {
     if (nw_go.phase != NW_GO_NONE || nw_op.xf_id == 0) {
         return;
     }
-    float u = nw_opening.xf_frames > 0 ? (float)nw_op.xf_frame / nw_opening.xf_frames : 1;
-    nw_packet_xfade(nw_op.xf_id, u >= 1 ? 0 : 1 - u * u * (3 - 2 * u));
-    nw_op.xf_frame++;
+    nw_packet_xfade(nw_op.xf_id, 1 - nw_smooth((float)nw_op.xf_frame++, 0, nw_opening.xf_frames));
 }
 
 /* Once a game frame of the title on the station: NEW GAME's way into the intro. */
@@ -56,14 +47,13 @@ void GameMusic(s32 sfx, s32 i);
 extern s32 logos_played;
 
 /* Where the skip goes and how many sky frames its hint shows: the title TXT's skip line (LOGOSR.TXT: skip on to
-   800 hint 4), else opening.txt's skip_to and four seconds. A TXT that says skip off has no skip. */
+   800 hint 4; four seconds without a hint). No skip without the line, or when it says off. */
 static bool nw_opening_skip_rule(float *to, int *hint_frames)
 {
-    bool on = true;
-    float txt_to = NAN, txt_hint = NAN;
-    if (nw_logos_skip(&on, &txt_to, &txt_hint) && !on) return false;
-    *to = isnan(txt_to) ? nw_opening.skip_to : txt_to;
-    *hint_frames = isnan(txt_hint) ? 240 : (int)(txt_hint * 60.0f);
+    bool on = false;
+    float hint = NAN;
+    if (!nw_logos_skip(&on, to, &hint) || !on || isnan(*to)) return false;
+    *hint_frames = isnan(hint) ? 240 : (int)(hint * 60.0f);
     return true;
 }
 
@@ -81,21 +71,21 @@ bool nw_opening_skip_hint(void)
 }
 
 /* TRIANGLE or START (the keyboard's ENTER) past the Konami card shows the hint for a while; pressed again while it
-   shows, the logos' first cut goes on from skip_to, the logo flying in from afar to the title (the earth's swap and
-   the camera's move made by then, as their times say): the logos' sound stops, the title's music starts there (and
-   not again at the cut's end: logos_played, as after a full play). */
+   shows, the logos' first cut goes on from the skip's frame, the logo flying in from afar to the title (the earth's
+   swap and the camera's move made by then, as their times say): the logos' sound stops, the title's music starts there
+   (and not again at the cut's end: logos_played, as after a full play). */
 #define NW_PAD_TRIANGLE 0x10u /* game/game's menu bits */
 #define NW_PAD_START 0x800u
 
 void nw_opening_skip(struct instNUGCUTSCENE_s *scene)
 {
     struct nupad_s *pad = Pad[0];
-    if (!nw_opening_skippable() || !pad || !(pad->paddata_db & (NW_PAD_TRIANGLE | NW_PAD_START))) {
-        return;
-    }
     float to;
     int hint;
-    nw_opening_skip_rule(&to, &hint);
+    if (!nw_opening_skippable() || !nw_opening_skip_rule(&to, &hint) || !pad ||
+        !(pad->paddata_db & (NW_PAD_TRIANGLE | NW_PAD_START))) {
+        return;
+    }
     if (!nw_opening_skip_hint()) {
         nw_op.skip_until = nw_op.sky_frames + hint;
         return;
@@ -168,8 +158,7 @@ void nw_opening_go(void)
     nw_go.frame++;
     int text = (int)nw_opening.go_text, wait = text + (int)nw_opening.go_wait, out = (int)nw_opening.go_frames;
     if (nw_go.frame <= text) {
-        float u = (float)nw_go.frame / (float)(text > 0 ? text : 1);
-        nw_packet_xfade(nw_go.id, 1 - u * u * (3 - 2 * u)); /* the menu's text fading */
+        nw_packet_xfade(nw_go.id, 1 - nw_smooth((float)nw_go.frame, 0, (float)text)); /* the menu's text fading */
         return;
     }
     if (nw_go.frame <= wait) {
@@ -180,8 +169,7 @@ void nw_opening_go(void)
         nw_go.id = ++nw_xf_ids;
     }
     if (nw_go.frame <= wait + out) {
-        float u = (float)(nw_go.frame - wait - 1) / (float)(out > 0 ? out : 1);
-        nw_packet_xfade(nw_go.id, 1 - u * u * (3 - 2 * u));
+        nw_packet_xfade(nw_go.id, 1 - nw_smooth((float)(nw_go.frame - wait - 1), 0, (float)out));
         return;
     }
     if (nw_intro_ready()) {
@@ -220,11 +208,9 @@ void nw_opening_reveal(void)
     }
     fadeval = 0;
     fade_rate = 0;
-    float u = nw_opening.reveal_frames > 0 ? (float)++nw_go.frame / nw_opening.reveal_frames : 1;
-    if (u >= 1) {
-        nw_packet_xfade(nw_go.id, 0);
+    float left = 1 - nw_smooth((float)++nw_go.frame, 0, nw_opening.reveal_frames);
+    nw_packet_xfade(nw_go.id, left);
+    if ((float)nw_go.frame >= nw_opening.reveal_frames) {
         nw_go.phase = NW_GO_NONE;
-        return;
     }
-    nw_packet_xfade(nw_go.id, 1 - u * u * (3 - 2 * u));
 }

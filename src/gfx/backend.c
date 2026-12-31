@@ -1359,51 +1359,6 @@ static void nw_be_particles(const NwPacket *p, const NwCmd *c)
     }
 }
 
-static bool nw_be_inverse(const float m[16], float out[16])
-{
-    float inv[16];
-    inv[0] = m[5] * m[10] * m[15] - m[5] * m[11] * m[14] - m[9] * m[6] * m[15] + m[9] * m[7] * m[14] +
-             m[13] * m[6] * m[11] - m[13] * m[7] * m[10];
-    inv[4] = -m[4] * m[10] * m[15] + m[4] * m[11] * m[14] + m[8] * m[6] * m[15] - m[8] * m[7] * m[14] -
-             m[12] * m[6] * m[11] + m[12] * m[7] * m[10];
-    inv[8] = m[4] * m[9] * m[15] - m[4] * m[11] * m[13] - m[8] * m[5] * m[15] + m[8] * m[7] * m[13] +
-             m[12] * m[5] * m[11] - m[12] * m[7] * m[9];
-    inv[12] = -m[4] * m[9] * m[14] + m[4] * m[10] * m[13] + m[8] * m[5] * m[14] - m[8] * m[6] * m[13] -
-              m[12] * m[5] * m[10] + m[12] * m[6] * m[9];
-    inv[1] = -m[1] * m[10] * m[15] + m[1] * m[11] * m[14] + m[9] * m[2] * m[15] - m[9] * m[3] * m[14] -
-             m[13] * m[2] * m[11] + m[13] * m[3] * m[10];
-    inv[5] = m[0] * m[10] * m[15] - m[0] * m[11] * m[14] - m[8] * m[2] * m[15] + m[8] * m[3] * m[14] +
-             m[12] * m[2] * m[11] - m[12] * m[3] * m[10];
-    inv[9] = -m[0] * m[9] * m[15] + m[0] * m[11] * m[13] + m[8] * m[1] * m[15] - m[8] * m[3] * m[13] -
-             m[12] * m[1] * m[11] + m[12] * m[3] * m[9];
-    inv[13] = m[0] * m[9] * m[14] - m[0] * m[10] * m[13] - m[8] * m[1] * m[14] + m[8] * m[2] * m[13] +
-              m[12] * m[1] * m[10] - m[12] * m[2] * m[9];
-    inv[2] = m[1] * m[6] * m[15] - m[1] * m[7] * m[14] - m[5] * m[2] * m[15] + m[5] * m[3] * m[14] +
-             m[13] * m[2] * m[7] - m[13] * m[3] * m[6];
-    inv[6] = -m[0] * m[6] * m[15] + m[0] * m[7] * m[14] + m[4] * m[2] * m[15] - m[4] * m[3] * m[14] -
-             m[12] * m[2] * m[7] + m[12] * m[3] * m[6];
-    inv[10] = m[0] * m[5] * m[15] - m[0] * m[7] * m[13] - m[4] * m[1] * m[15] + m[4] * m[3] * m[13] +
-              m[12] * m[1] * m[7] - m[12] * m[3] * m[5];
-    inv[14] = -m[0] * m[5] * m[14] + m[0] * m[6] * m[13] + m[4] * m[1] * m[14] - m[4] * m[2] * m[13] -
-              m[12] * m[1] * m[6] + m[12] * m[2] * m[5];
-    inv[3] = -m[1] * m[6] * m[11] + m[1] * m[7] * m[10] + m[5] * m[2] * m[11] - m[5] * m[3] * m[10] -
-             m[9] * m[2] * m[7] + m[9] * m[3] * m[6];
-    inv[7] = m[0] * m[6] * m[11] - m[0] * m[7] * m[10] - m[4] * m[2] * m[11] + m[4] * m[3] * m[10] +
-             m[8] * m[2] * m[7] - m[8] * m[3] * m[6];
-    inv[11] = -m[0] * m[5] * m[11] + m[0] * m[7] * m[9] + m[4] * m[1] * m[11] - m[4] * m[3] * m[9] -
-              m[8] * m[1] * m[7] + m[8] * m[3] * m[5];
-    inv[15] = m[0] * m[5] * m[10] - m[0] * m[6] * m[9] - m[4] * m[1] * m[10] + m[4] * m[2] * m[9] +
-              m[8] * m[1] * m[6] - m[8] * m[2] * m[5];
-    float det = m[0] * inv[0] + m[1] * inv[4] + m[2] * inv[8] + m[3] * inv[12];
-    if (det == 0.0f) {
-        return false;
-    }
-    for (int i = 0; i < 16; i++) {
-        out[i] = inv[i] / det;
-    }
-    return true;
-}
-
 static void nw_be_unproject(const float inv[16], float x, float y, float z, float w, float out[4])
 {
     for (int c = 0; c < 4; c++) {
@@ -1447,7 +1402,7 @@ static bool nw_be_gem(const NwPacket *p, const NwCmd *c, NwVuProgram program, co
     memset(&g, 0, sizeof(g));
     nw_be_screen(&p->views[c->view], nw_be.width, nw_be.height, g.vp);
     float inv[16], e[4], a[4], b[4];
-    if (!nw_be_inverse(g.vp, inv)) {
+    if (!nw_cloudvol_invert(g.vp, inv)) {
         return false;
     }
     /* The eye maps to w 0 on the axis; right and up from the screen's centre at some depth. */
@@ -2471,6 +2426,52 @@ static void nw_be_tone(const NwPacket *p, NwBeSurf *back)
 #define NW_XF_ACTIVE_TEXTURE 0x84E0
 #define NW_XF_VIEWPORT 0x0BA2
 #define NW_XF_DEPTH_WRITEMASK 0x0B72
+#define NW_XF_DEPTH_FUNC 0x0B74
+#define NW_XF_SCISSOR_BOX 0x0C10
+
+/* The GL state the opening's own passes (the cross-dissolve, the sky, the earth and its clouds) change between the
+   game's draws: read before one, put back after it, with the colour mask whole. */
+typedef struct NwGlKept {
+    GLint blend, depth, scissor, stencil, src_rgb, dst_rgb, src_a, dst_a, eq_rgb, eq_a, prog, vao, dmask, dfunc;
+    GLint vp[4], box[4];
+} NwGlKept;
+
+static void nw_be_keep(NwGlKept *s)
+{
+    glGetIntegerv(GL_BLEND, &s->blend);
+    glGetIntegerv(GL_DEPTH_TEST, &s->depth);
+    glGetIntegerv(GL_SCISSOR_TEST, &s->scissor);
+    glGetIntegerv(GL_STENCIL_TEST, &s->stencil);
+    glGetIntegerv(NW_XF_BLEND_SRC_RGB, &s->src_rgb);
+    glGetIntegerv(NW_XF_BLEND_DST_RGB, &s->dst_rgb);
+    glGetIntegerv(NW_XF_BLEND_SRC_ALPHA, &s->src_a);
+    glGetIntegerv(NW_XF_BLEND_DST_ALPHA, &s->dst_a);
+    glGetIntegerv(NW_XF_BLEND_EQUATION_RGB, &s->eq_rgb);
+    glGetIntegerv(NW_XF_BLEND_EQUATION_ALPHA, &s->eq_a);
+    glGetIntegerv(NW_XF_CURRENT_PROGRAM, &s->prog);
+    glGetIntegerv(NW_XF_VERTEX_ARRAY_BINDING, &s->vao);
+    glGetIntegerv(NW_XF_DEPTH_WRITEMASK, &s->dmask);
+    glGetIntegerv(NW_XF_DEPTH_FUNC, &s->dfunc);
+    glGetIntegerv(NW_XF_VIEWPORT, s->vp);
+    glGetIntegerv(NW_XF_SCISSOR_BOX, s->box);
+}
+
+static void nw_be_put_back(const NwGlKept *s)
+{
+    glBindVertexArray((GLuint)s->vao);
+    nw_gl_colour_use((GLuint)s->prog);
+    glBlendFuncSeparate((GLenum)s->src_rgb, (GLenum)s->dst_rgb, (GLenum)s->src_a, (GLenum)s->dst_a);
+    glBlendEquationSeparate((GLenum)s->eq_rgb, (GLenum)s->eq_a);
+    (s->blend ? glEnable : glDisable)(GL_BLEND);
+    (s->depth ? glEnable : glDisable)(GL_DEPTH_TEST);
+    (s->scissor ? glEnable : glDisable)(GL_SCISSOR_TEST);
+    (s->stencil ? glEnable : glDisable)(GL_STENCIL_TEST);
+    glDepthFunc((GLenum)s->dfunc);
+    glDepthMask(s->dmask ? GL_TRUE : GL_FALSE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glViewport(s->vp[0], s->vp[1], s->vp[2], s->vp[3]);
+    glScissor(s->box[0], s->box[1], s->box[2], s->box[3]);
+}
 
 static struct {
     NwPcTarget kept; /* transition_snapshot: the frame as it was shown, display colour whatever the scene's format */
@@ -2638,23 +2639,10 @@ static void nw_xf_draw(NwBeSurf *back, float alpha)
         return;
     }
     nw_be_resolve(back);
-    GLint blend, depth, scissor, stencil, src_rgb, dst_rgb, src_a, dst_a, eq_rgb, eq_a, prog, vao, unit, tex, dmask;
-    GLint vp[4];
-    glGetIntegerv(GL_BLEND, &blend);
-    glGetIntegerv(GL_DEPTH_TEST, &depth);
-    glGetIntegerv(GL_SCISSOR_TEST, &scissor);
-    glGetIntegerv(GL_STENCIL_TEST, &stencil);
-    glGetIntegerv(NW_XF_BLEND_SRC_RGB, &src_rgb);
-    glGetIntegerv(NW_XF_BLEND_DST_RGB, &dst_rgb);
-    glGetIntegerv(NW_XF_BLEND_SRC_ALPHA, &src_a);
-    glGetIntegerv(NW_XF_BLEND_DST_ALPHA, &dst_a);
-    glGetIntegerv(NW_XF_BLEND_EQUATION_RGB, &eq_rgb);
-    glGetIntegerv(NW_XF_BLEND_EQUATION_ALPHA, &eq_a);
-    glGetIntegerv(NW_XF_CURRENT_PROGRAM, &prog);
-    glGetIntegerv(NW_XF_VERTEX_ARRAY_BINDING, &vao);
+    NwGlKept was;
+    GLint unit, tex;
+    nw_be_keep(&was);
     glGetIntegerv(NW_XF_ACTIVE_TEXTURE, &unit);
-    glGetIntegerv(NW_XF_DEPTH_WRITEMASK, &dmask);
-    glGetIntegerv(NW_XF_VIEWPORT, vp);
     glActiveTexture(GL_TEXTURE0);
     glGetIntegerv(NW_XF_TEXTURE_BINDING_2D, &tex);
 
@@ -2675,19 +2663,9 @@ static void nw_xf_draw(NwBeSurf *back, float alpha)
     glBindVertexArray(nw_xf.vao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 
-    glBindVertexArray((GLuint)vao);
     glBindTexture(GL_TEXTURE_2D, (GLuint)tex);
     glActiveTexture((GLenum)unit);
-    nw_gl_colour_use((GLuint)prog);
-    glBlendFuncSeparate((GLenum)src_rgb, (GLenum)dst_rgb, (GLenum)src_a, (GLenum)dst_a);
-    glBlendEquationSeparate((GLenum)eq_rgb, (GLenum)eq_a);
-    (blend ? glEnable : glDisable)(GL_BLEND);
-    (depth ? glEnable : glDisable)(GL_DEPTH_TEST);
-    (scissor ? glEnable : glDisable)(GL_SCISSOR_TEST);
-    (stencil ? glEnable : glDisable)(GL_STENCIL_TEST);
-    glDepthMask(dmask ? GL_TRUE : GL_FALSE);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glViewport(vp[0], vp[1], vp[2], vp[3]);
+    nw_be_put_back(&was);
 }
 
 /* The sky (port/opening.c, NwSky): the title's live space in space.gsc's own blues (its streaked dome's, about
@@ -2860,16 +2838,8 @@ static void nw_sky_draw(int x, int y, int w, int h, int gs_w)
     if (!nw_sky_frame.on) {
         return;
     }
-    GLint blend, depth, scissor, stencil, prog, vao, dmask;
-    GLint vp[4];
-    glGetIntegerv(GL_BLEND, &blend);
-    glGetIntegerv(GL_DEPTH_TEST, &depth);
-    glGetIntegerv(GL_SCISSOR_TEST, &scissor);
-    glGetIntegerv(GL_STENCIL_TEST, &stencil);
-    glGetIntegerv(NW_XF_CURRENT_PROGRAM, &prog);
-    glGetIntegerv(NW_XF_VERTEX_ARRAY_BINDING, &vao);
-    glGetIntegerv(NW_XF_DEPTH_WRITEMASK, &dmask);
-    glGetIntegerv(NW_XF_VIEWPORT, vp);
+    NwGlKept was;
+    nw_be_keep(&was);
     glViewport(x, y, w, h);
     glDisable(GL_BLEND);
     glDisable(GL_DEPTH_TEST);
@@ -2899,33 +2869,16 @@ static void nw_sky_draw(int x, int y, int w, int h, int gs_w)
         }
         glDrawArrays(GL_TRIANGLES, 0, 3);
         nw_sky_use(NW_SKY_STAR, k, lens);
-        GLint src_rgb, dst_rgb, src_a, dst_a, eq_rgb, eq_a;
-        glGetIntegerv(NW_XF_BLEND_SRC_RGB, &src_rgb);
-        glGetIntegerv(NW_XF_BLEND_DST_RGB, &dst_rgb);
-        glGetIntegerv(NW_XF_BLEND_SRC_ALPHA, &src_a);
-        glGetIntegerv(NW_XF_BLEND_DST_ALPHA, &dst_a);
-        glGetIntegerv(NW_XF_BLEND_EQUATION_RGB, &eq_rgb);
-        glGetIntegerv(NW_XF_BLEND_EQUATION_ALPHA, &eq_a);
         glEnable(GL_BLEND);
         glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
         glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ZERO, GL_ONE);
         glBindVertexArray(nw_sky_stars.vao);
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, nw_sky_stars.count);
-        glBlendFuncSeparate((GLenum)src_rgb, (GLenum)dst_rgb, (GLenum)src_a, (GLenum)dst_a);
-        glBlendEquationSeparate((GLenum)eq_rgb, (GLenum)eq_a);
     } else if (nw_sky_program(NW_SKY_WHOLE)) {
         nw_sky_use(NW_SKY_WHOLE, k, lens);
         glDrawArrays(GL_TRIANGLES, 0, 3);
     }
-    glBindVertexArray((GLuint)vao);
-    nw_gl_colour_use((GLuint)prog);
-    (blend ? glEnable : glDisable)(GL_BLEND);
-    (depth ? glEnable : glDisable)(GL_DEPTH_TEST);
-    (scissor ? glEnable : glDisable)(GL_SCISSOR_TEST);
-    (stencil ? glEnable : glDisable)(GL_STENCIL_TEST);
-    glDepthMask(dmask ? GL_TRUE : GL_FALSE);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glViewport(vp[0], vp[1], vp[2], vp[3]);
+    nw_be_put_back(&was);
 }
 
 /* The clouds (NwClouds): for each pixel the ray through the shell round the planet, marched; the density a 3D noise
@@ -2999,21 +2952,9 @@ static bool nw_earth_program(void)
         return false;
     }
     nw_earth_gl.prog = pr;
-    nw_earth_gl.lv = glGetUniformLocation(pr, "u_lv");
-    nw_earth_gl.inv = glGetUniformLocation(pr, "u_inv");
-    nw_earth_gl.c = glGetUniformLocation(pr, "u_c");
-    nw_earth_gl.e = glGetUniformLocation(pr, "u_e");
-    nw_earth_gl.rot = glGetUniformLocation(pr, "u_rot");
-    nw_earth_gl.pass = glGetUniformLocation(pr, "u_pass");
-    nw_earth_gl.map = glGetUniformLocation(pr, "u_map");
-    nw_earth_gl.mask = glGetUniformLocation(pr, "u_mask");
-    nw_earth_gl.txt = glGetUniformLocation(pr, "u_txt");
-    nw_earth_gl.arc = glGetUniformLocation(pr, "u_arc");
-    nw_earth_gl.ty = glGetUniformLocation(pr, "u_ty");
-    nw_earth_gl.tkey = glGetUniformLocation(pr, "u_tkey");
-    nw_earth_gl.look = glGetUniformLocation(pr, "u_look");
-    nw_earth_gl.cam = glGetUniformLocation(pr, "u_cam");
-    nw_earth_gl.cap = glGetUniformLocation(pr, "u_cap");
+#define U(name) nw_earth_gl.name = glGetUniformLocation(pr, "u_" #name)
+    U(lv), U(inv), U(c), U(e), U(rot), U(pass), U(map), U(mask), U(txt), U(arc), U(ty), U(tkey), U(look), U(cam), U(cap);
+#undef U
     return true;
 }
 
@@ -3289,24 +3230,9 @@ static void nw_clouds_draw(const NwPacket *p, const NwCmd *c)
     if (!nw_inverse4(lv, inv)) {
         return;
     }
-    GLint blend, depth, scissor, stencil, prog, vao, dmask, dfunc, src_rgb, dst_rgb, src_a, dst_a, eq_rgb, eq_a;
-    GLint vp[4], box[4];
-    glGetIntegerv(NW_XF_VIEWPORT, vp);
-    glGetIntegerv(0x0C10 /* GL_SCISSOR_BOX */, box);
-    glGetIntegerv(GL_BLEND, &blend);
-    glGetIntegerv(GL_DEPTH_TEST, &depth);
-    glGetIntegerv(GL_SCISSOR_TEST, &scissor);
-    glGetIntegerv(GL_STENCIL_TEST, &stencil);
-    glGetIntegerv(NW_XF_CURRENT_PROGRAM, &prog);
-    glGetIntegerv(NW_XF_VERTEX_ARRAY_BINDING, &vao);
-    glGetIntegerv(NW_XF_DEPTH_WRITEMASK, &dmask);
-    glGetIntegerv(0x0B74 /* GL_DEPTH_FUNC */, &dfunc);
-    glGetIntegerv(NW_XF_BLEND_SRC_RGB, &src_rgb);
-    glGetIntegerv(NW_XF_BLEND_DST_RGB, &dst_rgb);
-    glGetIntegerv(NW_XF_BLEND_SRC_ALPHA, &src_a);
-    glGetIntegerv(NW_XF_BLEND_DST_ALPHA, &dst_a);
-    glGetIntegerv(NW_XF_BLEND_EQUATION_RGB, &eq_rgb);
-    glGetIntegerv(NW_XF_BLEND_EQUATION_ALPHA, &eq_a);
+    NwGlKept was;
+    nw_be_keep(&was);
+    const int *vp = was.vp;
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_FALSE);
@@ -3355,18 +3281,7 @@ static void nw_clouds_draw(const NwPacket *p, const NwCmd *c)
             nw_clouds_pass(NW_CLOUDS_WHOLE, k, lv, inv);
         }
     }
-    glBindVertexArray((GLuint)vao);
-    nw_gl_colour_use((GLuint)prog);
-    glBlendFuncSeparate((GLenum)src_rgb, (GLenum)dst_rgb, (GLenum)src_a, (GLenum)dst_a);
-    glBlendEquationSeparate((GLenum)eq_rgb, (GLenum)eq_a);
-    (blend ? glEnable : glDisable)(GL_BLEND);
-    (depth ? glEnable : glDisable)(GL_DEPTH_TEST);
-    (scissor ? glEnable : glDisable)(GL_SCISSOR_TEST);
-    (stencil ? glEnable : glDisable)(GL_STENCIL_TEST);
-    glScissor(box[0], box[1], box[2], box[3]);
-    glDepthFunc((GLenum)dfunc);
-    glDepthMask(dmask ? GL_TRUE : GL_FALSE);
-    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    nw_be_put_back(&was);
 }
 
 /* The frame's sky from its packets: the axes blended by t as the frame's objects are. */

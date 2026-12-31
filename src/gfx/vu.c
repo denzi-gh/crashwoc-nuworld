@@ -127,60 +127,23 @@ static bool nw_vu_link(NwVuProgram program, bool effects, bool ats, bool grass)
         nw_vu[program]->prog = 0;
         return SDL_SetError("vu: program: %s", log);
     }
-    nw_vu[program]->lv = glGetUniformLocation(p, "u_lv");
+#define U(name) nw_vu[program]->name = glGetUniformLocation(p, "u_" #name)
+    U(lv), U(diffuse), U(fx), U(ambient), U(lightdir), U(lightcol), U(uvoff), U(sprite), U(texmode), U(texlod),
+    U(tcc), U(rgba8), U(layer), U(atsuv), U(atsmode), U(ascolour), U(atest), U(joints), U(blend), U(uv), U(ptl),
+    U(zclut), U(zclear), U(zalpha), U(zad), U(gsblend), U(vu), U(frag), U(wave), U(filter), U(texalpha), U(zero),
+    U(black), U(world), U(vp), U(eye), U(cam), U(tint), U(gem), U(viewport);
+#undef U
     nw_vu[program]->grass_lv = glGetUniformLocation(p, "u_grass_lv[0]");
     nw_vu[program]->grass_light = glGetUniformLocation(p, "u_grass_light[0]");
     nw_vu[program]->grass_sprite = glGetUniformLocation(p, "u_grass_sprite[0]");
-    nw_vu[program]->diffuse = glGetUniformLocation(p, "u_diffuse");
-    nw_vu[program]->fx = glGetUniformLocation(p, "u_fx");
-    nw_vu[program]->ambient = glGetUniformLocation(p, "u_ambient");
-    nw_vu[program]->lightdir = glGetUniformLocation(p, "u_lightdir");
-    nw_vu[program]->lightcol = glGetUniformLocation(p, "u_lightcol");
-    nw_vu[program]->uvoff = glGetUniformLocation(p, "u_uvoff");
-    nw_vu[program]->sprite = glGetUniformLocation(p, "u_sprite");
-    nw_vu[program]->texmode = glGetUniformLocation(p, "u_texmode");
-    nw_vu[program]->texlod = glGetUniformLocation(p, "u_texlod");
-    nw_vu[program]->tcc = glGetUniformLocation(p, "u_tcc");
-    nw_vu[program]->rgba8 = glGetUniformLocation(p, "u_rgba8");
-    nw_vu[program]->layer = glGetUniformLocation(p, "u_layer");
-    nw_vu[program]->atsuv = glGetUniformLocation(p, "u_atsuv");
-    nw_vu[program]->atsmode = glGetUniformLocation(p, "u_atsmode");
-    nw_vu[program]->ascolour = glGetUniformLocation(p, "u_ascolour");
-    nw_vu[program]->atest = glGetUniformLocation(p, "u_atest");
-    nw_vu[program]->joints = glGetUniformLocation(p, "u_joints");
-    nw_vu[program]->blend = glGetUniformLocation(p, "u_blend");
-    nw_vu[program]->uv = glGetUniformLocation(p, "u_uv");
-    nw_vu[program]->ptl = glGetUniformLocation(p, "u_ptl");
-    nw_vu[program]->zclut = glGetUniformLocation(p, "u_zclut");
-    nw_vu[program]->zclear = glGetUniformLocation(p, "u_zclear");
-    nw_vu[program]->zalpha = glGetUniformLocation(p, "u_zalpha");
-    nw_vu[program]->zad = glGetUniformLocation(p, "u_zad");
-    nw_vu[program]->gsblend = glGetUniformLocation(p, "u_gsblend");
-    nw_vu[program]->vu = glGetUniformLocation(p, "u_vu");
-    nw_vu[program]->frag = glGetUniformLocation(p, "u_frag");
-    nw_vu[program]->wave = glGetUniformLocation(p, "u_wave");
-    nw_vu[program]->filter = glGetUniformLocation(p, "u_filter");
-    nw_vu[program]->texalpha = glGetUniformLocation(p, "u_texalpha");
-    nw_vu[program]->zero = glGetUniformLocation(p, "u_zero");
-    nw_vu[program]->black = glGetUniformLocation(p, "u_black");
-    nw_vu[program]->world = glGetUniformLocation(p, "u_world");
-    nw_vu[program]->vp = glGetUniformLocation(p, "u_vp");
-    nw_vu[program]->eye = glGetUniformLocation(p, "u_eye");
-    nw_vu[program]->cam = glGetUniformLocation(p, "u_cam");
-    nw_vu[program]->tint = glGetUniformLocation(p, "u_tint");
-    nw_vu[program]->gem = glGetUniformLocation(p, "u_gem");
-    nw_vu[program]->viewport = glGetUniformLocation(p, "u_viewport");
     nw_gl_colour_use(p);
-    glUniform1i(glGetUniformLocation(p, "u_tex"), 0);
-    glUniform1i(glGetUniformLocation(p, "u_array"), 10);
-    glUniform1i(glGetUniformLocation(p, "u_clut"), 1);
-    glUniform1i(glGetUniformLocation(p, "u_surf"), 2);
-    glUniform1i(glGetUniformLocation(p, "u_pool"), 3);
-    glUniform1i(glGetUniformLocation(p, "u_weights"), 4);
-    glUniform1i(glGetUniformLocation(p, "u_deltas"), 5);
-    glUniform1i(glGetUniformLocation(p, "u_depth"), 6);
-    glUniform1i(glGetUniformLocation(p, "u_zpal"), 7);
-    glUniform1i(glGetUniformLocation(p, "u_dst"), 8);
+    static const struct { const char *name; GLint unit; } samplers[] = {
+        { "u_tex", 0 }, { "u_array", 10 }, { "u_clut", 1 }, { "u_surf", 2 }, { "u_pool", 3 },
+        { "u_weights", 4 }, { "u_deltas", 5 }, { "u_depth", 6 }, { "u_zpal", 7 }, { "u_dst", 8 },
+    };
+    for (size_t i = 0; i < SDL_arraysize(samplers); i++) {
+        glUniform1i(glGetUniformLocation(p, samplers[i].name), samplers[i].unit);
+    }
     return true;
 }
 

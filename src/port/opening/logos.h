@@ -9,6 +9,8 @@ struct NUGCUTPCSCENE_s;
 struct instNUGCUTSCENE_s;
 struct csc_s;
 
+/* The NXG CUT beside a .cut. */
+void nw_logos_nxg_path(const char *cut, char *path, size_t size);
 struct NUGCUTSCENE_s *nw_intro_shot_definition(char **name);
 struct NUGCUTSCENE_s *nw_logos_definition(char **name);
 /* The titles' clock in the PC player: started with StartCutMovie, updated before their instances update

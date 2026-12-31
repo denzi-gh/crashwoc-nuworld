@@ -37,23 +37,6 @@ void nw_opening_cut_fixup(struct NUGCUTSCENE_s *def)
     }
 }
 
-static bool nw_cut_camera(struct NUGCUTSCENE_s *cut, unsigned int cam, float time, struct numtx_s *m)
-{
-    if (nw_cutpc_camera(cut, cam, time, m)) return true;
-    struct NUGCUTCAMSYS_s *def = cut ? cut->camdef : NULL;
-    if (!def || cam >= def->ncutcams || !(def->cutcams[cam].flags & 1) || !def->camanim ||
-        def->cutcams[cam].anim_ix >= def->camanim->nnodes) {
-        return false;
-    }
-    struct nuanimdata2_s *anim = def->camanim;
-    int ix = def->cutcams[cam].anim_ix;
-    struct nuanimtime_s atime;
-    NuAnimData2CalcTime(anim, time, &atime);
-    NuAnimCurve2SetApplyToMatrix(&anim->curves[anim->ncurves * ix], &anim->curveflags[anim->ncurves * ix],
-                                 anim->curvesetflags[ix], &atime, m);
-    return true;
-}
-
 /* Each frame, at the cut camera's update: the frames the cut's PtlFrame locators show. */
 void nw_opening_hold_particles(void)
 {
@@ -75,33 +58,25 @@ void nw_opening_hold_particles(void)
             continue;
         }
         NUGCUTPCLOCATORPOSE_s pose;
-        float param1 = loc->param1, param2 = loc->param2;
-        if (nw_cutpc_locator(cut, i, nw_op.time, &pose)) {
-            if (!pose.visible) continue;
-            param1 = pose.param1;
-            param2 = pose.param2;
-        } else {
-            struct nuanimtime_s atime = {0};
-            if (loc->anim) NuAnimData2CalcTime(loc->anim, nw_op.time, &atime);
-            if (!NuGCutLocatorIsVisble(loc, nw_op.time, &atime, NULL)) continue;
+        if (!nw_cutpc_locator(cut, i, nw_op.time, &pose) || !pose.visible) {
+            continue;
         }
-        int camera = (int)param1;
+        int camera = (int)pose.param1;
         int ix = LookupDebrisEffect(type->name + sizeof NW_PTL_FRAME - 1);
         struct numtx_s cam, inv;
         if (ix <= 0 || ix >= 128 || !debtab[ix] || !debtab[ix]->DmaDebTypePointer) {
             continue;
         }
-        if (param2 == 1.0f && !nw_opening_logo_shown()) {
+        if (pose.param2 == 1.0f && !nw_opening_logo_shown()) {
             nw_rndr_particle_own[n] = debtab[ix]->DmaDebTypePointer;
             nw_rndr_particle_own_hidden[n++] = true;
             continue;
         }
-        if (camera >= 0 && nw_cut_camera(cut, (unsigned int)camera, nw_op.time, &cam)) {
-            nw_inverse_rigid(&inv, &cam);
-            nw_mul(&nw_ptl_frame[n], &inv, &nw_op.real);
-        } else {
+        if (camera < 0 || !nw_cutpc_camera(cut, camera, nw_op.time, &cam)) {
             continue;
         }
+        nw_inverse_rigid(&inv, &cam);
+        nw_mul(&nw_ptl_frame[n], &inv, &nw_op.real);
         nw_rndr_particle_own[n] = debtab[ix]->DmaDebTypePointer;
         nw_rndr_particle_own_xform[n] = &nw_ptl_frame[n]._00;
         n++;

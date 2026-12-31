@@ -113,20 +113,10 @@ extern s32 Paused;
 
 static bool load_files(void)
 {
-    const NwTexAnimIO *io = &nw_opening_io;
-    NwTexAnimFile file;
-    const char *index = "levels/b/movies.txt";
-    NUGCUTPCERROR_s error = {0};
-    if (!io->read(io->context, index, &file)) return false;
-    NUGCUTPCMOVIES_s *movies = NuGCutPCMoviesRead(file.bytes, file.size, index, &error);
-    io->release(io->context, &file);
-    movie = movies ? NuGCutPCMovieOpen(movies, 1, &nw_opening_movie_files, &error) : NULL;
-    NuGCutPCMoviesFree(movies);
+    movie = nw_opening_movie(1);
     const NUGCUTPCSHOT_s *station = NuGCutPCMovieShot(movie, 0);
-    if (!station || SDL_snprintf(clip_path, sizeof(clip_path), "%s_nxg.cut", station->base) >= (int)sizeof(clip_path)) {
-        SDL_Log("opening: movie 1: %s", movie ? "path too long" : error.text);
+    if (!station || SDL_snprintf(clip_path, sizeof(clip_path), "%s_nxg.cut", station->base) >= (int)sizeof(clip_path))
         return false;
-    }
     clip = station->scene;
     config = station->config;
     for (uint32_t i = 1; i < SLOTS && i < NuGCutPCMovieShotCount(movie); i++)
@@ -136,18 +126,13 @@ static bool load_files(void)
     return NuGCutPCCameraShown(clip, 1) >= 0;
 }
 
-static void shot_nxg_path(const char *cut, char *path, size_t size)
-{
-    SDL_snprintf(path, size, "%.*s_nxg.cut", (int)SDL_strlen(cut) - 4, cut);
-}
-
 /* Only the descriptors owned by the intro may substitute a native shot here. */
 struct NUGCUTSCENE_s *nw_intro_shot_definition(char **name)
 {
     for (int i = 1; i < SLOTS && following[i]; i++) {
         if (*name != following_cuts[i]) continue;
         char path[sizeof following_cuts[i]];
-        shot_nxg_path(*name, path, sizeof(path));
+        nw_logos_nxg_path(*name, path, sizeof(path));
         struct NUGCUTSCENE_s *def = nw_cutpc_load(path, cast, "intro", "intro", following[i],
                                                  NuGCutPCMovieShot(movie, i)->scene);
         if (!def) {

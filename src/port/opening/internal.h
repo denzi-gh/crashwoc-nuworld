@@ -84,6 +84,8 @@ void nw_opening_read(void);                 /* config.c: opening.txt */
 extern const NwTexAnimIO nw_opening_io;     /* config.c: the opening's files, disc first, then built in */
 struct NUGCUTPCFILES_s;
 extern const struct NUGCUTPCFILES_s nw_opening_movie_files; /* config.c: the same files for the PC movie player */
+struct NUGCUTPCMOVIEDEF_s;
+struct NUGCUTPCMOVIEDEF_s *nw_opening_movie(int number); /* config.c: a movie of MOVIES.TXT, NULL when not there */
 
 extern bool nw_new_game_dissolve;
 extern bool nw_assets_only;
@@ -109,25 +111,23 @@ typedef struct NwOpeningState {
     struct numtx_s uis_world;     /* the film UNIVERSAL's place in the world this frame */
     bool uis_seen;                /* and whether it shows */
     float uis_flat;               /* and how flat (1 in its hold; its shadow on the globe only then) */
-    bool swapped;                 /* earth.start: the station's earth blending in, then standing for the other */
+    bool swapped;                 /* earth.start: the station's earth (shown and carried by LOGOSR.CUT) blending in over
+                                     the Universal one, then standing for it */
     uint32_t xf_id;               /* the cross-dissolve's, new at each switch */
     int xf_frame;                 /* game frames since the switch */
     struct numtx_s station_cam;
     bool have_station_cam;
     struct numtx_s real;          /* the camera shown, in the station's world */
     struct nugscn_s *logos_scene; /* the scene, while the logos play in it (NULL in the intro) */
-    short sky[160];               /* SPACER.GSC's sky domes' instances (skyDome*) */
-    int nsky;
-    short cloud[21];              /* its cloud shells' (cloudIn*, then cloudOut*) */
-    int ncloud, ncloud_in;
+    short replaced[181];          /* its instances the renderer draws in their place, hidden: the sky domes (skyDome*)
+                                     and the station earth's cloud shells (cloudIn*, cloudOut*) */
+    int nreplaced;
     int glow;                     /* its station earth's glow sprite's (stationGlow), -1 none */
     float jupiter[3];             /* where the title's Jupiter stands */
     int sky_frames;               /* the sky's clock, game frames */
     int skip_until;               /* the sky's clock the skip hint shows until */
     int passers_from;             /* the sky's clock when the station's world first showed */
     bool flyers_loaded;
-    struct numtx_s cloud_mtx[21]; /* the cloud shells' instances as the scene placed them */
-    struct nugscn_s *cloud_scene; /* whose they are */
 } NwOpeningState;
 
 extern NwOpeningState nw_op;
@@ -187,13 +187,8 @@ bool nw_opening_sequence_camera(struct numtx_s *out);
 /* Row-vector matrices, as the game's. */
 float nw_smooth(float t, float t0, float t1);
 void nw_mul(struct numtx_s *d, const struct numtx_s *a, const struct numtx_s *b); /* a then b */
-void nw_identity(struct numtx_s *m);
-void nw_translation(struct numtx_s *m, float x, float y, float z);
-void nw_rotation_y(struct numtx_s *m, float degrees);
 void nw_inverse_rigid(struct numtx_s *d, const struct numtx_s *m);
 void nw_affine_inverse(struct numtx_s *out, const struct numtx_s *m);
-float nw_len3(const float *v);
-void nw_rot_only(struct numtx_s *d, const struct numtx_s *m);
 
 /* camera.c */
 void nw_opening_real(const struct numtx_s *cutcam);
@@ -231,7 +226,6 @@ bool nw_opening_looks_load(void);           /* looks.c: the .looks files beside 
 const char *nw_opening_model(const char *path); /* config.c: a model's path as opening.txt replaces it */
 
 /* title.c */
-void nw_opening_swap(void);
 void nw_opening_switch(void);
 void nw_opening_dissolve(void);
 void nw_opening_skip(struct instNUGCUTSCENE_s *scene);
