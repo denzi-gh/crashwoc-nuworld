@@ -55,7 +55,8 @@ static bool nw_vu_load_sources(void)
 }
 
 typedef struct NwVuState {
-    GLuint prog;
+    GLuint prog, vs, fs; /* vs and fs until the build is finished */
+    bool ready;          /* finished: linked, its locations known */
     GLint lv, diffuse, fx, ambient, lightdir, lightcol, uvoff, sprite, texmode, texlod, tcc, ascolour, atest, joints, blend,
         uv, ptl, zclut, zclear, zalpha, zad, gsblend, vu, frag, wave, filter, texalpha, zero, black, rgba8, layer;
     GLint grass_lv, grass_light, grass_sprite;
@@ -63,12 +64,12 @@ typedef struct NwVuState {
 } NwVuState;
 
 /* Ordinary materials keep the retail shaders; the opening's effects (u_fx) and ATS UVs take variants of their own,
-   linked when first used: effects bit 0, ATS bit 1. */
+   linked when first used or started ahead (nw_vu_effects_start): effects bit 0, ATS bit 1. */
 static NwVuState nw_vu_variants[5][NW_VU_PROGRAMS];
 static NwVuState *nw_vu[NW_VU_PROGRAMS];
 static NwTexFilter nw_vu_filter_mode;
 
-/* A source (NW_VU_SOURCE_*) under the program's defines. */
+/* A source (NW_VU_SOURCE_*) under the program's defines, its build started: nw_vu_check says how it went. */
 static GLuint nw_vu_shader(GLenum type, NwVuProgram program, size_t source, bool effects, bool ats, bool grass)
 {
     static const char *const names[NW_VU_PROGRAMS] = { "TRIC",    "TRICU", "TRICA", "TRICDV",  "FACEON",
@@ -87,46 +88,75 @@ static GLuint nw_vu_shader(GLenum type, NwVuProgram program, size_t source, bool
     const GLchar *parts[] = { head, nw_vu_sources[source].text };
     const GLint lengths[] = { -1, (GLint)nw_vu_sources[source].size };
     GLuint s = glCreateShader(type);
-    GLint ok = 0;
     nw_gl_colour_source(s, type, 2, parts, lengths);
     glCompileShader(s);
-    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[1024] = "";
-        glGetShaderInfoLog(s, sizeof(log), NULL, log);
-        SDL_SetError("vu: %s (%s): %s", nw_vu_sources[source].name, names[program], log);
-        glDeleteShader(s);
-        return 0;
-    }
     return s;
 }
 
-static bool nw_vu_link(NwVuProgram program, bool effects, bool ats, bool grass)
+/* Two shaders into a program, its link started. */
+static GLuint nw_vu_join(GLuint vs, GLuint fs)
 {
-    nw_vu[program] = &nw_vu_variants[grass ? 4 : effects + 2 * ats][program];
-    GLuint vs = nw_vu_shader(GL_VERTEX_SHADER, program, NW_VU_SOURCE_VS, effects, ats, grass);
-    bool gem = program == NW_VU_GEM || program == NW_VU_SKNGEM;
-    GLuint fs = vs ? nw_vu_shader(GL_FRAGMENT_SHADER, program, gem ? NW_VU_SOURCE_GEM : NW_VU_SOURCE_FS, effects, ats, grass)
-                   : 0;
-    if (!fs) {
-        glDeleteShader(vs);
-        return false;
-    }
-    GLint ok = 0;
-    GLuint p = nw_vu[program]->prog = glCreateProgram();
+    GLuint p = glCreateProgram();
     glAttachShader(p, vs);
     glAttachShader(p, fs);
     glLinkProgram(p);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
+    return p;
+}
+
+/* How the build of p went, waiting for it. Its shaders go; false: p too, and why in SDL_GetError. */
+static bool nw_vu_check(GLuint p, GLuint vs, GLuint fs, NwVuProgram program)
+{
+    GLint ok = 0;
     glGetProgramiv(p, GL_LINK_STATUS, &ok);
     if (!ok) {
         char log[1024] = "";
-        glGetProgramInfoLog(p, sizeof(log), NULL, log);
+        GLint compiled = 0;
+        glGetShaderiv(vs, GL_COMPILE_STATUS, &compiled);
+        GLuint bad = compiled ? fs : vs;
+        glGetShaderiv(bad, GL_COMPILE_STATUS, &compiled);
+        if (compiled) {
+            glGetProgramInfoLog(p, sizeof(log), NULL, log);
+        } else {
+            glGetShaderInfoLog(bad, sizeof(log), NULL, log);
+        }
+        SDL_SetError("vu: program %d%s: %s", (int)program,
+                     compiled ? "" : bad == vs ? ", its vertex shader" : ", its fragment shader", log);
         nw_gl_colour_delete(p);
-        nw_vu[program]->prog = 0;
-        return SDL_SetError("vu: program: %s", log);
     }
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    return ok != 0;
+}
+
+static NwVuState *nw_vu_variant(NwVuProgram program, bool effects, bool ats, bool grass)
+{
+    return &nw_vu_variants[grass ? 4 : effects + 2 * ats][program];
+}
+
+static void nw_vu_start(NwVuProgram program, bool effects, bool ats, bool grass)
+{
+    NwVuState *state = nw_vu_variant(program, effects, ats, grass);
+    if (state->prog) {
+        return;
+    }
+    bool gem = program == NW_VU_GEM || program == NW_VU_SKNGEM;
+    state->vs = nw_vu_shader(GL_VERTEX_SHADER, program, NW_VU_SOURCE_VS, effects, ats, grass);
+    state->fs = nw_vu_shader(GL_FRAGMENT_SHADER, program, gem ? NW_VU_SOURCE_GEM : NW_VU_SOURCE_FS, effects, ats, grass);
+    state->prog = nw_vu_join(state->vs, state->fs);
+}
+
+/* A variant ready to draw with: finishes the build started, or makes it now. */
+static bool nw_vu_link(NwVuProgram program, bool effects, bool ats, bool grass)
+{
+    nw_vu_start(program, effects, ats, grass);
+    NwVuState *state = nw_vu[program] = nw_vu_variant(program, effects, ats, grass);
+    GLuint p = state->prog;
+    if (!nw_vu_check(p, state->vs, state->fs, program)) {
+        SDL_zerop(state);
+        return false;
+    }
+    state->vs = state->fs = 0;
+    state->ready = true;
 #define U(name) nw_vu[program]->name = glGetUniformLocation(p, "u_" #name)
     U(lv), U(diffuse), U(fx), U(ambient), U(lightdir), U(lightcol), U(uvoff), U(sprite), U(texmode), U(texlod),
     U(tcc), U(rgba8), U(layer), U(atsuv), U(atsmode), U(ascolour), U(atest), U(joints), U(blend), U(uv), U(ptl),
@@ -148,33 +178,26 @@ static bool nw_vu_link(NwVuProgram program, bool effects, bool ats, bool grass)
 }
 
 static struct {
-    GLuint prog;
+    GLuint prog, vs, fs;
     GLint lv, joints, blend;
 } nw_vu_sil[2];
 
-static bool nw_vu_silhouette_link(bool skin)
+static void nw_vu_silhouette_start(bool skin)
 {
     NwVuProgram program = skin ? NW_VU_SKIN : NW_VU_TRICU;
-    GLuint vs = nw_vu_shader(GL_VERTEX_SHADER, program, NW_VU_SOURCE_VS, false, false, false);
-    GLuint fs = vs ? nw_vu_shader(GL_FRAGMENT_SHADER, program, NW_VU_SOURCE_SILHOUETTE, false, false, false)
-                   : 0;
-    if (!fs) {
-        glDeleteShader(vs);
+    nw_vu_sil[skin].vs = nw_vu_shader(GL_VERTEX_SHADER, program, NW_VU_SOURCE_VS, false, false, false);
+    nw_vu_sil[skin].fs = nw_vu_shader(GL_FRAGMENT_SHADER, program, NW_VU_SOURCE_SILHOUETTE, false, false, false);
+    nw_vu_sil[skin].prog = nw_vu_join(nw_vu_sil[skin].vs, nw_vu_sil[skin].fs);
+}
+
+static bool nw_vu_silhouette_link(bool skin)
+{
+    GLuint p = nw_vu_sil[skin].prog;
+    if (!nw_vu_check(p, nw_vu_sil[skin].vs, nw_vu_sil[skin].fs, skin ? NW_VU_SKIN : NW_VU_TRICU)) {
+        SDL_zero(nw_vu_sil[skin]);
         return false;
     }
-    GLint ok = 0;
-    GLuint p = nw_vu_sil[skin].prog = glCreateProgram();
-    glAttachShader(p, vs);
-    glAttachShader(p, fs);
-    glLinkProgram(p);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
-    glGetProgramiv(p, GL_LINK_STATUS, &ok);
-    if (!ok) {
-        char log[1024] = "";
-        glGetProgramInfoLog(p, sizeof(log), NULL, log);
-        return SDL_SetError("vu: program: %s", log);
-    }
+    nw_vu_sil[skin].vs = nw_vu_sil[skin].fs = 0;
     nw_vu_sil[skin].lv = glGetUniformLocation(p, "u_lv");
     nw_vu_sil[skin].joints = glGetUniformLocation(p, "u_joints");
     nw_vu_sil[skin].blend = glGetUniformLocation(p, "u_blend");
@@ -193,7 +216,17 @@ bool nw_vu_init(void)
         nw_vu_shutdown();
         return false;
     }
+    /* Every build started before the first is asked for: the driver makes them side by side. */
     for (int i = 0; i < NW_VU_PROGRAMS; i++) {
+        nw_vu_start((NwVuProgram)i, false, false, false);
+    }
+    nw_vu_silhouette_start(false);
+    nw_vu_silhouette_start(true);
+    for (int i = 0; i < NW_VU_PROGRAMS; i++) {
+        while (!nw_gl_built(nw_vu_variants[0][i].prog)) {
+            SDL_PumpEvents(); /* the window answers the system meanwhile */
+            SDL_Delay(1);
+        }
         if (!nw_vu_link((NwVuProgram)i, false, false, false)) {
             nw_vu_shutdown();
             return false;
@@ -206,14 +239,24 @@ bool nw_vu_init(void)
     return true;
 }
 
+void nw_vu_effects_start(void)
+{
+    /* The programs of the opening's effects: the logo's parts and UNIVERSAL's letters. */
+    nw_vu_start(NW_VU_TRIC, true, false, false);
+    nw_vu_start(NW_VU_TRICU, true, false, false);
+}
+
 void nw_vu_shutdown(void)
 {
     nw_tex_set_max_side(0);
     nw_tex_set_max_layers(0);
     for (int i = 0; i < NW_VU_PROGRAMS; i++) {
         for (int variant = 0; variant < (int)SDL_arraysize(nw_vu_variants); variant++) {
-            nw_gl_colour_delete(nw_vu_variants[variant][i].prog);
-            nw_vu_variants[variant][i].prog = 0;
+            NwVuState *state = &nw_vu_variants[variant][i];
+            nw_gl_colour_delete(state->prog);
+            glDeleteShader(state->vs);
+            glDeleteShader(state->fs);
+            SDL_zerop(state);
         }
         nw_vu[i] = NULL;
     }
@@ -224,7 +267,9 @@ void nw_vu_shutdown(void)
     }
     for (int i = 0; i < 2; i++) {
         nw_gl_colour_delete(nw_vu_sil[i].prog);
-        nw_vu_sil[i].prog = 0;
+        glDeleteShader(nw_vu_sil[i].vs);
+        glDeleteShader(nw_vu_sil[i].fs);
+        SDL_zero(nw_vu_sil[i]);
     }
 }
 
@@ -283,7 +328,7 @@ void nw_vu_waves(const float waves[32][4])
     for (int program = NW_VU_WATER; program <= NW_VU_WATERUV; program++) {
         for (int variant = 0; variant < (int)SDL_arraysize(nw_vu_variants); variant++) {
             const NwVuState *state = &nw_vu_variants[variant][program];
-            if (state->prog) {
+            if (state->ready) {
                 nw_gl_colour_use(state->prog);
                 glUniform4fv(state->wave, 32, waves[0]);
             }
@@ -317,9 +362,8 @@ static uint32_t vu_use(NwVuProgram program, const NwVuObject *o, const NwVuMater
                    program != NW_VU_GEM && program != NW_VU_SKNGEM;
     bool ats = m->uv.binding != 0;
     int variant = grass ? 4 : effects + 2 * ats;
-    if (!nw_vu_variants[variant][program].prog && !nw_vu_link(program, effects, ats, grass)) {
+    if (!nw_vu_variants[variant][program].ready && !nw_vu_link(program, effects, ats, grass)) {
         SDL_Log("vu: effect program: %s", SDL_GetError());
-        nw_vu_variants[variant][program].prog = 0;
         return 0;
     }
     nw_vu[program] = &nw_vu_variants[variant][program];

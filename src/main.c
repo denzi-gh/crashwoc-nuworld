@@ -1256,6 +1256,9 @@ static int nw_boot(const char *data_dir, int hardware_speed, float aspect, NwPla
     if (window) {
         platform = *window;
     }
+    if (nw_opening_enabled()) {
+        nw_backend_opening_start();
+    }
     if (nw_run_retail()) {
         nw_log_info(NW_LOG_APP, "%s plays the retail game: no [game] switches",
                     nw_pad_script ? "--pad-script" : "--revision 1.03");
@@ -1495,6 +1498,9 @@ static int nw_capture(const char *data_dir, const char *list, const char *dir, c
     if (code || !nw_window_open(&platform, data_dir)) {
         SDL_free(out);
         return code ? code : 1;
+    }
+    if (nw_opening_enabled()) {
+        nw_backend_opening_start();
     }
     SDL_HideWindow(platform.window);
     SDL_GL_SetSwapInterval(0);

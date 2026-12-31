@@ -6,6 +6,7 @@
 #include <stdint.h>
 
 #include "gfx/gem.h"
+#include "gfx/meteor.h"
 #include "gfx/mtl.h"
 #include "gfx/pcfx.h"
 #include "gfx/pclit.h"
@@ -303,6 +304,7 @@ typedef struct NwClouds {
     float opacity; /* 0 to 1 */
     /* passers-by: kind (0 none, 1 comet, 2 shooting star, 3 saucer), size, position xyz, heading xyz (unit) */
     float fx[4][8];
+    NwMeteor meteor; /* and the burning rock that crosses now and then (gfx/meteor.h) */
     /* the opening's Universal globe (port/opening) over the station earth's tiles, its halo */
     float film_a;        /* its opacity, 0 none */
     float film_r;        /* its sphere's radius round centre (just outside the tiles) */

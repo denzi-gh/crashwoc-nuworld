@@ -155,7 +155,7 @@ set(nw_game_sources ${nw_dataimage} src/gfx/dma.c src/gfx/fx2.c src/gfx/nulight.
   src/port/capture.c src/port/disc.c src/port/dump.c src/port/ps2video.c src/port/saves.c src/port/scene.c src/port/shadcom.c
   src/port/silhouette.c src/port/signals.c src/port/cutrules.c
   src/port/animpc.c src/port/animpc_objects.c src/port/animpc_tables.c src/port/atspc.c src/port/objpc.c src/port/objpc_native.c src/port/grasspc.c src/port/lightpc.c src/port/lightpc_anim.c src/port/lightpc_eval.c src/port/skypc.c src/port/ptlpcbridge.c src/port/autosave.c src/port/cloudfx.c src/port/cloudscn.c src/port/ukauka.c src/port/crate.c src/port/cutstart.c src/port/cutplay.c src/port/lookfile.c
-  src/port/opening/opening.c src/port/opening/camera.c src/port/opening/world.c src/port/opening/flyers.c src/port/opening/intro.c src/port/opening/logos.c src/port/cutpc/cutpc.c src/port/cutpc/movies.c
+  src/port/opening/opening.c src/port/opening/camera.c src/port/opening/world.c src/port/opening/flyers.c src/port/opening/meteor.c src/port/opening/intro.c src/port/opening/logos.c src/port/cutpc/cutpc.c src/port/cutpc/movies.c
   src/port/opening/particles.c src/port/opening/title.c src/port/opening/config.c src/port/opening/looks.c src/port/font3d.c src/port/menu.c src/port/nameentry.c src/port/names.c src/port/savemenu.c src/port/nubridge.c src/port/terrain.c src/port/terrainpc_bridge.c src/port/terrainpc_stats.c src/port/gscnpc_bridge.c
   src/port/text.c src/port/subtitles.c src/port/trace.c src/port/wide.c
   src/gameplay/ai.c src/gameplay/air.c src/gameplay/airindicator.c src/gameplay/atlasphere.c src/gameplay/bosscut.c src/gameplay/bosshealth.c
@@ -205,7 +205,7 @@ target_link_libraries(nuworld_game PUBLIC $<LINK_ONLY:nuworld_data> nuworld_audi
   nuworld_vfs nuworld_script nuworld_gcutpc nuworld_terrainpc nuworld_ptlpc nuworld_gsp nuworld_hgp nuworld_skypc)
 target_link_libraries(crashwoc-nuworld PRIVATE $<LINK_LIBRARY:WHOLE_ARCHIVE,nuworld_game>)
 # The renderer draws the game thread's frame packets, so it comes with the decomp.
-target_sources(crashwoc-nuworld PRIVATE src/frontend/cheatpanel.c src/frontend/controlpanel.c src/frontend/profiles.c src/frontend/saveexport.c src/frontend/saveimport.c src/frontend/video.c src/gfx/backend.c src/gfx/pclit.c src/gfx/pcprog.c src/gfx/postfx.c src/gfx/pcshadow.c src/gfx/pcshadow_point.c src/gfx/pcworld.c src/gfx/pcvolume.c src/gfx/pcsky.c src/gfx/pcfx.c src/gfx/pctarget.c src/gfx/pcptl.c src/gfx/scenepc.c src/gfx/modelpc.c src/gfx/modelpcfx.c src/gfx/ukaaura.c src/gfx/view.c src/platform/input.c)
+target_sources(crashwoc-nuworld PRIVATE src/frontend/cheatpanel.c src/frontend/controlpanel.c src/frontend/profiles.c src/frontend/saveexport.c src/frontend/saveimport.c src/frontend/video.c src/gfx/backend.c src/gfx/pclit.c src/gfx/pcprog.c src/gfx/postfx.c src/gfx/pcshadow.c src/gfx/pcshadow_point.c src/gfx/pcworld.c src/gfx/pcvolume.c src/gfx/pcsky.c src/gfx/pcfx.c src/gfx/pctarget.c src/gfx/pcptl.c src/gfx/scenepc.c src/gfx/modelpc.c src/gfx/modelpcfx.c src/gfx/ukaaura.c src/gfx/meteor.c src/gfx/view.c src/platform/input.c)
 file(GLOB nw_preview_pngs CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/assets/previews/*.png)
 add_custom_command(OUTPUT ${nw_gen}/previews_manifest.c
   COMMAND ${Python3_EXECUTABLE} ${nw_tools}/previews_manifest.py ${CMAKE_CURRENT_SOURCE_DIR}/assets/previews

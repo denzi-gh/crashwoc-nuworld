@@ -63,6 +63,20 @@ passer          star 600 0 330 170 165.8537 0.4739 1.8 11 1
 passer          star 260 10 40 200 165.8537 0.4739 1.6 17 5
 passer          star 520 120 300 260 165.8537 0.4265 1.5 23 13
 
+;; The meteor: now and then a burning rock crosses fast behind the station and the earth. It waits for the ships' gaps.
+meteor          1               ;; 0: none
+meteor_size     .95             ;; the rock's radius, world units
+meteor_secs     1.9             ;; seconds from one end of its way to the other
+meteor_trail    1.5             ;; seconds its trail hangs where it passed
+meteor_spin     .8              ;; the rock's turns a second
+meteor_first    12              ;; seconds after the station shows, at the earliest
+meteor_every    30 60           ;; seconds between two: any time from the first to the second
+;; Its ways, as the ships': from x y depth, to x y depth.
+meteor_way      800 -90 46      -160 420 40     ;; from the top right, behind the logo, then the earth
+meteor_way      -170 20 52      810 330 42      ;; from the left, behind the logo, out on the right
+meteor_way      330 -110 40     820 330 50      ;; from the top, past the station
+meteor_way      820 90 44       -170 330 50     ;; from the right, low behind the logo, over the earth's edge
+
 ;; The logo. The skip opens at logos.ats's skip.open and lands where LOGOSR.TXT's skip line says.
 logo_look       1
 elec            1

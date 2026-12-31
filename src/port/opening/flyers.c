@@ -51,11 +51,7 @@ static void nw_flyer_way(int way, int pass, float depth, float a[3], float b[3],
 {
     const float *w = &nw_lists.way[way].x0;
     float bow = nw_opening.flyer_bow[(pass & 1) ? 0 : 1];
-    /* the ends past the sides stay past them on a picture wider than 16:9, which the ways were laid for */
-    float more = fmaxf((nw_opening_wide() - 4.0f / 3.0f) * 320.0f, 0.0f), x[2];
-    for (int e = 0; e < 2; e++) {
-        x[e] = w[3 * e] < 0 ? w[3 * e] - more : w[3 * e] > 640 ? w[3 * e] + more : w[3 * e];
-    }
+    float x[2] = { nw_opening_side(w[0]), nw_opening_side(w[3]) };
     nw_opening_view_point(&nw_op.station_cam, x[0], w[1], w[2] * depth, a);
     nw_opening_view_point(&nw_op.station_cam, x[1], w[4], w[5] * depth, b);
     nw_opening_view_point(&nw_op.station_cam, (x[0] + x[1]) * 0.5f, (w[1] + w[4]) * 0.5f,

@@ -154,6 +154,14 @@ float nw_opening_wide(void)
     return (float)nw_wide_width() / 640.0f;
 }
 
+/* An end of a way across the title's view (x of 640): past the picture's side, it stays past it on a picture wider than
+   16:9, which the ways were laid for. */
+float nw_opening_side(float x)
+{
+    float more = fmaxf((nw_opening_wide() - 4.0f / 3.0f) * 320.0f, 0.0f);
+    return x < 0 ? x - more : x > 640 ? x + more : x;
+}
+
 /* The renderer's sky from the camera shown (its rows: right, up, forward), made at the camera's update and given to the
    frame when the scene is drawn (NuGScnRndr3): a frame that does not draw it has no sky. */
 static NwSky nw_sky_shown;
@@ -320,6 +328,7 @@ void NuGScnRndr3(struct nugscn_s *scene)
         k->time = (float)nw_op.sky_frames / 30.0f;
         k->opacity = !nw_opening_clouds_on() ? 0.0f : nw_intro.on ? 1.0f : *nw_op.signals.clouds; /* clouds.ats */
         nw_opening_passers(k);
+        nw_opening_meteor(&k->meteor);
         nw_rndr_push(rndrstream_ptl, nw_rndr_record(NW_CMD_CLOUDS, NULL, NULL, 0));
     }
 }

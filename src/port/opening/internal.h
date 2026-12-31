@@ -160,12 +160,14 @@ extern NwIntro nw_intro;
    camera's view, 640 x 512: from x y depth, to x y depth) and its sky's passers-by (1 comet, 2 shooting star, 3 saucer;
    four at most, as the renderer's earth pass draws). */
 typedef struct { int kind; float x0, y0, x1, y1, depth, size, secs, period, offset; } NwPasser;
+typedef struct { float x0, y0, d0, x1, y1, d1; } NwMeteorWay; /* the meteor's ways, as the ships' */
 typedef struct {
     struct { char path[128]; bool anim; } model[8];
     char anim[128];
     struct { float x0, y0, d0, x1, y1, d1; } way[8];
     NwPasser passer[4];
-    int models, ways, passers;
+    NwMeteorWay meteor_way[8];
+    int models, ways, passers, meteor_ways;
 } NwOpeningLists;
 extern NwOpeningLists nw_lists;
 
@@ -207,12 +209,16 @@ bool nw_opening_clouds_on(void);
 bool nw_opening_sky_open(void);
 void nw_opening_passers(NwClouds *k);
 float nw_opening_wide(void);
+float nw_opening_side(float x);
 void nw_opening_sky(void);
 void nw_opening_intro_frame(void);
 
 /* flyers.c */
 void nw_opening_load_flyers(void);
 void nw_opening_draw_flyers(void);
+
+/* meteor.c */
+void nw_opening_meteor(NwMeteor *m);
 
 /* particles.c */
 void nw_opening_hold_particles(void);

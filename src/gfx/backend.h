@@ -18,6 +18,9 @@ typedef struct NwRenderOptions {
 } NwRenderOptions;
 
 bool nw_backend_init(void);
+/* The opening is to play: the programs its scenes draw with start to build now, beside the loading and the first logos,
+   not each at its first draw, where the picture would stand still for it. */
+void nw_backend_opening_start(void);
 /* Wireframe and Screenshot, registered after the caller's own debug menus. */
 void nw_backend_debug_menu(void);
 void nw_backend_shutdown(void);

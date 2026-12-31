@@ -8,6 +8,32 @@
 NW_GL_FUNCTIONS(NW_GL_DEFINE)
 #undef NW_GL_DEFINE
 
+#define NW_GL_COMPLETION_STATUS 0x91B1
+static bool build_threads; /* the driver answers NW_GL_COMPLETION_STATUS */
+
+/* All the threads the driver wants for building programs. */
+static void build_threads_load(void)
+{
+    typedef void(NW_GLAPI * MaxThreads)(GLuint count);
+    bool khr = SDL_GL_ExtensionSupported("GL_KHR_parallel_shader_compile");
+    build_threads = khr || SDL_GL_ExtensionSupported("GL_ARB_parallel_shader_compile");
+    MaxThreads most = build_threads ? (MaxThreads)SDL_GL_GetProcAddress(khr ? "glMaxShaderCompilerThreadsKHR"
+                                                                            : "glMaxShaderCompilerThreadsARB")
+                                    : NULL;
+    if (most) {
+        most(0xFFFFFFFFu);
+    }
+}
+
+bool nw_gl_built(GLuint program)
+{
+    GLint done = 1;
+    if (build_threads && program) {
+        glGetProgramiv(program, NW_GL_COMPLETION_STATUS, &done);
+    }
+    return done != 0;
+}
+
 bool nw_gl_load(void)
 {
     nw_gl_colour_reset();
@@ -20,6 +46,7 @@ bool nw_gl_load(void)
     }
     NW_GL_FUNCTIONS(NW_GL_LOAD)
 #undef NW_GL_LOAD
+    build_threads_load();
     return ok;
 }
 

@@ -382,6 +382,10 @@ void nw_gl_colour_reset(void);
 /* The fog the draws that follow take by their own depth, each fragment's: the scene behind them has its fog already
    (docs/formats/sky.md). Every colour program holds it; a draw takes it only when it says how it blends, after its
    program is bound (nw_gl_colour_use leaves it with none). NULL: no fog from here on. */
+/* Whether a program linked has finished building: its driver may build on threads of its own (KHR_parallel_shader_compile)
+   for as long as nothing asks how it went, which waits. True too where the driver cannot say. */
+bool nw_gl_built(GLuint program);
+
 typedef struct NwGlFog {
     int model;             /* 1 cosine by view depth, 2 exponential by distance */
     float colour[3];       /* linear */

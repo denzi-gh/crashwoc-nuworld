@@ -129,7 +129,9 @@ static bool valid_value(const Param *p, const float *values)
     if (p->v == nw_opening.cloud_r) return v > 0 && values[1] > v;
     if (p->v == nw_opening.text_arc) return values[1] > 0 && values[3] != 0;
     if (p->v == nw_opening.text_y) return values[1] != 0;
-    if (p->v == &nw_opening.earth_r || p->v == &nw_opening.film_r || p->v == &nw_opening.flyer_pass) return v > 0;
+    if (p->v == &nw_opening.earth_r || p->v == &nw_opening.film_r || p->v == &nw_opening.flyer_pass ||
+        p->v == &nw_opening.meteor_secs || p->v == &nw_opening.meteor_trail) return v > 0;
+    if (p->v == nw_opening.meteor_every) return v > 0 && values[1] >= v;
     if (p->v == nw_opening.ox_frames) return values[1] > v;
     if (p->v == &nw_opening.ox_shots || p->v == &nw_opening.go_text ||
         p->v == &nw_opening.go_wait || p->v == &nw_opening.go_frames)
@@ -282,7 +284,7 @@ static bool on_event(NUCOREPCTXT_s *txt, void *target)
 }
 
 /* A new entry of a list, its index; -1 when full. A file's first line of a list replaces what an earlier file gave. */
-static int reading_file, list_file[3];
+static int reading_file, list_file[4];
 
 static int list_add(NUCOREPCTXT_s *txt, int list, int *count, int max)
 {
@@ -340,6 +342,15 @@ static bool passer(NUCOREPCTXT_s *txt, void *target)
            NuCorePCTxtFail(txt, "expected passer comet|star|saucer x y x y depth size seconds every first");
 }
 
+/* meteor_way FROMx FROMy FROMdepth TOx TOy TOdepth */
+static bool meteor_way(NUCOREPCTXT_s *txt, void *target)
+{
+    (void)target;
+    int i = list_add(txt, 3, &nw_lists.meteor_ways, 8);
+    return i >= 0 && (numbers(txt, &nw_lists.meteor_way[i].x0, 6) ||
+                      NuCorePCTxtFail(txt, "expected meteor_way x y depth x y depth"));
+}
+
 /* The settings files' words; a later line of the same word replaces or adds to the one before. */
 static const NUCOREPCWORD_s words[] = {
 #define SCALAR(f) {.name = #f, .read = read_param, .repeat = true},
@@ -350,7 +361,7 @@ static const NUCOREPCWORD_s words[] = {
 #define COMMAND(name, function) {name, function, NULL, NULL, true}
     COMMAND("presentation", presentation), COMMAND("replace", replace_asset), COMMAND("on", on_event),
     COMMAND("flyer_model", flyer_model), COMMAND("flyer_anim", flyer_anim), COMMAND("flyer_way", flyer_way),
-    COMMAND("passer", passer),
+    COMMAND("passer", passer), COMMAND("meteor_way", meteor_way),
 #undef COMMAND
 };
 static const NUCOREPCVOCABULARY_s vocabulary = {words, SDL_arraysize(words)};

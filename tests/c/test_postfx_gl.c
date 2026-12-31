@@ -6,6 +6,7 @@
 #include <string.h>
 #include <SDL3/SDL.h>
 #include "gfx/gl.h"
+#include "gfx/pcprog.h"
 #include "gfx/postfx.h"
 
 #define CHECK(c)                                                                                             \
@@ -289,6 +290,29 @@ static int exercise(void)
     puts("postfx-gl: bloom threshold, HDR energy, spread, alpha and combined effects passed");
     return 0;
 }
+/* A build started ahead is the one handed over, once; one that cannot be made gives none; the rest can be dropped. */
+static int builds_ahead(void)
+{
+    nw_pc_program_raw_start("post.vert.glsl", "postmeter.frag.glsl");
+    nw_pc_program_raw_start("post.vert.glsl", "postmeter.frag.glsl");
+    nw_pc_program_raw_start("post.vert.glsl", "no such shader");
+    nw_pc_program_start("cloudvol.vert.glsl", "cloudvol.frag.glsl", NULL, false);
+    GLuint first = nw_pc_program_raw("post.vert.glsl", "postmeter.frag.glsl");
+    GLuint second = nw_pc_program_raw("post.vert.glsl", "postmeter.frag.glsl");
+    CHECK(first && second && first != second && nw_gl_built(first));
+    CHECK(glGetUniformLocation(first, "u_source") >= 0 && glGetUniformLocation(second, "u_source") >= 0);
+    CHECK(!nw_pc_program_raw("post.vert.glsl", "no such shader"));
+    nw_gl_colour_delete(first);
+    nw_gl_colour_delete(second);
+    nw_pc_program_shutdown();
+    GLuint again = nw_pc_program("cloudvol.vert.glsl", "cloudvol.frag.glsl", NULL, false);
+    CHECK(again);
+    nw_gl_colour_delete(again);
+    nw_postfx_start(); /* for exercise() */
+    CHECK(glGetError() == GL_NO_ERROR);
+    puts("postfx-gl: programs built ahead passed");
+    return 0;
+}
 int main(void)
 {
     if (!SDL_Init(SDL_INIT_VIDEO))
@@ -308,7 +332,8 @@ int main(void)
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_BLEND);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    int result = exercise();
+    int result = builds_ahead();
+    result = result ? result : exercise();
     nw_postfx_shutdown();
     glDeleteFramebuffers(1, &read_fbo);
     glDeleteTextures(1, &image);

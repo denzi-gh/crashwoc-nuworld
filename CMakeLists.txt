@@ -198,6 +198,10 @@ set(nw_shader_files
   ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/pcptl.frag.glsl
   ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/ukaaura.vert.glsl
   ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/ukaaura.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/meteorrock.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/meteorrock.frag.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/meteortrail.vert.glsl
+  ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/meteortrail.frag.glsl
   ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/scenepc.vert.glsl
   ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/scenepc.frag.glsl
   ${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/scenepcdepth.vert.glsl

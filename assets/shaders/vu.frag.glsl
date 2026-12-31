@@ -117,38 +117,60 @@ vec4 sample_level(vec2 uv, int lod, bool bilinear)
                mix(texel(i + ivec2(0, 1), lod), texel(i + 1, lod), f.x), f.y);
 }
 bool bilerp(bool gs) { return u_filter == 0 || u_texmode.x >= 3 ? gs : u_filter == 2; }
-vec4 sample_gs(vec2 uv)
+#if PROGRAM != PTL
+/* The levels to read, x and y, and how much of the second. */
+ivec2 levels(vec2 uv, out float part, out bool bilinear)
 {
+    part = 0.0;
 #if !PARTICLE
 #if ATS
     if (u_atsmode.y >= 0) {
-        bool bilinear = bilerp(u_texmode.y == 1);
-        if (u_atsmode.y == 0) return sample_level(uv, 0, bilinear);
+        bilinear = bilerp(u_texmode.y == 1);
+        if (u_atsmode.y == 0) return ivec2(0);
         vec2 size = vec2(tex_size(0));
         float rho = max(length(dFdx(uv) * size), length(dFdy(uv) * size));
         float lod = clamp(log2(max(rho, 1.0)), 0.0, float(u_atsmode.y));
-        if (u_filter == 1) return sample_level(uv, int(lod + 0.5), false);
+        if (u_filter == 1) {
+            bilinear = false;
+            return ivec2(int(lod + 0.5));
+        }
         int level = int(lod);
-        return mix(sample_level(uv, level, bilinear), sample_level(uv, min(level + 1, u_atsmode.y), bilinear), fract(lod));
+        part = fract(lod);
+        return ivec2(level, min(level + 1, u_atsmode.y));
     }
 #endif
-    if (u_layer >= 0) return sample_level(uv, 0, bilerp(u_texmode.y == 1));
+    if (u_layer >= 0) {
+        bilinear = bilerp(u_texmode.y == 1);
+        return ivec2(0);
+    }
 #endif
-#if PROGRAM == PTL
-    return sample_level(uv, 0, true);
-#else
     float lod = log2(1.0 / gl_FragCoord.w) * float(1 << u_texlod.z) + float(u_texlod.w) / 16.0;
     if (lod <= 0.0 || u_texlod.x < 2) {
-        return sample_level(uv, 0, bilerp((lod <= 0.0 ? u_texmode.y : u_texlod.x) == 1));
+        bilinear = bilerp((lod <= 0.0 ? u_texmode.y : u_texlod.x) == 1);
+        return ivec2(0);
     }
-    bool bilinear = bilerp(u_texlod.x >= 4);
+    bilinear = bilerp(u_texlod.x >= 4);
     lod = min(lod, float(u_texlod.y));
     if (u_texlod.x == 3 || u_texlod.x == 5) {
         int l0 = int(lod);
-        return mix(sample_level(uv, l0, bilinear), sample_level(uv, min(l0 + 1, u_texlod.y), bilinear),
-                   fract(lod));
+        part = fract(lod);
+        return ivec2(l0, min(l0 + 1, u_texlod.y));
     }
-    return sample_level(uv, min(int(lod + 0.5), u_texlod.y), bilinear);
+    return ivec2(min(int(lod + 0.5), u_texlod.y));
+}
+#endif
+/* The levels are chosen first and read in one place: every call of sample_level is all of its code again to the
+   driver's compiler, in each of the programs. */
+vec4 sample_gs(vec2 uv)
+{
+#if PROGRAM == PTL
+    return sample_level(uv, 0, true);
+#else
+    float part;
+    bool bilinear;
+    ivec2 l = levels(uv, part, bilinear);
+    vec4 t = sample_level(uv, l.x, bilinear);
+    return l.y != l.x ? mix(t, sample_level(uv, l.y, bilinear), part) : t;
 #endif
 }
 vec4 filtered(vec2 st)
@@ -654,13 +676,17 @@ void main()
 #endif
     if (u_texmode.x != 0) {
 #if PARTICLE
-        vec4 t = u_rgba8 != 0 ? sample_gs(st) : floor(sample_gs(st));
+        vec4 t = sample_gs(st);
+        t = u_rgba8 != 0 ? t : floor(t);
 #else
-        vec4 t = u_texmode.x == 4 ? zclut() : u_texmode.x == 5 ? filtered(st) :
-                 u_rgba8 != 0 ? sample_gs(st) : floor(sample_gs(st));
-        if (u_zalpha != 0) {
-            t.a = zclut().a;
+        vec4 z = u_texmode.x == 4 || u_zalpha != 0 ? zclut() : vec4(0.0), t = z;
+        if (u_texmode.x == 5) {
+            t = filtered(st);
+        } else if (u_texmode.x != 4) {
+            t = sample_gs(st);
+            t = u_rgba8 != 0 ? t : floor(t);
         }
+        t.a = u_zalpha != 0 ? z.a : t.a;
 #endif
         c.rgb = min(floor(c.rgb * t.rgb / 128.0), 255.0);
         c.a = u_tcc == 0 ? c.a : u_rgba8 != 0 ? min(c.a * t.a / 255.0, 255.0) :

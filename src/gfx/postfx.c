@@ -67,6 +67,15 @@ static void bind(unsigned unit, GLuint texture)
     glBindTexture(GL_TEXTURE_2D, texture);
 }
 
+void nw_postfx_start(void)
+{
+    if (!post.vao && !post.failed) {
+        nw_pc_program_raw_start("post.vert.glsl", "postmeter.frag.glsl");
+        nw_pc_program_raw_start("post.vert.glsl", "postexposure.frag.glsl");
+        nw_pc_program_raw_start("post.vert.glsl", "postbloom.frag.glsl");
+    }
+}
+
 static bool initialize(void)
 {
     if (post.failed)

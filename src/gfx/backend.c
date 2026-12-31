@@ -13,6 +13,7 @@
 #include "gfx/gem.h"
 #include "gfx/gl.h"
 #include "gfx/interp.h"
+#include "gfx/meteor.h"
 #include "gfx/modelpc.h"
 #include "gfx/modelpcfx.h"
 #include "gfx/postfx.h"
@@ -116,6 +117,7 @@ static const NwVuMaterial nw_be_default = { .state = { .ztst = 2 } };
 
 static void nw_be_resolve(NwBeSurf *s);
 static void nw_be_small_free(void);
+static void nw_be_view_shutdown(void);
 static void nw_be_tone(const NwPacket *p, NwBeSurf *back);
 
 bool nw_backend_save(const char *path)
@@ -183,7 +185,13 @@ bool nw_backend_init(void)
     nw_be.grass_trace = grass && SDL_strcmp(grass, "trace") == 0;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &nw_be.max_tex);
     glGetIntegerv(GL_MAX_SAMPLES, &nw_be.max_samples);
-    return nw_vu_init() && nw_be_present_init();
+    uint64_t start = SDL_GetTicks();
+    nw_pc_program_raw_start("present.vert.glsl", "present.frag.glsl");
+    if (!nw_vu_init() || !nw_be_present_init()) {
+        return false;
+    }
+    nw_log_info(NW_LOG_GL, "shaders ready in %d ms", (int)(SDL_GetTicks() - start));
+    return true;
 }
 
 void nw_backend_debug_menu(void)
@@ -250,6 +258,7 @@ void nw_backend_shutdown(void)
     nw_postfx_shutdown();
     nw_cloudvol_shutdown();
     nw_ukaaura_shutdown();
+    nw_meteor_shutdown();
     nw_pcshadow_shutdown();
     nw_pcworld_shutdown();
     nw_pcvolume_shutdown();
@@ -259,6 +268,8 @@ void nw_backend_shutdown(void)
     nw_modelpc_shutdown();
     nw_scenepc_shutdown();
     nw_pcptl_shutdown();
+    nw_be_view_shutdown();
+    nw_pc_program_shutdown();
     nw_vu_shutdown();
     nw_pctarget_shutdown();
     SDL_free(nw_be.jobs);
@@ -1996,6 +2007,9 @@ static uint32_t nw_be_clouds_under(const NwPacket *p, uint32_t i)
         if (p->cmds[k].op == NW_CMD_CLOUDS) {
             return k;
         }
+        if (p->cmds[k].op == NW_CMD_CLEAR && (p->cmds[k].clear.mask & 1)) {
+            break; /* a logo drawn before the frame is cleared (its cut changing shot): they would go with it */
+        }
     }
     return UINT32_MAX;
 }
@@ -2530,25 +2544,16 @@ static struct {
     bool failed;
 } nw_xf;
 
-static GLuint nw_be_shader(GLenum type, const char *name, const char *src)
+static GLuint nw_be_shader(GLenum type, const char *src)
 {
     GLuint sh = glCreateShader(type);
     nw_gl_colour_source(sh, type, 1, &src, NULL);
     glCompileShader(sh);
-    GLint ok = 0;
-    glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char log[512] = "";
-        glGetShaderInfoLog(sh, sizeof log, NULL, log);
-        SDL_Log("shader %s: %s", name, log);
-        glDeleteShader(sh);
-        return 0;
-    }
     return sh;
 }
 
 /* A shader from the executable's shaders folder (assets/shaders), as gfx/vu.c reads its own, with a define after its
-   first line (NULL: none); 0 if it is missing or does not compile (logged). */
+   first line (NULL: none), its build started; 0 if it is missing (logged). */
 static GLuint nw_be_file_shader(GLenum type, const char *name, const char *define)
 {
     const char *base = SDL_GetBasePath();
@@ -2560,41 +2565,113 @@ static GLuint nw_be_file_shader(GLenum type, const char *name, const char *defin
         built = NULL;
     }
     const char *src = define ? built : text;
-    GLuint shader = src ? nw_be_shader(type, name, src) : 0;
+    GLuint shader = src ? nw_be_shader(type, src) : 0;
     SDL_free(built);
     SDL_free(text);
     SDL_free(path);
     return shader;
 }
 
-/* A vertex shader (NULL: view.vert.glsl, a triangle over the whole view) and a fragment shader of the shaders folder,
-   the fragment's built with a define of its own (NULL: none); 0 when they do not build. */
-static GLuint nw_be_view_program(const char *vertex, const char *name, const char *define)
+/* A program of the shaders folder: a vertex shader (NULL: view.vert.glsl, a triangle over the whole view) and a fragment
+   shader, built with a define of its own (NULL: none). Its build is started, then finished by whoever draws with it. */
+typedef struct NwBeView {
+    const char *vertex, *name, *define;
+    GLuint vs, fs, prog; /* prog 0: a shader is missing */
+} NwBeView;
+static NwBeView nw_be_views[12]; /* the builds started ahead, name NULL: free */
+
+static void nw_be_view_build(NwBeView *b)
 {
-    GLuint vs = nw_be_file_shader(GL_VERTEX_SHADER, vertex ? vertex : "view.vert.glsl", NULL);
-    GLuint fs = nw_be_file_shader(GL_FRAGMENT_SHADER, name, define), pr = 0;
-    if (vs && fs) {
-        pr = glCreateProgram();
-        glAttachShader(pr, vs);
-        glAttachShader(pr, fs);
-        glLinkProgram(pr);
-        GLint ok = 0;
-        glGetProgramiv(pr, GL_LINK_STATUS, &ok);
-        if (!ok) {
-            char log[512] = "";
-            glGetProgramInfoLog(pr, sizeof log, NULL, log);
-            SDL_Log("shader %s %s: %s", name, define ? define : "", log);
-            nw_gl_colour_delete(pr);
-            pr = 0;
+    b->vs = nw_be_file_shader(GL_VERTEX_SHADER, b->vertex ? b->vertex : "view.vert.glsl", NULL);
+    b->fs = nw_be_file_shader(GL_FRAGMENT_SHADER, b->name, b->define);
+    if (b->vs && b->fs) {
+        b->prog = glCreateProgram();
+        glAttachShader(b->prog, b->vs);
+        glAttachShader(b->prog, b->fs);
+        glLinkProgram(b->prog);
+    }
+}
+
+static NwBeView *nw_be_view_find(const char *name, const char *define)
+{
+    for (size_t i = 0; i < SDL_arraysize(nw_be_views); i++) {
+        NwBeView *b = &nw_be_views[i];
+        if (name ? b->name && !strcmp(b->name, name) && !strcmp(b->define ? b->define : "", define ? define : "")
+                 : !b->name) {
+            return b;
         }
     }
-    if (vs) {
-        glDeleteShader(vs);
+    return NULL;
+}
+
+static void nw_be_view_start(const char *vertex, const char *name, const char *define)
+{
+    NwBeView *b = nw_be_view_find(name, define) ? NULL : nw_be_view_find(NULL, NULL);
+    if (b) {
+        *b = (NwBeView){ .vertex = vertex, .name = name, .define = define };
+        nw_be_view_build(b);
     }
-    if (fs) {
-        glDeleteShader(fs);
+}
+
+/* The program, waiting for its build; 0 when it does not build (logged). */
+static GLuint nw_be_view_program(const char *vertex, const char *name, const char *define)
+{
+    NwBeView b = { .vertex = vertex, .name = name, .define = define }, *ahead = nw_be_view_find(name, define);
+    if (ahead) {
+        b = *ahead;
+        *ahead = (NwBeView){ 0 };
+    } else {
+        nw_be_view_build(&b);
     }
-    return pr;
+    GLint ok = 0;
+    if (b.prog) {
+        glGetProgramiv(b.prog, GL_LINK_STATUS, &ok);
+    }
+    if (b.prog && !ok) {
+        char log[512] = "";
+        GLint compiled = 0;
+        glGetShaderiv(b.fs, GL_COMPILE_STATUS, &compiled);
+        if (compiled) {
+            glGetProgramInfoLog(b.prog, sizeof log, NULL, log); /* a vertex shader that does not compile is in it too */
+        } else {
+            glGetShaderInfoLog(b.fs, sizeof log, NULL, log);
+        }
+        SDL_Log("shader %s %s: %s", name, define ? define : "", log);
+        nw_gl_colour_delete(b.prog);
+        b.prog = 0;
+    }
+    glDeleteShader(b.vs);
+    glDeleteShader(b.fs);
+    return b.prog;
+}
+
+static void nw_be_view_shutdown(void)
+{
+    for (size_t i = 0; i < SDL_arraysize(nw_be_views); i++) {
+        nw_gl_colour_delete(nw_be_views[i].prog);
+        glDeleteShader(nw_be_views[i].vs);
+        glDeleteShader(nw_be_views[i].fs);
+        nw_be_views[i] = (NwBeView){ 0 };
+    }
+}
+
+void nw_backend_opening_start(void)
+{
+    nw_be_view_start("skystar.vert.glsl", "sky.frag.glsl", "SKY_STAR");
+    nw_be_view_start(NULL, "sky.frag.glsl", "SKY_NEBULA");
+    nw_be_view_start(NULL, "sky.frag.glsl", "SKY_OVER");
+    nw_be_view_start(NULL, "earth.frag.glsl", NULL);
+    nw_be_view_start(NULL, "clouds.frag.glsl", "CLOUDS_SMALL");
+    nw_be_view_start(NULL, "clouds.frag.glsl", "CLOUDS_OVER");
+    nw_be_view_start(NULL, "clouds.frag.glsl", NULL);
+    nw_be_view_start(NULL, "fx.frag.glsl", NULL);
+    nw_be_view_start(NULL, "xfade.frag.glsl", NULL);
+    nw_vu_effects_start();
+    nw_postfx_start();
+    /* the intro's, after NEW GAME */
+    nw_pc_program_start("ukaaura.vert.glsl", "ukaaura.frag.glsl", NULL, false);
+    nw_pc_program_start("cloudvol.vert.glsl", "cloudvol.frag.glsl", NULL, false);
+    nw_pc_program_start("cloudsky.vert.glsl", "cloudsky.frag.glsl", NULL, false);
 }
 
 /* The small pictures. The opening's nebula and clouds are noise worked out for each pixel, soft everywhere, and the
@@ -3293,6 +3370,11 @@ static void nw_clouds_draw(const NwPacket *p, const NwCmd *c)
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
     if (!nw_xf.vao) {
         glGenVertexArrays(1, &nw_xf.vao);
+    }
+    /* the meteor first: the earth's halo is before it */
+    if (nw_meteor_ready() && k->meteor.on) {
+        glScissor(vp[0], vp[1], vp[2], vp[3]);
+        nw_meteor_draw(&k->meteor, lv, inv, k->sun);
     }
     glBindVertexArray(nw_xf.vao);
     if (nw_be_bound(lv, k->centre, SDL_max(k->r_earth * 1.6f, k->film_r), vp)) { /* the halo ends 0.6 of it out */

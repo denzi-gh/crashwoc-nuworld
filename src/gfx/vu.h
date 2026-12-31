@@ -115,6 +115,8 @@ typedef struct NwVuMaterial {
 } NwVuMaterial;
 
 bool nw_vu_init(void);
+/* Starts the build of the opening's effect variants, so that their first draw does not stop for it. */
+void nw_vu_effects_start(void);
 void nw_vu_shutdown(void);
 NwVuProgram nw_vu_program(const char *package);
 /* MSCAL 0x302: skin in tri, skinxuv in xformuv, sknglass in glass; NW_VU_PROGRAMS for the other packages. */
